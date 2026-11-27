@@ -120,7 +120,16 @@ function create(opts) {
         running: pidsOf(c.bin).length > 0, disabled: off.indexOf(c.id) >= 0 };
     });
   }
-  async function set(id, on) {   // on = let it run; off = hold it down
+  let changes = Promise.resolve();
+  function serialize(change) {
+    const next = changes.then(change);
+    changes = next.catch(function () {});
+    return next;
+  }
+  function set(id, on) {
+    return serialize(function () { return changeService(id, on); });
+  }
+  async function changeService(id, on) {   // on = let it run; off = hold it down
     const it = item(id);
     if (!it) return { ok: false, id: id, title: id, error: 'unknown service' };
     if (!exists(it)) return { ok: false, id: id, title: it.title, error: 'this TV does not have it' };
@@ -129,7 +138,7 @@ function create(opts) {
     if (on) ok = await release(it);
     else { off.push(id); ok = await holdDown(it); }
     if (!ok) return { ok: false, id: id, title: it.title, error: 'could not change it' };
-    saveDisabled(off);
+    if (!saveDisabled(off)) return { ok: false, id: id, title: it.title, error: 'changed now, but could not save the choice for the next boot' };
     log(id, on ? 'allowed to run' : 'held down');
     return { ok: true, id: id, title: it.title, disabled: !on };
   }
@@ -143,7 +152,8 @@ function create(opts) {
     return out;
   }
   // Boot, and every few minutes: hold down again whatever is in the list (the mask lives in /run and is gone after a reboot)
-  async function apply() {
+  function apply() { return serialize(applyHeld); }
+  async function applyHeld() {
     const off = disabledList(), done = [];
     for (const id of off) {
       const it = item(id);

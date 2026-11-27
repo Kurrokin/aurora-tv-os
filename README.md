@@ -27,7 +27,7 @@ deploy.ps1  copies everything to the TV and installs it
 ## 1. Install (one time)
 1. On the TV, open **Homebrew Channel → Settings** and turn on **SSH Server**. Root status must show as rooted.
 2. On the PC, run `.\deploy.ps1` from this folder and enter the TV's root SSH password when asked.
-   It installs the launcher, the backend, the boot script and the hosts block, then opens Aurora.
+   It installs the launcher, backend, boot script and hosts block. The new Aurora loads on the next Home press.
 
 ## 2. Remote buttons (lginputhook)
 Install **lginputhook** (https://github.com/Simon34545/lginputhook, from its Releases page) and launch it once.
@@ -46,8 +46,9 @@ For each button, choose **Add keybind**, enter the ID, pick **Execute**, paste t
 | Channel List / Guide | 787 / 362 | switched off (`ignore`): one of them is the button left of 0 |
 | Blue (held 0.6 s) | 401 | Game Optimizer on / off (not a binding: aurorad reads the hook log; a short press stays the blue button) |
 
-`deploy.ps1` writes `tv/keybinds.json` to `/home/root/.config/lginputhook/keybinds.json` on every deploy (see the open task about making
-this optional in TASKS.md). IDs come from LG's own key map on the TV, `/etc/webos-profile/common/profile_keymap.json`, or from
+`deploy.ps1` preserves the TV's current remote bindings. To apply Aurora's button layout, run `.\deploy.ps1 -RemoteButtons`.
+The first existing layout is backed up to `/media/developer/aurora/keybinds-before-aurora.json`. Blue-hold Game Optimizer is enabled
+when Aurora bindings are installed. IDs come from LG's own key map on the TV, `/etc/webos-profile/common/profile_keymap.json`, or from
 lginputhook's log (`/tmp/lginput-hook-lginput2.log`, `uinput_code=N`). To give BACK back to webOS, remove "412" from `tv/keybinds.json`.
 
 * Pressing Alexa a second time restores your previous brightness. Remote shortcuts show no pop-ups.
@@ -55,9 +56,9 @@ lginputhook's log (`/tmp/lginput-hook-lginput2.log`, `uinput_code=N`). To give B
 * Screen-off stays off even when YouTube or another app tries to wake the screen. Press any button to turn the screen back on.
 
 ## 3. Screensaver
-`aurorad` starts Aurora's fireworks after **15 s** without remote input (change it in **Aurora settings → Screensaver starts after**,
+`aurorad` starts Aurora's fireworks after **15 s** without remote input while Aurora is in front (change it in **Aurora settings → Screensaver starts after**,
 or in the Fireworks panel of the control center: 15 s to 30 min, or Never). It should never start while video is playing, or on HDMI
-or live TV (see the open task in TASKS.md: it still does in some players). Any key closes it and returns to the app you were in.
+or live TV. Both foreground-media and active-pipeline queries must confirm that media is idle. Any key closes the fireworks.
 Fireworks: one at a time by default, small, at random places, no trails. LG's own clock screensaver is switched off by aurorad
 (`"lgScreensaver": true` in `tv/config.json` gives it back).
 
@@ -94,6 +95,9 @@ Opened by the remote's Settings button (over any app, as an overlay) or the time
 Bluetooth (opens TV settings), sleep time picker, brightness. Round buttons by default: Picture mode, Sound, Inputs, TV settings,
 Fireworks, Wallpaper (OK = next), Eco, Launcher settings, Game Optimizer, Sync PC. Choose the buttons and add app shortcuts in
 **Aurora settings → Quick settings buttons**; hold OK on a button to Move or Remove it. Also: screen off and profiles in the header.
+
+The larger **Picture mode** tile supports ◀ ▶ to cycle through the available modes. OK opens the mode list, including **Advanced picture
+settings**, which opens LG's settings for the current input and picture.
 
 ### Aurora settings
 Theme, greeting, notification banners, Do Not Disturb, Profiles on/off, Profile, Weather location (any city), Screensaver starts after,

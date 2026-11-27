@@ -2,31 +2,27 @@
 
 Status: ✅ done and verified on the TV · 🟡 done in code, not deployed or not verified · 🔨 in progress · ⬜ not started · ⛔ declined
 
-## TV header shortcut (v1.6.1)
+## Current release v1.7.0
 
-- 🟡 **TV** opens Watched in LG Web Browser. Remote and pointer activation, retry and the direct Luna fallback passed a desktop
-  browser check. The LG C4 has the browser installed and can reach Watched over HTTPS. On-TV playback is unverified.
+- ✅ Implemented and deployed the six requested engineering tasks. The critic review is in [docs/REVIEW.md](docs/REVIEW.md).
+- ✅ Automatic fireworks require Aurora in front and idle media pipelines. YouTube and browsers keep their own idle behavior.
+- ✅ Quick settings uses a reduced overlay startup with immediate rendering and a transparent background.
+- ✅ The larger Picture mode tile cycles available modes with ◀ ▶. Advanced picture settings uses LG's AddOptions route.
+- ✅ Remote remapping is opt-in through deploy.ps1 -RemoteButtons. A normal deploy preserves the installed bindings.
+- ✅ Fixed the critic's asynchronous library, playback, Privacy focus and service-persistence findings.
+- ✅ User declined the historical debloat plan and chose to keep the installed apps.
+- ✅ TV smoke checks confirmed Home, Apps, Wallpapers, PC posters, picture cycling, LG Advanced Settings, overlay rendering over
+  HDMI 3 and the Watched TV interface opened through the header. Plex playback advanced past 27 seconds without fireworks.
+- ✅ Cold-launch parameters are handled after feature modules load, including opening PC directly.
+- 🟡 TMDB search and Cinema Mode need the user's own key, currently absent. Watched streaming sources and every physical remote
+  button have not been exhaustively tested.
+- 🟡 A separate 15-second idle check was interrupted by app switching. The user's original Never setting was restored.
+- 🟡 Plex LAN throughput depends on the home network. The existing relay path remains available.
 
-## Open: next round (added 2026-11-27, not started; the user said not to start them yet)
+## Historical record
 
-- ⬜ **Fix: the screensaver starts while a film or YouTube is playing.** While watching, the TV switches to the launcher and then the
-  fireworks start, even though the video is playing (same in YouTube). aurorad's idle watcher asks `com.webos.media/getForegroundAppInfo`
-  whether something plays; that apparently says no for these players, or the call fails. Find out what those apps report (check the
-  media service and `/tmp/aurorad.log` while one plays), and never start the screensaver while any media pipeline is playing.
-- ⬜ **Fix: the Settings button is choppy and flickers for a few seconds** when pressed anywhere but the launcher (the control-center
-  overlay `com.aurora.cc` starting over an app). Likely the cost of starting a second full copy of the launcher page (all of
-  main.js/features.js/media.js/plex.js, app list, settings) every time: make the overlay page light (only the control center), keep it
-  running in the background instead of starting it each time, or show it at once without the slide.
-- ⬜ **Add: a larger tile in quick settings to swap the picture mode quickly** (for example the current mode with ◀ ▶ to step through
-  the modes, or a row of mode buttons), in addition to the Picture mode round button.
-- ⬜ **Add: in the Picture mode list of quick settings, an entry that opens the TV's advanced settings for the current picture mode**
-  (LG's picture settings screen; find the launch id/params that open it on the current mode).
-- ⬜ **Fix (repo): remote remapping must be optional and applied only when asked.** Today `deploy.ps1`/`install.sh` always write
-  `tv/keybinds.json` to `/home/root/.config/lginputhook/keybinds.json`, so anyone deploying this repo gets the button changes. Make the
-  bindings an option (off by default for a fresh install, for example a `remoteButtons` switch or a separate command), keep the user's
-  current bindings on their TV, and document how to turn them on.
-- ⬜ **Add: a harsh critic** (an agent like the Ultra Emerald critics, scoring 0-10, nothing below 9.5 passes) that goes over every
-  screen and every feature of the app and backend, and lists what needs polish and what is missing. Then work through its list.
+The rounds below preserve the status reported at the time. Later rounds supersede earlier implementation and deployment notes.
+The current release summary above is the active task status.
 
 ## Round 1 (original request)
 
@@ -256,12 +252,8 @@ Plex:
 - 🟡 Sleep timer tile in the control center
 - 🟡 Per-app idle exceptions: `idleIgnoreApps` in `tv/config.json` (list of app IDs)
 
-## Waiting on the user (needs the TV or a decision)
+## Current external dependencies
 
-0. **Switch the TV on** (it was off or unreachable on 2026-11-27, so nothing from rounds 2 to 4 is deployed yet)
-1. Deploy (`sh build.sh`, then `.\deploy.ps1`) and run the TV checklists in HANDOFF.md and docs/PRIVACY.md
-2. Press LIST, LG Channels and Movies to confirm those bindings
-3. Turn off **Live Plus** in the TV menu
-4. Approve the debloat list
-5. Create a TMDB key if you want search and Cinema Mode
-6. Say which device is on which HDMI port if the icons are wrong (or change them with hold OK)
+- Configure a personal TMDB key to enable live Search and Cinema Mode results.
+- The router or cabling must permit direct TV-to-PC access for LAN-speed Plex playback.
+- The user chose to retain the apps matched by the historical debloat plan.

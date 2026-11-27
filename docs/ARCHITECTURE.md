@@ -52,14 +52,18 @@ No npm dependencies. Talks to webOS with `luna-send` subprocesses.
 
 `/settings` keys: theme, intro, notifications, dnd, profiles, activeProfile, profilesOff, fwSpeed, ccOrder, ccShown, ccApps, weather,
 idleSeconds, plexLibs. Picture modes are handled by base name (`eco`, `cinema`, `standard`, `game`...) and turned into the name for the
-picture on screen (`hdrEco`, `dolbyHdrCinema`...); `GET /picture` returns `{backlight, pictureMode (base), raw, range}`.
+picture on screen (`hdrEco`, `dolbyHdrCinema`...); `GET /picture` returns `{backlight, pictureMode (base), raw, range, modes}`.
+The frontend serializes mode writes. Advanced picture settings opens `com.palm.app.settings` with `{target:"AddOptions"}`,
+verified against the C4's installed settings router.
 
 Every launch of Aurora (`com.aurora.launcher`, `com.webos.app.home`, `com.aurora.cc`) carries `_t` (the time): the launcher acts on a
 launch once and ignores old ones, because webOS hands an app its previous launch parameters again on a relaunch without any.
 
 Idle detection uses these activity signals: the launcher's `/cmd/activity` pings (while Aurora is in front), `/dev/input/event*` key/pointer events, growth of the lginputhook log, and
-foreground-app changes (luna subscription). The screensaver starts only if: idle ≥ `idleSeconds`, screen on, not HDMI/live TV,
-and the media service reports nothing playing.
+foreground-app changes (luna subscription). Automatic fireworks require Aurora in front, idle ≥ `idleSeconds`, active power state,
+a successful foreground-media reply with no playback, and a successful active-pipeline reply with no allocated resources.
+The foreground app and activity timestamp are checked again before launch. Other apps manage their own idle screens.
+The native LG screensaver replacement follows the same policy. Manually requested fireworks remain available from the remote.
 
 Requests whose `Origin` is an ordinary website are refused (the daemon runs as root). This is not full authentication: pages with
 a `null` origin and simple requests that send no origin headers still get through.
@@ -105,6 +109,10 @@ page is see-through, closing the drawer ends the app, launching something ends i
 (`launch {view}` / `{open}`). aurorad's `control-center` command opens it over any app other than Aurora and falls back to the
 launcher's own control center if the overlay does not open. aurorad ignores it in the foreground-app subscription.
 
+The overlay starts at generated `overlay.html`, which loads only `main.js` and `features.js`. It skips app-list, dock, input,
+wallpaper, weather, notification and recent-library startup. It paints the drawer immediately, with a transparent page background
+set before scripts run and no slide or backdrop filter. Full-screen actions are forwarded to the launcher.
+
 ### `tv/tvctl.sh`
 Called by lginputhook. Hits `/cmd/<name>`; if aurorad is down, falls back to calling luna directly for the simple commands.
 
@@ -132,7 +140,8 @@ lginputhook watches the file and reloads it on change.
 
 ## Deploy flow
 `deploy.ps1` → tar `tv/` + `dist/` → `ssh root@tv sh install.sh` (stdin) → `install.sh`:
-syntax-check every module → copy files → install keybinds → install every IPK in `dist/` via `appInstallService/dev/install` →
+syntax-check every module → copy files → optionally install keybinds (`-RemoteButtons`) → install every IPK in `dist/` via `appInstallService/dev/install` →
 restart the supervisor → health-check `/config` → wait for the Home copy to be restaged → close the Aurora pages → reopen Aurora only if
 it was in front (an input or app on screen is left alone). aurorad's own 25 s boot launch is skipped too when something else is in front.
-There is no Node on the dev PC: syntax checks and `test/*.test.js` run on the TV's Node.
+The installer watches each install subscription until its terminal status, then closes the subscriber and fails the deploy on errors.
+Release syntax checks and `test/*.test.js` run on the TV's Node.

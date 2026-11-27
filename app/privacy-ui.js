@@ -38,10 +38,11 @@
     var list = el('div', 'rows'), note = el('p', 'help', 'Loading…');
     box.appendChild(list); box.appendChild(note);
     function draw(focusIndex) {
+      if (!box.isConnected) return;
       list.innerHTML = '';
       note.textContent = build(list, draw, function () { A.popLayer(L); }) || '';
       var rows = list.children;
-      if (rows.length) A.setFocus(rows[Math.max(0, Math.min(focusIndex || 0, rows.length - 1))]);
+      if (rows.length && A.topLayer() === L) A.setFocus(rows[Math.max(0, Math.min(focusIndex || 0, rows.length - 1))]);
     }
     // For a screen that is underneath another one: refresh each row's value and action in place. Rebuilding the rows would
     // drop the element the layer will give focus back to when the screen on top closes.
@@ -69,7 +70,9 @@
     }
     L = A.pushLayer({ el: box });
     // the main screen always asks the TV again; the screens opened from it use what it just got
-    (fresh || !st ? load() : Promise.resolve(st)).then(function () { draw(0); }).catch(function () { A.popLayer(L); A.needBackend(); });
+    (fresh || !st ? load() : Promise.resolve(st)).then(function () { draw(0); }).catch(function () {
+      if (A.topLayer() === L) { A.popLayer(L); A.needBackend(); }
+    });
     return { draw: draw, repaint: repaint, change: change };
   }
 

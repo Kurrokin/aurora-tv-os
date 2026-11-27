@@ -1,7 +1,7 @@
 # Deploys Aurora to a rooted LG webOS TV over SSH (Homebrew Channel -> Settings -> SSH Server ON).
 # Usage:  .\deploy.ps1            (defaults to 10.0.0.6)
 #         .\deploy.ps1 -Tv 10.0.0.6
-param([string]$Tv = "10.0.0.6")
+param([string]$Tv = "10.0.0.6", [switch]$RemoteButtons)
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
 
@@ -25,7 +25,8 @@ Write-Host "Connecting to the TV as root..." -ForegroundColor Cyan
 Write-Host "(Uses this PC's SSH key; if it asks for a password, the default is alpine.)" -ForegroundColor Cyan
 Write-Host ""
 
-$remote = "rm -rf /tmp/aurora-dl && mkdir -p /tmp/aurora-dl && tar -xf - -C /tmp/aurora-dl && sh /tmp/aurora-dl/tv/install.sh"
+$applyButtons = if ($RemoteButtons) { "1" } else { "0" }
+$remote = "rm -rf /tmp/aurora-dl && mkdir -p /tmp/aurora-dl && tar -xf - -C /tmp/aurora-dl && AURORA_REMOTE_BUTTONS=$applyButtons sh /tmp/aurora-dl/tv/install.sh"
 $key = Join-Path $env:USERPROFILE ".ssh\aurora_tv_ed25519"
 $args2 = @("-o", "StrictHostKeyChecking=accept-new")
 if (Test-Path $key) { $args2 += @("-i", $key) }
@@ -34,4 +35,4 @@ $p = Start-Process -FilePath $ssh -NoNewWindow -Wait -PassThru -RedirectStandard
 Remove-Item $bundle -ErrorAction SilentlyContinue
 
 if ($p.ExitCode -eq 0) { Write-Host "`nAurora installed." -ForegroundColor Green }
-else { Write-Host "`nInstall failed (ssh exit code $($p.ExitCode))." -ForegroundColor Red }
+else { Write-Host "`nInstall failed (ssh exit code $($p.ExitCode))." -ForegroundColor Red; exit $p.ExitCode }

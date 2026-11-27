@@ -46,7 +46,10 @@
       headers: body ? { 'Content-Type': 'application/json' } : undefined,
       body: body ? JSON.stringify(body) : undefined,
       signal: ctl ? ctl.signal : undefined
-    }).then(function (r) { clearTimeout(t); return r.json(); });
+    }).then(function (r) {
+      if (!r.ok) throw new Error('Aurora request failed (' + r.status + ')');
+      return r.json();
+    }).then(function (r) { clearTimeout(t); return r; }, function (e) { clearTimeout(t); throw e; });
   }
   function store(k, v) { try { localStorage.setItem('aurora.' + k, JSON.stringify(v)); } catch (e) {} }
   function load(k, d) { try { var v = localStorage.getItem('aurora.' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }
@@ -140,7 +143,7 @@
     if (d.getMinutes() !== lastMin) {
       lastMin = d.getMinutes();
       // a new day: look for Bing's new picture soon (the backend has it within 10 minutes of Bing publishing it)
-      if (lastDay !== -1 && d.getDate() !== lastDay) setTimeout(updateWallpaper, 60000);
+      if (!OVERLAY && lastDay !== -1 && d.getDate() !== lastDay) setTimeout(updateWallpaper, 60000);
       lastDay = d.getDate();
       // 24-hour clock (14:05, 09:30)
       var h = d.getHours();
@@ -602,7 +605,10 @@
       if (top - 24 < wrap.scrollTop) wrap.scrollTop = Math.max(0, top - 24);
       else if (bottom + 24 > wrap.scrollTop + wrap.clientHeight) wrap.scrollTop = bottom + 24 - wrap.clientHeight;
     }
-    if (el.closest('#cc')) ccHint(el.dataset.act);
+    if (el.closest('#cc')) {
+      ccHint(el.dataset.act);
+      el.scrollIntoView({ block: 'nearest' });
+    }
   }
   function focusDock() { setFocus(dockTile(S.lastDock) || $('dock').firstElementChild); }
   // the element "above" a view: the current tab
@@ -745,7 +751,8 @@
     search: 'Search movies and shows', input: 'Inputs', picture: 'Picture mode', apps: 'All apps', volume: 'Sound',
     screensaver: 'Fireworks speed · hold to start them or to move', eco: 'Eco, pressed again Cinema', recent: 'Recently opened apps',
     settings: 'TV settings', plex: 'Your PC library', aurora: 'Launcher settings: theme and features',
-    game: 'Game Optimizer on / off (or hold the blue button)', plexSync: 'Sync PC: scan the libraries for new files'
+    game: 'Game Optimizer on / off', plexSync: 'Sync PC: scan the libraries for new files',
+    pictureCycle: '◀ ▶ changes picture mode · OK opens picture settings'
   };
   // the second line under each button says it can be moved (hold OK)
   var CC_MOVABLE = ' · hold OK to move';
@@ -763,7 +770,7 @@
     setFocus($('cc').querySelector('.ccRound .f') || $('cc').querySelector('.f'));    // the first round button (your order)
     $('cc').classList.remove('hidden');
     clearTimeout(ccT);
-    ccT = setTimeout(function () { if (S.cc) { hook('ccOpen'); refreshStatus(); refreshPicture(); } }, 340);
+    ccT = setTimeout(function () { if (S.cc) { hook('ccOpen'); refreshStatus(); refreshPicture(); } }, OVERLAY ? 0 : 340);
   }
   /* Your own order for the control center: hold OK on a tile or a round button, pick Move, then the arrows move it within
    * its group and OK (or BACK) puts it down. The order is kept in the backend's settings (ccOrder) by features.js. */
@@ -863,6 +870,7 @@
   }
   function paintPicture() {
     var m = S.pic.pictureMode, b = S.pic.backlight;
+    $('ccPictureMode').textContent = MODE_NAMES[m] || 'Loading…';
     hook('picture', m);
     all('#cc [data-act="eco"]').forEach(function (x) { x.classList.toggle('on', m === 'eco'); });     // only if shown
     all('#cc [data-act="game"]').forEach(function (x) { x.classList.toggle('on', m === 'game'); });
@@ -872,7 +880,8 @@
   var picSeq = 0;             // replies that are older than the latest change are ignored
   function applyPicture(seq, p) {
     if (seq !== picSeq || !p) return;
-    S.pic = { backlight: parseInt(p.backlight, 10), pictureMode: p.pictureMode || '' };
+    S.pic = { backlight: parseInt(p.backlight, 10), pictureMode: p.pictureMode || '',
+      modes: Array.isArray(p.modes) && p.modes.length ? p.modes : PICTURE_MODES };
     paintPicture();
   }
   function refreshPicture() {
@@ -880,13 +889,15 @@
     return api('/picture').then(function (p) { applyPicture(seq, p); }).catch(function () {});
   }
   var brightT = 0;
+  var modeRequest = Promise.resolve();
   function setMode(want) {
     var seq = ++picSeq;
     S.pic.pictureMode = want; paintPicture();
-    return api('/picture', { pictureMode: want }).then(function (p) {
+    modeRequest = modeRequest.then(function () { return api('/picture', { pictureMode: want }); }).then(function (p) {
       if (seq === picSeq && p && p.pictureMode !== want) toast('The TV did not accept ' + (MODE_NAMES[want] || want));
       applyPicture(seq, p);
     }).catch(needBackend);
+    return modeRequest;
   }
   function setBrightness(v) {
     if (isNaN(v)) return;
@@ -924,6 +935,7 @@
   var ACTIONS = {
     screenOff: function () { closeCC(); cmd('screen-off'); },
     settings: function () { closeCC(); launchFirst(['com.palm.app.settings'], 'Settings'); },
+    pictureCycle: function () { hook('picturePanel'); },
     bluetooth: function () { closeCC(); launchFirst(['com.palm.app.settings'], 'Settings'); },
     eco: function () { picSeq++; cmd('eco').then(refreshPicture); },
     game: function () { picSeq++; cmd('game').then(refreshPicture); },
@@ -1051,7 +1063,7 @@
   // the backend closes the fireworks for buttons the remote hook keeps for itself, so it needs to know they are up
   function reportFireworks(showing) { if (!direct) api('/screensaver', { showing: showing }).catch(function () {}); }
   function startFireworks(returnTo) {
-    if (OVERLAY) { cmd('screensaver-start'); return endOverlay(); }     // the full-screen launcher shows them
+    if (OVERLAY) return api('/cmd/screensaver-start').then(endOverlay).catch(needBackend);
     cancelHold(); if (S.mode === 'move') endMove(); closeMenu();
     var was = S.mode === 'fireworks';
     S.mode = 'fireworks';
@@ -1060,6 +1072,7 @@
     if (!was) reportFireworks(true);
   }
   function stopFireworks() {
+    if (!window.Fireworks) return;
     var was = S.mode === 'fireworks' || window.Fireworks.running;
     window.Fireworks.stop();
     if (S.mode === 'fireworks') S.mode = 'nav';
@@ -1186,6 +1199,10 @@
     if (!dir) return;
     if (S.cc && (dir === 'left' || dir === 'right') && S.focus && S.focus.dataset.act === 'brightness')
       return setBrightness(S.pic.backlight + (dir === 'left' ? -5 : 5));
+    if (S.cc && (dir === 'left' || dir === 'right') && S.focus && S.focus.dataset.act === 'pictureCycle') {
+      var modes = S.pic.modes || PICTURE_MODES, at = modes.indexOf(S.pic.pictureMode);
+      return setMode(modes[(Math.max(0, at) + (dir === 'left' ? modes.length - 1 : 1)) % modes.length]);
+    }
     navigate(dir);
   });
   document.addEventListener('keyup', function (e) {
@@ -1376,6 +1393,7 @@
       return;
     }
     shownAt = Date.now();
+    if (OVERLAY) return;
     if (S.mode !== 'fireworks' && Date.now() - paramsAt > 1500 && !guarded()) closeOverlays();
     placeClock(false);
     // after the page and whatever opened it (recent apps, control center) have finished sliding in: rebuilding the dock
@@ -1392,6 +1410,7 @@
   $('tvTab').run = openWatched;
   $('qsBtn').innerHTML = UI.sliders;
   indexApps(load('apps', []));
+  if (!OVERLAY) {
   var cachedInputs = load('inputs', null);
   if (cachedInputs) { S.inputs = cachedInputs.inputs || []; S.logos = cachedInputs.logos || {}; renderInputs(); }
   S.dock = load('dock', []);
@@ -1409,8 +1428,11 @@
   updateWallpaper();
   setInterval(updateWallpaper, 10 * 60 * 1000);     // the backend checks Bing every 10 minutes too
   setInterval(updateWeather, 20 * 60 * 1000);
+  } else {
+    tick();
+  }
   window.Aurora = {
-    API: API, S: S, K: K, SVG: SVG, UI: UI, KIND_ICONS: KIND_ICONS, ICONS: ICONS, hooks: HOOKS,
+    API: API, S: S, K: K, SVG: SVG, UI: UI, KIND_ICONS: KIND_ICONS, ICONS: ICONS, hooks: HOOKS, overlay: OVERLAY,
     MODES: PICTURE_MODES, MODE_NAMES: MODE_NAMES,
     api: api, store: store, load: load, toast: toast, hint: hint, iconURL: iconURL, makeTile: makeTile, titleOf: titleOf,
     setFocus: setFocus, focusDock: focusDock, activeTab: activeTab, pushLayer: pushLayer, popLayer: popLayer, closeLayers: closeLayers, topLayer: topLayer,
@@ -1438,6 +1460,8 @@
     tryLaunch = function (id, params) { return plainLaunch(id, params).then(function (ok) { if (ok) endOverlay(); return ok; }); };
     window.Aurora.tryLaunch = tryLaunch;
   }
-  handleParams(launchParams());
-  if (OVERLAY && !S.cc) openCC();
+  document.addEventListener('DOMContentLoaded', function () {
+    handleParams(launchParams());
+    if (OVERLAY && !S.cc) openCC();
+  });
 })();

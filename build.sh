@@ -48,13 +48,17 @@ ID=com.aurora.cc
 W=$(mktemp -d)
 mkdir -p "$W/data/usr/palm/applications/$ID" "$W/data/usr/palm/packages/$ID" "$W/control"
 cp -r app/. "$W/data/usr/palm/applications/$ID/"
+sed -e 's/<html lang="en">/<html lang="en" class="overlay">/' \
+  -e '/script src="fireworks.js"/d' -e '/script src="media.js"/d' \
+  -e '/script src="privacy-ui.js"/d' -e '/script src="plex.js"/d' app/index.html \
+  > "$W/data/usr/palm/applications/$ID/overlay.html"
 cat > "$W/data/usr/palm/applications/$ID/appinfo.json" <<JSON
 {
   "id": "$ID",
   "version": "$VER",
   "vendor": "Aurora",
   "type": "web",
-  "main": "index.html",
+  "main": "overlay.html",
   "title": "Aurora quick settings",
   "icon": "icon.png",
   "largeIcon": "largeIcon.png",

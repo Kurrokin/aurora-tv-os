@@ -145,6 +145,7 @@ body.idle #credit { opacity: .65; }
    drawn again and nothing behind it changes, which is the one thing the TV's GPU does without effort. Before, it was
    hidden when closed, so every opening first had to draw the whole panel, in the first frames of the slide. */
 #cc {
+  max-height: 1024px; overflow-y: auto;
   position: absolute; top: 28px; right: 28px; width: 440px; padding: 22px; border-radius: 34px; z-index: 15;
   background: rgba(20, 24, 38, .66); transform: translate3d(0, 0, 0);
   will-change: transform; contain: layout style; backface-visibility: hidden;
@@ -166,12 +167,15 @@ body.idle #credit { opacity: .65; }
   background: var(--soft); transition: transform .2s var(--ease), background .15s;
 }
 .ccGrid .tile.cinema { grid-row: span 2; height: auto; flex-direction: column; justify-content: center; gap: 14px; }
+.ccGrid .tile.pictureCycle { grid-column: span 2; height: 96px; }
+.pictureCycle .tSub { font-size: 19px; margin-top: 5px; opacity: .85; }
+.pictureArrows { margin-left: auto; font-size: 22px; white-space: nowrap; }
 .bigIcon svg { width: 66px; height: 66px; display: block; }
 .tIcon { flex: none; width: 42px; height: 42px; border-radius: 50%; background: var(--soft); display: flex; align-items: center; justify-content: center; }
 .tIcon svg { width: 24px; height: 24px; }
 .ccGrid .tile.on .tIcon { background: #3d8bff; }
 .ccGrid .tile > div:last-child { min-width: 0; }
-.tLabel { font-size: 18px; font-weight: 500; white-space: nowrap; }
+.tLabel { font-size: 18px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tSub { font-size: 13px; opacity: .68; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .ccGrid .tile.focus { background: rgba(255,255,255,.94); color: #10131c; transform: scale(1.03); }
 .ccGrid .tile.focus svg { filter: invert(1); }
