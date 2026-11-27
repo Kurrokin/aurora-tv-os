@@ -5,5 +5,6 @@
   "1086": { "action": "exec", "command": "/media/developer/aurora/tvctl.sh bright-zero" },
   "1043": { "action": "exec", "command": "/media/developer/aurora/tvctl.sh eco" },
   "1083": { "action": "exec", "command": "/media/developer/aurora/tvctl.sh screensaver" },
-  "773": { "action": "launch", "id": "com.aurora.launcher" }
+  "1042": { "action": "exec", "command": "/media/developer/aurora/tvctl.sh screensaver" },
+  "773": { "action": "exec", "command": "/media/developer/aurora/tvctl.sh launcher" }
 }

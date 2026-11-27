@@ -50,6 +50,27 @@ const REGION_PREFIXES = ['aic', 'eic', 'kic', 'eu', 'eu7', 'af', 'as', 'la', 'me
 // Until the TV has reported its country: the countries LG is seen using, plus the two this project's owner may be in.
 const FALLBACK_COUNTRIES = ['us', 'gb', 'au', 'br', 'ca', 'de', 'fr', 'il', 'in'];
 
+// LG Channels (free streaming channels) and its partners Pluto / Xumo. In Glasshouse these sit in the "Everything" tier,
+// because blocking them breaks LG Channels; here that is the point, and only when chosen (adblock-extras.json).
+const LG_CHANNELS = ['lgchhomeapp.lgtvcommon.com', 'cdpsvc.lgtvcommon.com', 'app-lgwebos.pluto.tv', 'sp.pluto.tv', 'tags.tiqcdn.com',
+  'lg-channelplus-eu-beacons.xumo.com', 'lg-channelplus-eu-mds.xumo.com', 'bss.lgechannel.com', 'lgechannel.com'];
+const LG_CHANNELS_REGIONAL = ['lgchhomeapp.lgtvcommon.com', 'cdpsvc.lgtvcommon.com'];
+
+// LG built-in extras that can be removed with LG's own block list (applicationManager/blockSystemApp, the call LG uses
+// to drop apps by country). Reversible with releaseBlockSystemApp. Setup (First Use), Settings, inputs and Home are never offered.
+const REMOVABLE = [
+  { id: 'com.webos.app.sportsalarm', group: 'sports', title: 'Sports alerts' },
+  { id: 'com.webos.app.sportsteamsettings', group: 'sports', title: 'Sports (team alerts settings)' },
+  { id: 'com.webos.app.helpandtips', group: 'welcome', title: 'Tips' },
+  { id: 'com.webos.app.learning', group: 'welcome', title: 'Learning' },
+  { id: 'com.webos.app.remotecontrolguide', group: 'welcome', title: 'Learn Remote Control' },
+  { id: 'com.webos.app.aipromotion', group: 'welcome', title: 'AI Promotion' },
+  { id: 'com.webos.app.store-demo', group: 'demo', title: 'Store Demo' },
+  { id: 'com.webos.app.sync-demo', group: 'demo', title: 'Sync Demo' },
+  { id: 'com.webos.app.lgchannels', group: 'channels', title: 'LG Channels' }
+];
+const NEVER_REMOVE = /^(com\.webos\.app\.(home|livetv|hdmi\d|inputcommon|firstuse.*|oobe|browser|webapphost|screensaver|settings)|com\.palm\.app\.(settings|firstuse)|org\.webosbrew\..*|com\.aurora\..*)$/;
+
 const BEGIN = '# BEGIN aurora-block (ad & telemetry hosts; names from Glasshouse, MIT)';
 const END = '# END aurora-block';
 const LEGACY_HEADER = /^#\s*aurora-block\b/;   // v1 appended its block, with this header, at the end of the file
@@ -282,6 +303,9 @@ function create(opts) {
   const F = {
     mode: path.join(base, 'adblock.mode'), custom: path.join(base, 'hosts-custom.txt'),
     country: path.join(base, 'country'), holds: path.join(base, 'privacy-holds.json'),
+    extras: path.join(base, 'adblock-extras.json'), removed: path.join(base, 'removed-apps.json'),
+    blockedDir: opts.blockedDir || '/var/preferences/com.webos.applicationManager/blockedSystemAppList',
+    blockSchema: opts.blockSchema || '/etc/palm/schemas/sam/applicationManager.blockSystemApp.schema',
     table: opts.tableFile || '/tmp/aurora-hosts', hosts: opts.hostsFile || '/etc/hosts',
     mountinfo: opts.mountinfo || '/proc/self/mountinfo', jails: opts.jailRoot || '/var/palm/jail',
     eulaInfo: '/var/palm/license/eulaInfoNetwork.json', acrBinary: opts.acrBinary || '/usr/sbin/acr2',
@@ -302,11 +326,81 @@ function create(opts) {
   function adblockMode() { return (read(F.mode) || '').trim() === 'off' ? 'off' : 'ads'; }   // on unless switched off
   function country() { const c = (read(F.country) || '').trim().toLowerCase(); return /^[a-z]{2}$/.test(c) ? c : ''; }
   function customHosts() { return parseCustom(read(F.custom)); }
+  function extras() { return readJSON(F.extras, {}); }
+  function lgChannelsNames() {
+    return LG_CHANNELS.concat(withPrefixes(LG_CHANNELS_REGIONAL, ['aic', 'eic', 'kic'].concat(countryPrefixes(country()))));
+  }
   function blockNames(mode) {
     if (mode === 'off') return [];
     const own = adsList(country()), seen = {};
     own.forEach(function (n) { seen[n] = 1; });
-    return own.concat(customHosts().names.filter(function (n) { return !seen[n] && !isClockName(n); }));
+    let more = customHosts().names;
+    if (extras().lgChannels) more = lgChannelsNames().concat(more);
+    return own.concat(more.filter(function (n) { if (seen[n] || isClockName(n)) return false; seen[n] = 1; return true; }));
+  }
+  async function setLgChannelsBlocked(on) {
+    const x = extras(); x.lgChannels = !!on; writeJSON(F.extras, x);
+    const r = await applyHosts();
+    return Object.assign({}, r, { lgChannels: !!on });
+  }
+
+  /* ---------------- LG built-in extras, removed with LG's own block list ---------------- */
+  function blockedNow() {
+    const out = {};
+    let files = [];
+    try { files = fs.readdirSync(F.blockedDir); } catch (e) { return out; }
+    files.forEach(function (f) {
+      const j = readJSON(path.join(F.blockedDir, f), {});
+      (j.blocked_system_applist || []).forEach(function (id) { out[id] = true; });
+    });
+    return out;
+  }
+  let forceBlock = null;
+  function blockParams(id) {
+    if (forceBlock === null) { try { forceBlock = fs.readFileSync(F.blockSchema, 'utf8').indexOf('"forceBlockSystemApp"') >= 0; } catch (e) { forceBlock = false; } }
+    const p = { id: id };
+    if (forceBlock) p.forceBlockSystemApp = false;
+    return p;
+  }
+  async function installedSystemApps() {
+    const r = await luna('luna://com.webos.applicationManager/listApps', {}, 8000);
+    const out = {};
+    (r.apps || []).forEach(function (a) { out[a.id] = a; });
+    return out;
+  }
+  async function removableList() {
+    const blocked = blockedNow(), apps = await installedSystemApps(), mine = readJSON(F.removed, {});
+    return REMOVABLE.map(function (x) {
+      return { id: x.id, group: x.group, title: x.title, present: !!apps[x.id] || !!blocked[x.id], removed: !!blocked[x.id], byAurora: !!mine[x.id] };
+    });
+  }
+  async function setAppRemoved(id, removed) {
+    if (!REMOVABLE.some(function (x) { return x.id === id; }) || NEVER_REMOVE.test(id)) return { ok: false, id: id, error: 'not removable from here' };
+    const r = await luna('luna://com.webos.applicationManager/' + (removed ? 'blockSystemApp' : 'releaseBlockSystemApp'), blockParams(id), 8000);
+    const ok = !!(r && r.returnValue) || (!removed && /not blocked|not exist/i.test(String(r && r.errorText)));
+    if (ok) {
+      const mine = readJSON(F.removed, {});
+      if (removed) mine[id] = true; else delete mine[id];
+      writeJSON(F.removed, mine);
+      log(id, removed ? 'removed (blocked by sam)' : 'put back');
+    }
+    let error = ok ? undefined : (r && r.errorText) || 'the TV refused';
+    if (error && /listLaunchPoint/i.test(error)) error = 'LG keeps a permanent Home tile for it, so its block list will not take it (Aurora hides it instead)';
+    return { ok: ok, id: id, title: (REMOVABLE.filter(function (x) { return x.id === id; })[0] || {}).title || id, removed: removed, error: error };
+  }
+  // A group (sports, welcome, demo, channels): every app of it that this TV has
+  async function removeGroup(group, removed) {
+    const list = await removableList(), out = [];
+    for (const x of list) {
+      if (x.group !== group || !x.present || x.removed === removed) continue;
+      out.push(await setAppRemoved(x.id, removed));
+    }
+    return out;
+  }
+  // LG may rewrite its own block list (it is per country, from LG's server): put ours back if it went missing
+  async function reapplyRemoved() {
+    const mine = readJSON(F.removed, {}), blocked = blockedNow();
+    for (const id of Object.keys(mine)) if (!blocked[id]) { log(id, 'was unblocked by the TV, removing it again'); await setAppRemoved(id, true); }
   }
   // The table: what /etc/hosts holds now minus our block, plus our block for this mode
   function tableText(mode) { return buildTable(blockNames(mode), foreignLines(read(F.hosts))); }
@@ -522,6 +616,10 @@ function create(opts) {
       const r = await setConsent(key, !!on);
       steps.push({ step: key, ok: r.ok, error: r.error });
     }
+    // remembered: Live Plus is switched off again if the TV turns it back on (a firmware update, a setup screen)
+    const holds = readJSON(F.holds, {});
+    if (on) delete holds.acr; else holds.acr = true;
+    writeJSON(F.holds, holds);
     return { ok: steps.length > 0 && steps.every(function (s) { return s.ok; }), steps: steps };
   }
 
@@ -564,11 +662,10 @@ function create(opts) {
     const settings = {}; settings[row.key] = on ? row.on : row.off;
     const r = await luna('luna://com.webos.settingsservice/setSystemSettings', { category: row.category, settings: settings });
     if (!r || r.returnValue !== true) return { ok: false, error: 'the TV would not change it' };
-    if (row.hold) {   // some TVs switch the upload settings back on at each start: remember the choice and put it back
-      const holds = readJSON(F.holds, {});
-      if (on) delete holds[id]; else holds[id] = true;
-      writeJSON(F.holds, holds);
-    }
+    // Remember an "off": some TVs switch these back on at each start (uploads) or after updates (ads); they are put back
+    const holds = readJSON(F.holds, {});
+    if (on) delete holds[id]; else holds[id] = true;
+    writeJSON(F.holds, holds);
     return { ok: true, id: id, on: !!on };
   }
   async function reapplyHolds() {
@@ -578,6 +675,7 @@ function create(opts) {
     for (const s of now) {
       if (holds[s.id] && s.on) { log('putting', s.id, 'back to off'); await setLgSetting(s.id, false); }
     }
+    if (holds.acr && (await readLivePlus()) === true) { log('Live Plus came back on: switching it off'); await setAcr(false); }
   }
 
   /* ---------------- everything at once ---------------- */
@@ -595,6 +693,8 @@ function create(opts) {
     out.limitTracking = await readLmt();
     out.lgSettings = await readLgSettings();
     out.services = services ? services.list() : [];
+    out.removable = await removableList();
+    out.lgChannelsBlocked = !!extras().lgChannels;
     return out;
   }
 
@@ -624,6 +724,17 @@ function create(opts) {
       case 'resetAdId': return resetAdId();
       case 'lgSetting': return setLgSetting(b.id, !!b.on);
       case 'service': return services ? services.set(b.id, !!b.on) : { ok: false, error: 'no services module' };
+      case 'servicesRecommended': {
+        if (!services) return { ok: false, error: 'no services module' };
+        const steps = await services.applyRecommended();
+        return { ok: steps.every(function (s) { return s.ok; }), steps: steps };
+      }
+      case 'removeApp': return setAppRemoved(b.id, b.removed !== false);
+      case 'removeGroup': {
+        const steps = await removeGroup(String(b.group || ''), b.removed !== false);
+        return { ok: steps.every(function (s) { return s.ok; }), steps: steps };
+      }
+      case 'lgChannels': return setLgChannelsBlocked(b.on !== false);
       case 'lockdown': return lockdown();
       default: return { ok: false, error: 'unknown action' };
     }
@@ -634,20 +745,22 @@ function create(opts) {
     applyHosts().then(function (r) { log('ad & telemetry blocker:', JSON.stringify(r)); });
     startJailSync();
     learnCountry().catch(function () {});
-    setTimeout(function () { reapplyHolds().catch(function () {}); }, 90000);
-    const t = setInterval(function () { reapplyHolds().catch(function () {}); }, 30 * 60000);
+    setTimeout(function () { reapplyHolds().catch(function () {}); reapplyRemoved().catch(function () {}); }, 90000);
+    const t = setInterval(function () { reapplyHolds().catch(function () {}); reapplyRemoved().catch(function () {}); }, 30 * 60000);
     if (t.unref) t.unref();
   }
 
   return { start: start, stopJailSync: stopJailSync, status: status, act: act, lockdown: lockdown, applyHosts: applyHosts, setAdBlock: setAdBlock,
     adblockInfo: adblockInfo, tableText: tableText, setConsent: setConsent, setAcr: setAcr, setLimitTracking: setLimitTracking,
-    setLgSetting: setLgSetting, readLgSettings: readLgSettings, resetAdId: resetAdId, syncJails: syncJails, learnCountry: learnCountry };
+    setLgSetting: setLgSetting, readLgSettings: readLgSettings, resetAdId: resetAdId, syncJails: syncJails, learnCountry: learnCountry,
+    setAppRemoved: setAppRemoved, removeGroup: removeGroup, removableList: removableList, setLgChannelsBlocked: setLgChannelsBlocked };
 }
 
 module.exports = create;
 create.pure = { ADS: ADS, REGIONAL: REGIONAL, isClockName: isClockName, BEGIN: BEGIN, END: END, withPrefixes: withPrefixes, adsList: adsList, parseCustom: parseCustom,
   foreignLines: foreignLines, buildTable: buildTable, managed: managed, planConsent: planConsent, groupsFromEula: groupsFromEula,
-  consentRows: consentRows, consentSettable: consentSettable, LG_ROWS: LG_ROWS, CONSENT: CONSENT };
+  consentRows: consentRows, consentSettable: consentSettable, LG_ROWS: LG_ROWS, CONSENT: CONSENT, REMOVABLE: REMOVABLE, NEVER_REMOVE: NEVER_REMOVE,
+  LG_CHANNELS: LG_CHANNELS };
 
 /* ------------------------------------------------------------------ command line, on the TV as root */
 if (require.main === module) {

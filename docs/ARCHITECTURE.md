@@ -64,6 +64,21 @@ commands: `node privacy.js boot|table|block|status|adblock|lockdown`, `node serv
 `services-disabled.json`; the table itself is `/tmp/aurora-hosts`, bind-mounted over `/etc/hosts`.
 The launcher side is `app/privacy-ui.js` (the "Privacy & ads" screen under Aurora settings).
 
+### `tv/home.js` — Aurora in LG Home's place
+Stages a copy of the installed Aurora app as `com.webos.app.home` in `/media/developer/aurora/home-app`, bind-mounts it over
+`/usr/palm/applications/com.webos.app.home`, makes sam reread it (block + release), then stops LG's Flutter Home. aurorad calls `take()`
+4 s after start when `homeTakeover` is on, and `release()` when it is off. The mount is in memory: without aurorad the TV boots on LG's Home.
+
+### `tv/plex.js` + `app/plex.js` — Plex
+Backend: PIN sign-in (`plex.tv/api/v2/pins`), server discovery (`clients.plex.tv/api/v2/resources`, local connection first), sections,
+items, On Deck, episodes, play info (direct URL when container/codecs suit the TV, else a universal-transcoder HLS URL), timeline/scrobble.
+Endpoints under `/plex/`. Launcher: the Plex tab, poster grid, episodes screen and a `<video>` player layer.
+
+### Global keys (aurorad reads `/tmp/lginput-hook-lginput2.log` every 100 ms)
+Every press is activity for the idle screensaver; BACK (412) held 650 ms opens recent apps (`launch {recents:true}`). Hook-mapped buttons
+reach Aurora only as `/cmd/*` calls, so `/cmd/*` closes the fireworks first (except the screensaver commands); `/screensaver` is how the
+launcher reports them open/closed.
+
 ### `tv/tvctl.sh`
 Called by lginputhook. Hits `/cmd/<name>`; if aurorad is down, falls back to calling luna directly for the simple commands.
 

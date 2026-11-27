@@ -127,6 +127,22 @@
     });
   }
 
+  function extras() {
+    var s = screen('Remove LG extras', function (list) {
+      var rows = (st.removable || []).filter(function (x) { return x.present; });
+      rows.slice(0, MAX_ROWS - 1).forEach(function (x, i) {
+        list.appendChild(row(x.title, x.removed ? 'Removed' : 'Installed', function () {
+          s.change({ action: 'removeApp', id: x.id, removed: !x.removed }, x.title + (x.removed ? ' put back' : ' removed'), i);
+        }));
+      });
+      var n = list.children.length;
+      list.appendChild(row('LG Channels servers', st.lgChannelsBlocked ? 'Blocked' : 'Allowed', function () {
+        s.change({ action: 'lgChannels', on: !st.lgChannelsBlocked }, 'LG Channels servers ' + (st.lgChannelsBlocked ? 'allowed' : 'blocked'), n);
+      }));
+      return 'Removed with LG’s own block list: reversible here, and kept after a reboot. Setup, Settings and inputs are never offered.';
+    });
+  }
+
   /* ------------------------------------------------------------ the main screen */
   function main() {
     A.closeCC && A.closeCC();
@@ -150,6 +166,7 @@
         ['Diagnostics & usage reports', ups.length ? count(ups, function (r) { return r.on; }) + ' of ' + ups.length + ' allowed' : 'n/a', uploads],
         ['Agreements', flags.length ? count(flags, function (f) { return f.enabled; }) + ' of ' + flags.length + ' allowed' : 'n/a', agreements],
         ['Background services', svc.length ? count(svc, function (v) { return v.disabled; }) + ' of ' + svc.length + ' held down' : 'n/a', services],
+        ['Remove LG extras', (function () { var r = (st.removable || []).filter(function (x) { return x.present; }); return r.length ? count(r, function (x) { return x.removed; }) + ' of ' + r.length + ' removed' : '›'; })(), extras],
         ['Switch off everything that tracks me', '›', function () {
           confirmBox('Switch off everything that tracks you?',
             'Turns the blocker on and switches off screen recognition, personalised ads, ad tracking, LG ads, diagnostics uploads and the telemetry services. Voice and the Content Store are left alone. It changes LG’s agreement records on this TV.',
@@ -159,7 +176,7 @@
                 var steps = (r && r.steps) || [], bad = steps.filter(function (x) { return !x.ok; }).length;
                 A.toast(steps.length + ' changes' + (bad ? ', ' + bad + ' could not be made' : ' made'));
                 return load();
-              }).then(function () { if (A.topLayer()) draw(7); }).catch(A.needBackend);
+              }).then(function () { if (A.topLayer()) draw(8); }).catch(A.needBackend);
             });
         }]
       ];

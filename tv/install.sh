@@ -8,7 +8,9 @@ node --check "$SRC/tv/aurorad.js" || { echo "aurorad.js has a syntax error - not
 node --check "$SRC/tv/media.js" || { echo "media.js has a syntax error - nothing changed"; exit 1; }
 node --check "$SRC/tv/privacy.js" || { echo "privacy.js has a syntax error - nothing changed"; exit 1; }
 node --check "$SRC/tv/services.js" || { echo "services.js has a syntax error - nothing changed"; exit 1; }
-cp "$SRC/tv/aurorad.js" "$SRC/tv/media.js" "$SRC/tv/tvctl.sh" "$SRC/tv/hosts-block.txt" "$BASE/"
+node --check "$SRC/tv/plex.js" || { echo "plex.js has a syntax error - nothing changed"; exit 1; }
+node --check "$SRC/tv/home.js" || { echo "home.js has a syntax error - nothing changed"; exit 1; }
+cp "$SRC/tv/aurorad.js" "$SRC/tv/media.js" "$SRC/tv/tvctl.sh" "$SRC/tv/hosts-block.txt" "$SRC/tv/plex.js" "$SRC/tv/home.js" "$BASE/"
 # Privacy: ad & telemetry blocker, privacy switches, background services (ported from Glasshouse, MIT)
 cp "$SRC/tv/privacy.js" "$SRC/tv/services.js" "$SRC/tv/privacyctl.sh" "$BASE/"
 chmod +x "$BASE/privacyctl.sh"

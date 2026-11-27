@@ -30,6 +30,8 @@ const DEFAULTS = {
   nativeScreensaverId: 'com.webos.app.screensaver',
   launcherId: 'com.aurora.launcher',
   launchLauncherOnBoot: true,
+  homeTakeover: true,                  // Aurora takes LG Home's place (tv/home.js); false gives LG Home back at the next start
+  recentsHoldMs: 650,                  // hold BACK this long, in any app, to open the recent apps
   brightnessStep: 5,
   toasts: true,
   brightnessToasts: false,
@@ -37,7 +39,9 @@ const DEFAULTS = {
   weather: { city: 'Tel Aviv', lat: 32.0853, lon: 34.7818 },
   tmdbRegion: 'IL',                    // country used for "where to watch"
   // Apps in which the screensaver never starts (besides "media is playing")
-  idleIgnoreApps: []
+  idleIgnoreApps: [],
+  // Not shown in Aurora's app lists. LG's "Sports" settings tile cannot be removed with LG's block list (it has a fixed tile)
+  hiddenApps: ['com.webos.app.sportsteamsettings']
 };
 
 function readJSON(file, fallback) {
@@ -79,7 +83,8 @@ function toast(msg, important) {
 
 /* ------------------------------------------------------------ launcher settings (theme, profiles, DND...) */
 const SETTINGS_FILE = path.join(BASE, 'settings.json');
-const SETTING_TYPES = { theme: 'string', intro: 'boolean', notifications: 'boolean', dnd: 'boolean', profiles: 'object', activeProfile: 'string' };
+const SETTING_TYPES = { theme: 'string', intro: 'boolean', notifications: 'boolean', dnd: 'boolean', profiles: 'object', activeProfile: 'string',
+  fwSpeed: 'string' };
 const settings = readJSON(SETTINGS_FILE, {});
 function saveSettings(change) {
   Object.keys(SETTING_TYPES).forEach(function (k) {
@@ -196,7 +201,14 @@ function launch(id, params) {
   return luna('luna://com.webos.applicationManager/launch', { id: id, params: params || {} });
 }
 
-let ssActive = false;
+/* Aurora runs under two ids: its own, and LG Home's while it has taken Home's place (tv/home.js). */
+const HOME_ID = 'com.webos.app.home';
+let homeTaken = false;                  // set by the home takeover once sam runs Aurora as Home
+function launcherId() { return homeTaken ? HOME_ID : cfg.launcherId; }
+function isLauncher(id) { return id === cfg.launcherId || (homeTaken && id === HOME_ID); }
+
+let ssActive = false;                   // the idle watcher started it and nothing has been pressed since
+let fwShowing = false, fwShownAt = 0;   // Aurora's fireworks are on screen (the launcher reports it too)
 async function startScreensaver(returnTo) {
   ssActive = true;
   if (cfg.screensaver === 'native') {
@@ -204,9 +216,17 @@ async function startScreensaver(returnTo) {
     if (r.returnValue) return r;
     log('native screensaver failed, using Aurora fireworks:', r.errorText);
   }
+  fwShowing = true; fwShownAt = Date.now();
   // Aurora fireworks: any key closes it and goes back to `returnTo`
-  return launch(cfg.launcherId, { fireworks: true, returnTo: returnTo || '' });
+  return launch(launcherId(), { fireworks: true, returnTo: isLauncher(returnTo) ? '' : (returnTo || '') });
 }
+// A button the hook takes for itself (brightness, Eco...) never reaches the launcher, so close the fireworks from here
+function stopScreensaver() {
+  if (!fwShowing) return Promise.resolve({ ok: true, wasShowing: false });
+  fwShowing = false; ssActive = false;
+  return launch(launcherId(), { stopFireworks: true });
+}
+function toggleScreensaver() { return fwShowing ? stopScreensaver() : startScreensaver(fgApp); }
 
 /* ---------------------------------------------------------- sleep timer */
 // Kept in memory only: restarting aurorad (or the TV) cancels it.
@@ -283,22 +303,55 @@ function noteActivity() {
   if (screenOffLatch && Date.now() - latchAt > 1500) { screenOffLatch = false; log('key pressed -> screen-off latch released'); }
 }
 
-// Activity signal #2: lginputhook logs every remote button press (more reliable than /dev/input)
+// Activity signal #2: lginputhook logs every remote button press with its state (1 down, 0 up), in every app.
+// Read as it grows: any press is activity, and a long BACK (412) opens the recent apps wherever you are.
 const HOOK_LOG = '/tmp/lginput-hook-lginput2.log';
-let hookSize = -1;
-setInterval(function () {
-  let sz = -1;
-  try { sz = fs.statSync(HOOK_LOG).size; } catch (e) {}
-  if (hookSize >= 0 && sz !== hookSize) {
-    noteActivity();
+const BACK_CODE = 412;
+let hookPos = -1, hookRest = '', backDown = false, backTimer = 0;
+function onHookLine(line) {
+  const m = /state=(\d+) uinput_code=(\d+)/.exec(line);
+  if (!m) return;
+  const state = +m[1], code = +m[2];
+  if (state === 1) noteActivity();
+  if (code !== BACK_CODE) return;
+  if (state === 1 && !backDown) {
+    backDown = true;
+    clearTimeout(backTimer);
+    backTimer = setTimeout(function () {
+      backTimer = 0;
+      if (!backDown) return;
+      log('BACK held -> recent apps');
+      if (fwShowing) fwShowing = false;
+      launch(launcherId(), { recents: true });
+    }, cfg.recentsHoldMs);
+  } else if (state === 0) {
+    backDown = false;
+    clearTimeout(backTimer); backTimer = 0;
   }
-  hookSize = sz;
-}, 700);
+}
+function readHookLog() {
+  let st;
+  try { st = fs.statSync(HOOK_LOG); } catch (e) { hookPos = -1; return; }
+  if (hookPos < 0 || st.size < hookPos) { hookPos = st.size; hookRest = ''; return; }   // first look, or the log was restarted
+  if (st.size === hookPos) return;
+  let fd;
+  try {
+    fd = fs.openSync(HOOK_LOG, 'r');
+    const len = Math.min(st.size - hookPos, 256 * 1024), buf = Buffer.alloc(len);
+    fs.readSync(fd, buf, 0, len, hookPos);
+    hookPos += len;
+    const text = hookRest + buf.toString('utf8'), lines = text.split('\n');
+    hookRest = lines.pop();
+    lines.forEach(onHookLine);
+  } catch (e) { /* retried on the next tick */ }
+  finally { if (fd !== undefined) try { fs.closeSync(fd); } catch (e) { /* closed */ } }
+}
+setInterval(readHookLog, 100);
 
 // Recently opened apps (for the launcher's app switcher)
 let recent = Array.isArray(state.recent) ? state.recent : [];
 function noteRecent(id) {
-  if (!id || id === cfg.launcherId || /screensaver|com\.webos\.app\.home$/.test(id)) return;
+  if (!id || isLauncher(id) || id === cfg.launcherId || /screensaver|com\.webos\.app\.home$/.test(id)) return;
   recent = [id].concat(recent.filter(function (x) { return x !== id; })).slice(0, 10);
   state.recent = recent; saveState();
 }
@@ -328,7 +381,7 @@ subscribe('luna://com.webos.applicationManager/getForegroundAppInfo', {}, functi
   fgApp = m.appId;
   noteRecent(fgApp);
   lastInput = Date.now();
-  if (fgApp !== cfg.launcherId) ssActive = false;
+  if (!isLauncher(fgApp)) { ssActive = false; fwShowing = false; }
 });
 
 let idleBusy = false, mediaWarned = false;
@@ -369,7 +422,7 @@ const TITLE_OVERRIDES = { 'com.webos.app.discovery': 'App Store' };
 async function listApps() {
   const r = await luna('luna://com.webos.applicationManager/listApps', {}, 8000);
   return (r.apps || [])
-    .filter(function (a) { return a.visible !== false && a.id !== cfg.launcherId; })
+    .filter(function (a) { return a.visible !== false && a.id !== cfg.launcherId && a.id !== HOME_ID && cfg.hiddenApps.indexOf(a.id) < 0; })
     .map(function (a) {
       let ic = a.extraLargeIcon || a.largeIcon || a.icon || '';
       if (ic && ic.charAt(0) !== '/' && a.folderPath) ic = path.join(a.folderPath, ic);
@@ -559,6 +612,28 @@ try {
   privacy.start();
 } catch (e) { log('privacy module failed to start:', e && e.message); }
 
+/* ---------------------------------------------------------- Plex library (tv/plex.js) */
+let plex = null;
+try { plex = require('./plex')({ base: BASE, log: log }); } catch (e) { log('plex module failed to start:', e && e.message); }
+
+/* ---------------------------------------------------------- Aurora in LG Home's place (tv/home.js) */
+let home = null;
+try {
+  home = require('./home')({ log: log, luna: luna, run: function (cmd, args) {
+    return new Promise(function (resolve) { cp.execFile(cmd, args, { timeout: 8000 }, function (err, out) { resolve({ err: err, stdout: String(out || '') }); }); });
+  } });
+  if (cfg.homeTakeover) {
+    setTimeout(function () {
+      home.take().then(function (r) {
+        homeTaken = !!r.ok;
+        log('home takeover:', JSON.stringify(r));
+      }).catch(function (e) { log('home takeover failed:', e && e.message); });
+    }, 4000);
+  } else {
+    home.release().then(function (r) { if (r.wasTaken) log('home takeover off: LG Home is back', JSON.stringify(r)); }).catch(function () {});
+  }
+} catch (e) { log('home module failed to start:', e && e.message); }
+
 /* ---------------------------------------------------------- commands */
 const COMMANDS = {
   'bright-up': function () { return queueBright(async function () { return setBacklight(await getBacklight() + cfg.brightnessStep); }); },
@@ -573,11 +648,14 @@ const COMMANDS = {
   },
   'screen-off': screenOff,
   'eco': toggleEco,
-  'screensaver': function () { return startScreensaver(fgApp); },
-  'launcher': function () { return launch(cfg.launcherId, {}); },
+  // Movies and Disney+ buttons: start the fireworks, or close them if they are on screen
+  'screensaver': toggleScreensaver,
+  'screensaver-start': function () { return startScreensaver(fgApp); },
+  'launcher': function () { return launch(launcherId(), {}); },
+  'recents': function () { return launch(launcherId(), { recents: true }); },
   // For a remote button: Aurora's control center when Aurora is in front, otherwise the TV settings
   'control-center': function () {
-    return fgApp === cfg.launcherId ? launch(cfg.launcherId, { controlCenter: true }) : launch('com.palm.app.settings', {});
+    return isLauncher(fgApp) ? launch(launcherId(), { controlCenter: true }) : launch('com.palm.app.settings', {});
   },
   // The launcher reports key presses, in case no other activity signal sees them
   'activity': function () { noteActivity(); return { ok: true }; },
@@ -705,6 +783,19 @@ const server = http.createServer(async function (req, res) {
       if (!wpMeta) return send(res, 404, { error: 'no wallpaper yet' });
       return sendFile(res, wpMeta.file);
     }
+    // The launcher says when its fireworks open and close (also when they were started from the control center)
+    if (u.pathname === '/screensaver' && req.method === 'POST') {
+      const b = await readBody(req) || {};
+      fwShowing = !!b.showing; if (fwShowing) fwShownAt = Date.now(); else ssActive = false;
+      return send(res, 200, { ok: true, showing: fwShowing });
+    }
+    if (u.pathname === '/home') return send(res, 200, { taken: homeTaken, enabled: !!cfg.homeTakeover, launcherId: launcherId() });
+    if (u.pathname.indexOf('/plex/') === 0) {
+      if (!plex) return send(res, 503, { error: 'plex module not running' });
+      const b = req.method === 'POST' ? (await readBody(req) || {}) : null;
+      const out = await plex.handle(u.pathname.slice(6), Object.fromEntries(u.searchParams), b);
+      return send(res, out[0], out[1]);
+    }
     if (u.pathname === '/privacy' && req.method === 'GET') {
       if (!privacy) return send(res, 503, { error: 'privacy module not running' });
       return send(res, 200, await privacy.status());
@@ -722,6 +813,11 @@ const server = http.createServer(async function (req, res) {
       const fn = COMMANDS[m[1]];
       if (!fn) return send(res, 404, { error: 'unknown command', commands: Object.keys(COMMANDS) });
       if (m[1] !== 'activity') log('cmd', m[1]);
+      // Every remote button closes the fireworks, including those the hook keeps for itself (it delivers them only to us).
+      // The button that just opened them is ignored for a moment, and the screensaver buttons decide for themselves.
+      if (fwShowing && m[1] !== 'activity' && m[1].indexOf('screensaver') !== 0 && m[1] !== 'recents' && Date.now() - fwShownAt > 800) {
+        await stopScreensaver();
+      }
       return send(res, 200, (await fn()) || { ok: true });
     }
     send(res, 404, { error: 'not found' });
@@ -733,6 +829,6 @@ const server = http.createServer(async function (req, res) {
 server.listen(cfg.port, '127.0.0.1', function () { log('listening on 127.0.0.1:' + cfg.port, 'evsize=' + EVSIZE); });
 
 if (cfg.launchLauncherOnBoot && process.argv.indexOf('--boot') >= 0) {
-  // give the system UI time to come up, then show Aurora
-  setTimeout(function () { launch(cfg.launcherId, {}); }, 25000);
+  // give the system UI time to come up, then show Aurora (as Home, once the takeover has taken)
+  setTimeout(function () { launch(launcherId(), {}); }, 25000);
 }

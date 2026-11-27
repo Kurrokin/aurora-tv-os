@@ -97,6 +97,9 @@ function create(opts) {
     }
     if (ic && it.upstart) await run(ic, ['stop', it.upstart]);
     pidsOf(it.bin).forEach(function (pid) { try { process.kill(pid, 'SIGTERM'); } catch (e) { /* gone */ } });
+    // Some ignore SIGTERM (LG's nudge sat in "stop-sigterm" for over 40 s on webOS 11.2): masked, it cannot come back, so finish it
+    await new Promise(function (r) { setTimeout(r, opts.killWaitMs === undefined ? 3000 : opts.killWaitMs); });
+    pidsOf(it.bin).forEach(function (pid) { try { process.kill(pid, 'SIGKILL'); log(it.id, 'did not stop, killed'); } catch (e) { /* gone */ } });
     return true;
   }
   // Lets one service run again (it starts at the next boot or when something needs it)

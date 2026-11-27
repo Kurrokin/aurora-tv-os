@@ -42,6 +42,8 @@ body:not([data-view="home"]) #shade { background: rgba(6, 8, 18, .78); }
 #qsBtn.focus { background: rgba(255,255,255,.94); transform: scale(1.08); }
 #qsBtn.focus svg { filter: invert(1); }
 
+/* views fill the screen: their animated transform makes them the box their absolutely placed children are measured in */
+.view { position: absolute; inset: 0; }
 .view.hidden { display: none; }
 
 /* ---------- clock (moves every 2 minutes) ---------- */

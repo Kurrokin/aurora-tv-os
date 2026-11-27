@@ -75,10 +75,38 @@ backend. **Not deployed, not run on the TV** (the TV was off / unreachable when 
 
 ## Round 5 (2026-11-28)
 
-- ⬜ **Recent apps on hold BACK must work everywhere**, not only while Aurora is on screen. Today the hold is detected by the launcher's own key handler, so in other apps a long BACK does nothing. Needs a global trigger: bind BACK's long press in lginputhook (or a hook-log watcher in aurorad) to launch Aurora with `{recents:true}`, and keep a short BACK working normally in every app.
-- ⬜ **Recent apps should follow the active theme** (Classic / Glass): today it is one dark full-screen style for both. Glass: frosted strip like the control center.
+- ✅ **Recent apps on hold BACK in every app**: aurorad reads lginputhook's log as it grows (press/release of 412) and opens Aurora
+  with `{recents:true}` after 650 ms held. Checked on the TV (the user's own long presses and injected ones; a short BACK does not open it).
+  Side effect: the app in front also gets that BACK. In Aurora, BACK now acts on the press (no more waiting for the release).
+- ✅ **Recent apps follow the theme**: Glass = frosted card over the wallpaper, Classic = dark full screen. (Browser mock + TV launch path.)
 - 🟡 App Store in the launcher: LG's Content Store (`com.webos.app.discovery`, titled “Apps” by LG) is shown as **App Store**, first in the Apps view with the Homebrew Channel, and in the default dock.
 - ✅ Reapplied after the user temporarily removed root (it wiped `/media/developer`): backend, launcher, lginputhook + button bindings, boot scripts. See HANDOFF.md.
+
+## Round 6 (2026-11-27), v1.4.0, deployed
+
+- ✅ **LG's Home replaced by Aurora** (`tv/home.js`, method from Glasshouse): bind mount over `com.webos.app.home`, sam reread with
+  block + release (webOS 11.2 needs `forceBlockSystemApp:false`). On the TV: sam reports Home as web/`appCategory home`, LG's Flutter
+  Home stopped, Home not left blocked. Reversible: `homeTakeover:false` in config.json, or `node home.js release`. Boot script releases Home at every start.
+- 🟡 **Smoother launcher**: live backdrop blur replaced by a blur baked once per wallpaper ("liquid glass" at no per-frame cost); views
+  and pop-ups slide/fade in (transform + opacity only); grids and rows scroll smoothly; focus scale 200 ms. Checked in the browser; feel on the TV unverified.
+- 🟡 **Fireworks slower** by default, with Calm / Slow / Normal / Lively in the control center (screensaver button: OK = speed, hold = start).
+  Sparks are drawn from pre-rendered glows (cheaper). Not yet seen on the TV by the user.
+- 🟡 **Disney+ button (1042) toggles the screensaver**, like Movies (1083); every hook-mapped button (brightness, Eco, screen off...) also
+  closes it. Toggle + close checked on the TV via the backend; the Disney+ ID itself is from lginputhook's list and **not yet confirmed**.
+- ✅ **Glass is the default theme**, with the top tabs now shown in Glass; the "hello" greeting is off by default.
+- ✅ **TV tab** (empty for now) and **Plex tab** in the header. Plex: link by code (plex.tv/link), libraries, Continue, posters with
+  progress/watched/unwatched counts, shows → episodes (first unwatched focused), Aurora's own player (direct play when the TV takes the
+  codecs, otherwise the server's HLS transcoder; resume, ◀ 10 s / 30 s ▶, progress and watched status reported to Plex).
+  The user linked Plex on the TV (server "PC", local). **Playback not yet tried on the TV.**
+- ✅ **Removals the user asked for** (all reversible from Aurora settings → Privacy & ads):
+  - background tracking services held down: uploadd, rdxd, contentminer, nudge (killed: it ignores SIGTERM), remotelogger
+  - sports alerts (`sportsalarm`) removed; the "Sports" settings tile cannot be blocked (LG keeps a fixed tile) → hidden in Aurora
+  - welcome/tips: Tips, Learning, Learn Remote Control, AI Promotion removed; Aurora's "hello" greeting off. First Use/setup deliberately kept
+  - demo apps: Store Demo, Sync Demo removed
+  - LG Channels: no app on this TV (not offered in Israel); its servers are blocked
+  - Live Plus off and held off; ACR consent flag off; Live Promotion and all LG ad/tip/upload settings off and held off
+  - `additional3Allowed` left on: it rests only on the basic Terms of Use + Privacy Policy and only sam reads it
+- ⬜ **User test** (see HANDOFF.md "Test round 6")
 
 ## Ideas / later
 

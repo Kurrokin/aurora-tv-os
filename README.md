@@ -34,8 +34,9 @@ For each button, choose **Add keybind**, enter the ID, pick **Execute**, paste t
 | LIST (left of 0) | 787 | `/media/developer/aurora/tvctl.sh screen-off` |
 | Alexa | 1086 | `/media/developer/aurora/tvctl.sh bright-zero` |
 | LG Channels | 1043 | `/media/developer/aurora/tvctl.sh eco` |
-| Movies | 1083 | `/media/developer/aurora/tvctl.sh screensaver` |
-| Home | 773 | launch `com.aurora.launcher` |
+| Movies | 1083 | `/media/developer/aurora/tvctl.sh screensaver` (start / stop) |
+| Disney+ | 1042 | `/media/developer/aurora/tvctl.sh screensaver` (start / stop) |
+| Home | 773 | `/media/developer/aurora/tvctl.sh launcher` (Aurora is also LG Home now) |
 
 These are already set on your TV in `/home/root/.config/lginputhook/keybinds.json` (backup copy in `/media/developer/aurora/keybinds.json`).
 

@@ -53,6 +53,26 @@ The app is at version 1.2.0: UI rewrite, HDMI shortcuts, two themes and the feat
 | Control center from a remote button (idea list) | Command done; no button bound yet. |
 | Header with movie/TV search that plays from watched.cx | **Declined.** watched.cx streams current movies, shows and live TV for free with no account, i.e. unlicensed content; we won't build scraping/playback for it. Legit alternative offered: search that hands off to Jellyfin (the user has it) or to the official app. Waiting on the user. |
 
+### Round 6 (2026-11-27, v1.4.0): deployed and partly checked on the TV
+
+Details per item in TASKS.md. New files: `tv/home.js` (Aurora as Home), `tv/plex.js` + `app/plex.js` (Plex). The TV is on **webOS 11.2**
+("Rockhopper release 11.2.0"), not webOS 9 as assumed earlier: LG's Home is Flutter, and sam needs `forceBlockSystemApp:false`.
+
+* **Aurora is the Home app.** `GET /home` shows `{taken, launcherId}`. aurorad launches Aurora as `com.webos.app.home` while taken.
+  Undo: set `"homeTakeover": false` in `tv/config.json` and deploy, or `node /media/developer/aurora/home.js release` over ssh.
+* **Removals use LG's own block list** (`applicationManager/blockSystemApp`, the call LG itself uses per country; the TV's
+  `blockedSystemAppList/ISR.json` already had 5 LG apps). Kept in `removed-apps.json` and re-applied if LG rewrites its list.
+  sam refuses apps with a fixed launch point ("exist in listLaunchPoint").
+* **Settings cache:** the launcher keeps settings in localStorage, so new defaults don't reach a TV that has run Aurora before; the
+  backend's `settings.json` wins. Glass + no greeting were written there with `POST /settings`.
+* **Plex token** lives in `/media/developer/aurora/plex.json` (0600, never committed). Media URLs with the server token go only to the
+  local launcher.
+* **Do not test UI changes on the TV while the user is watching it** (2026-11-27: an injected long BACK pulled them off HDMI 3).
+
+**Test round 6 (with the user):** Home button / BACK out of an app / power-on → Aurora; smoothness while moving and opening the control
+center; fireworks speed; Disney+ button (confirm ID 1042 in the hook log) and Movies start/stop the fireworks, brightness buttons close
+them; hold BACK in YouTube → recent apps; Plex: open a film (direct play or HLS), seek, BACK, resume position shows in Continue.
+
 ### Root was removed and put back (2026-11-27): what it wiped, and how it was restored
 
 The user un-rooted and re-rooted the TV. That **wiped `/media/developer`**: the `aurora` folder (backend, wallpapers, dock,

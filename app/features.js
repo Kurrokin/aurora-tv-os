@@ -20,7 +20,7 @@
   A.el = el; A.button = button;
 
   /* ------------------------------------------------------------ settings */
-  var DEFAULTS = { theme: 'classic', intro: true, notifications: true, dnd: false, profiles: null, activeProfile: 'p1' };
+  var DEFAULTS = { theme: 'glass', intro: false, notifications: true, dnd: false, profiles: null, activeProfile: 'p1', fwSpeed: 'slow' };
   var cfg = Object.assign({}, DEFAULTS, A.load('settings', {}));
   var dirty = {};              // changed here before the backend answered: don't overwrite
   function save(change) {
@@ -42,7 +42,7 @@
     S.dockOffset = 0;
     if (!S.cc && !A.topLayer()) A.showView(S.view);
     // tile sizes differ between themes: reposition after layout
-    requestAnimationFrame(A.scrollDock);
+    requestAnimationFrame(function () { A.scrollDock(); A.placeGlass(); });
   }
   function setTheme(name) { applyTheme(name); save({ theme: name }); rememberInProfile(); }
 
@@ -256,6 +256,24 @@
     L = A.pushLayer({ el: p.box, first: '.current' });
   };
 
+  /* ------------------------------------------------------------ screensaver: how fast the fireworks go */
+  var screensaverPanel = function () {
+    var p = listPanel('Screensaver'), L;
+    var speeds = window.Fireworks.SPEEDS, cur = cfg.fwSpeed || 'slow';
+    Object.keys(speeds).forEach(function (name) {
+      var r = row(speeds[name].label + ' fireworks', name === cur ? '✓' : '', function () {
+        save({ fwSpeed: name });
+        A.popLayer(L); A.closeCC(); A.startFireworks('');      // show the new speed right away; any button closes it
+      });
+      if (name === cur) r.classList.add('current');
+      p.list.appendChild(r);
+    });
+    p.list.appendChild(row('Start now', '›', function () { A.popLayer(L); A.closeCC(); A.startFireworks(''); }));
+    p.box.appendChild(el('p', 'help', 'Starts after 15 s without a button press. The Movies and Disney+ buttons start and stop it.'));
+    L = A.pushLayer({ el: p.box, first: '.current' });
+  };
+  hooks.screensaverPanel = screensaverPanel;
+
   var volumePanel = function () {
     A.api('/volume').then(function (r) {
       if (typeof r.volume !== 'number') return A.toast('The TV did not report the volume');
@@ -400,13 +418,19 @@
   A.setDnd = setDnd;
 
   /* ------------------------------------------------------------ recently opened apps */
+  // Opened by holding BACK in any app (the backend sees the long press) or from the control center.
+  // Classic: a dark full screen. Glass: a frosted card floating over the wallpaper, like the control center.
   var recents = function () {
     if (A.topLayer() || S.mode !== 'nav') return;
     A.closeCC();
     A.api('/recent').then(function (r) {
+      if (A.topLayer()) return;
       var ids = (r.recent || []).filter(function (id) { return S.apps[id] || A.inputById(id); }).slice(0, 7);
-      var box = el('div', 'full recents'), L;
-      box.appendChild(el('h2', '', 'Recently opened apps'));
+      var glass = S.theme === 'glass';
+      var box = el('div', 'full recents ' + (glass ? 'recentsGlass' : 'recentsClassic')), L;
+      var card = glass ? el('div', 'recentsCard glass glassbg') : box;
+      if (glass) box.appendChild(card);
+      card.appendChild(el('h2', '', 'Recently opened'));
       var strip = el('div', 'strip hscroll');
       ids.forEach(function (id) {
         var input = A.inputById(id), tile;
@@ -420,11 +444,13 @@
         strip.appendChild(tile);
       });
       if (!ids.length) {
-        box.appendChild(el('p', 'help', 'Nothing yet. Apps you open appear here.'));
+        card.appendChild(el('p', 'help', 'Nothing yet. Apps you open appear here.'));
         strip.appendChild(button('btn', 'Close', function () { A.popLayer(L); }));
       }
-      box.appendChild(strip);
+      card.appendChild(strip);
+      card.appendChild(el('p', 'help', 'OK opens · BACK closes · hold BACK in any app to come here'));
       L = A.pushLayer({ el: box });
+      A.placeGlass();
     }).catch(A.needBackend);
   };
 

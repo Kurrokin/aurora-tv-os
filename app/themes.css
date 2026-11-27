@@ -180,7 +180,7 @@ body.shelfOpen #clock, body.shelfOpen #focusTitle, body.shelfOpen #credit { visi
 #intro.done { opacity: 0; backdrop-filter: blur(0); -webkit-backdrop-filter: blur(0); pointer-events: none; }
 
 /* ============================================================ Glass theme */
-body[data-theme="glass"] #tabs, body[data-theme="glass"] #qsBtn, body[data-theme="glass"] #clock, body[data-theme="glass"] #credit { display: none; }
+body[data-theme="glass"] #qsBtn, body[data-theme="glass"] #clock, body[data-theme="glass"] #credit { display: none; }
 body[data-theme="glass"] #shade { background: linear-gradient(180deg, rgba(0,0,0,.22), transparent 20%, transparent 62%, rgba(0,0,0,.34)); }
 body[data-theme="glass"]:not([data-view="home"]) #shade { background: rgba(8,10,22,.74); }
 body[data-theme="glass"] .glass { background: linear-gradient(160deg, rgba(150,165,210,.20), rgba(30,36,62,.46)); border-color: rgba(255,255,255,.22); box-shadow: inset 0 1px 0 rgba(255,255,255,.18); }
@@ -201,3 +201,95 @@ body[data-theme="glass"] #appGrid .face { border-radius: 24px; }
 body[data-theme="glass"] #appGrid .label { opacity: 0; }
 body[data-theme="glass"] #appGrid .focus .label { opacity: 1; }
 body[data-theme="glass"] #viewWalls .gridWrap { top: 150px; }
+
+/* ============================================================ motion: transform + opacity only (composited, no layout) */
+.view.enter { animation: viewIn .26s var(--ease) both; }
+@keyframes viewIn { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+#layers > .full, #layers > .backdrop { animation: fadeIn .2s ease both; }
+#layers > .panel { animation: panelIn .26s var(--ease) both; }
+#layers > .backdrop > .dialog { animation: popIn .24s var(--ease) both; }
+@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes panelIn { from { opacity: 0; transform: translateX(36px); } to { opacity: 1; transform: none; } }
+@keyframes popIn { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: none; } }
+/* scrolling grids and rows glide instead of jumping (programmatic scrolls are animated by the compositor) */
+.gridWrap, .hscroll { scroll-behavior: smooth; }
+/* the few elements that animate all the time get their own layer; the big grids do not (too many layers costs more) */
+#dock .tile .face, .ccGrid .tile, .cbtn, .tab { will-change: transform; }
+.tile .face, .wall .thumb, .mpic, .poster .pPic { transition-duration: .2s; }
+.tab { transition: background .14s, color .14s, opacity .14s, transform .2s var(--ease); }
+.tab.focus { transform: scale(1.04); }
+
+/* ============================================================ baked "liquid glass" (main.js bakeGlass): no live blur */
+:root { --glass-img: none; --glass-tint: rgba(22, 26, 40, .46); }
+body[data-theme="glass"] { --glass-tint: rgba(40, 48, 80, .34); }
+body.bakedGlass .glass, body.bakedGlass #cc {
+  background-image: linear-gradient(var(--glass-tint), var(--glass-tint)), var(--glass-img);
+  background-size: 100% 100%, 1920px 1080px; background-repeat: no-repeat;
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+body.bakedGlass #tabs, body.bakedGlass #dockBar, body.bakedGlass #cc, body.bakedGlass #timePill, body.bakedGlass #qsBtn {
+  backdrop-filter: none; -webkit-backdrop-filter: none;
+}
+body.bakedGlass #cc { --glass-tint: rgba(20, 24, 40, .52); }
+body.bakedGlass[data-theme="glass"] #cc { --glass-tint: rgba(44, 52, 84, .50); }
+body.bakedGlass[data-theme="glass"] .glass { box-shadow: inset 0 1px 0 rgba(255,255,255,.22), 0 18px 44px rgba(0,0,0,.28); }
+
+/* ============================================================ tabs in the Glass theme (TV and Plex live there) */
+body[data-theme="glass"] #tabs { border-radius: 100px; }
+body[data-theme="glass"] .tab.on { background: rgba(255,255,255,.2); }
+
+/* ============================================================ recent apps */
+.recentsGlass.full { background: radial-gradient(ellipse at 50% 60%, rgba(6,8,18,.35), rgba(6,8,18,.7)); padding: 0; justify-content: flex-end; align-items: center; }
+.recentsCard { margin-bottom: 70px; max-width: 1760px; padding: 30px 36px 18px; border-radius: 46px; border: 1px solid rgba(255,255,255,.22); animation: cardUp .3s var(--ease) both; }
+@keyframes cardUp { from { opacity: 0; transform: translateY(40px); } to { opacity: 1; transform: none; } }
+.recentsCard h2 { font-size: 26px; font-weight: 500; text-align: left; padding-left: 30px; }
+.recentsCard .strip { margin-top: 10px; }
+.recentsCard .tile { width: 250px; }
+.recentsCard .tile .face { border-radius: 24px; }
+.recentsCard .help { margin-top: 6px; }
+
+/* ============================================================ TV tab (empty for now) */
+.placeholder { position: absolute; left: 0; right: 0; top: 330px; text-align: center; opacity: .8; }
+.placeholder .phIcon svg { width: 84px; height: 84px; opacity: .7; }
+.placeholder h2 { font-size: 40px; font-weight: 300; margin-top: 18px; }
+.placeholder p { font-size: 20px; opacity: .7; margin-top: 10px; }
+
+/* ============================================================ Plex */
+.plexBar { position: absolute; left: 0; right: 0; top: 116px; }
+.plexBar .pillBtn { background: rgba(255,255,255,.08); }
+.plexWrap { top: 182px !important; bottom: 30px !important; left: 70px !important; right: 70px !important; }
+.grid.posters { grid-template-columns: repeat(8, 1fr); gap: 34px 26px; padding: 22px 26px 40px; }
+.poster { min-width: 0; }
+.poster .pPic { position: relative; aspect-ratio: 2 / 3; border-radius: 18px; overflow: hidden; background: #1c2032; transition: transform .2s var(--ease); display: flex; align-items: center; justify-content: center; }
+.poster .pPic img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.poster .pPic .letter { font-size: 48px; opacity: .6; }
+.poster.focus .pPic { transform: scale(1.07); box-shadow: 0 0 0 4px #fff, 0 16px 34px rgba(0,0,0,.55); }
+.pName { margin-top: 12px; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .85; }
+.pSub { font-size: 13px; opacity: .55; height: 17px; }
+.poster.focus .pName { opacity: 1; font-weight: 500; }
+.pProg { position: absolute; left: 10px; right: 10px; bottom: 10px; height: 5px; border-radius: 4px; background: rgba(255,255,255,.3); overflow: hidden; }
+.pProg div { height: 100%; background: #e5a00d; transform-origin: 0 50%; }
+.pSeen, .pLeft { position: absolute; top: 8px; right: 8px; min-width: 28px; height: 28px; padding: 0 8px; border-radius: 14px; background: rgba(0,0,0,.6); font-size: 15px; line-height: 28px; text-align: center; }
+.pLeft { background: #e5a00d; color: #111; font-weight: 600; }
+.plexMsg { position: absolute; left: 0; right: 0; top: 300px; text-align: center; }
+.plexMsg h2 { font-size: 40px; font-weight: 300; }
+.plexMsg p { font-size: 21px; opacity: .8; margin-top: 14px; }
+.plexCode { margin: 26px auto 0; font-size: 84px; font-weight: 500; letter-spacing: 18px; font-variant-numeric: tabular-nums; }
+.plexEpisodes h2 { text-align: left; margin-left: 4px; }
+.plexEpisodes.full { background-size: cover; background-position: center; }
+.epWrap { top: 150px; bottom: 50px; left: 120px; right: 120px; }
+.epWrap .rows { padding: 12px; }
+.row.ep .rValue { min-width: 120px; text-align: right; }
+.plexPlayer.full { background: #000; padding: 0; z-index: 40; }
+.plexPlayer video { position: absolute; inset: 0; width: 100%; height: 100%; background: #000; }
+.pBar { position: absolute; left: 0; right: 0; bottom: 0; padding: 60px 90px 46px; background: linear-gradient(transparent, rgba(0,0,0,.75)); transition: opacity .35s ease, transform .35s var(--ease); }
+.pBar.hide { opacity: 0; transform: translateY(20px); }
+.pTitle { font-size: 30px; font-weight: 500; }
+.pTrack { margin-top: 18px; height: 8px; border-radius: 6px; background: rgba(255,255,255,.25); overflow: hidden; }
+.pFill { height: 100%; background: #e5a00d; transform-origin: 0 50%; transform: scaleX(0); transition: transform .3s linear; }
+.pTimes { margin-top: 10px; font-size: 18px; opacity: .85; font-variant-numeric: tabular-nums; }
+.pState { position: absolute; right: 90px; bottom: 46px; font-size: 17px; opacity: .7; }
+.pSpin { position: absolute; left: 50%; top: 50%; width: 64px; height: 64px; margin: -32px 0 0 -32px; border-radius: 50%; border: 5px solid rgba(255,255,255,.2); border-top-color: #fff; opacity: 0; transition: opacity .2s; animation: spin .9s linear infinite; }
+.pSpin.on { opacity: 1; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.pFocus { position: absolute; width: 1px; height: 1px; opacity: 0; }
