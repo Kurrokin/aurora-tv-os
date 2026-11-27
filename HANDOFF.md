@@ -1,9 +1,26 @@
 # Handoff: Aurora TV OS
 
-_Last updated: 2026-11-27 (round 7)_
+_Last updated: 2026-11-27 (round 10, v1.6.0 on the TV and on GitHub `main`)_
 
 This file tells whoever picks this up next (a person or an AI session) where things stand.
-For what to do next, see [TASKS.md](TASKS.md). For how the parts fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+**Read [RULES.md](RULES.md) first.** For what to do next, see [TASKS.md](TASKS.md) ("Open: next round" at the top). For how the parts
+fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [README.md](README.md).
+
+## Where things stand (latest first)
+
+* **v1.6.0 (rounds 9-10)** is deployed and pushed. New since round 7: BACK takeover (short = BACK sent on release, hold = Recently
+  opened; webOS's long-BACK action can no longer fire), LG's clock screensaver off, fireworks without trails, the control center as an
+  overlay app `com.aurora.cc` over any app (Settings button), many launcher settings (weather place, profiles on/off, screensaver time,
+  quick-settings buttons and app shortcuts, PC library order and names, restart the TV), 4K-only wallpapers, Plex shown as "PC",
+  24-hour clock, Sync PC and Game Optimizer buttons, blue held = Game Optimizer. Details: TASKS.md rounds 8-10.
+* **Not yet seen or pressed on the TV by the user**: the control-center overlay over HDMI (registered as overlay + transparent, never
+  looked at), Restart the TV, Game Optimizer, the new settings screens. They were checked in a browser against the TV's backend.
+* **Open work** for the next round is listed at the top of TASKS.md (screensaver starting during films/YouTube, the choppy overlay,
+  a picture-mode tile, picture advanced settings, opt-in remote remapping, a harsh-critic review).
+* **Plex is slow** because the TV (Wi-Fi) cannot reach the server PC 10.0.0.4 on the LAN (router client isolation likely). Network fix,
+  not code.
+* The user watches HDMI 3 while asking for changes: deploys leave the screen alone; never launch or inject anything on the TV without
+  asking (RULES.md).
 
 ## The setup
 

@@ -43,8 +43,19 @@ No npm dependencies. Talks to webOS with `luna-send` subprocesses.
 | `GET /media/{status,search,trending,discover,providers,title}` | TMDB proxy (`tv/media.js`); the key is read from `tmdb.key` and never sent to the app |
 | `GET /privacy` | blocker mode and counts, ACR / Live Plus state, consent flags, Limit ad tracking, LG ad and upload settings, background services |
 | `POST /privacy {action,...}` | `adblock {mode}`, `acr {on}`, `consent {key,on}`, `limitAdTracking {on}`, `resetAdId`, `lgSetting {id,on}`, `service {id,on}`, `lockdown` |
-| `GET /config` | weather location, idle seconds |
-| `GET /cmd/<name>` | `bright-up`, `bright-down`, `bright-zero`, `screen-off`, `eco`, `screensaver`, `launcher`, `wallpaper-next`, `control-center`, `activity` (the launcher reports key presses) |
+| `GET /config` | weather location (the launcher's choice in `settings.json` wins over `config.json`), idle seconds |
+| `GET /cmd/<name>` | `bright-up`, `bright-down`, `bright-zero`, `screen-off`, `eco` (Eco ↔ Cinema), `game` (Game Optimizer on/off), `screensaver`, `screensaver-start`, `launcher` (Home tab), `recents`, `wallpaper-next`, `control-center` (overlay app over other apps), `back` (alive check for tvctl.sh), `activity` (the launcher reports key presses) |
+| `GET /plex/img?src=&w=&h=` | a poster, fetched once (server transcoder or TMDB) and kept in `plex-cache/` |
+| `POST /plex/refresh` | the Plex server scans all libraries ("Sync PC") |
+| `POST /recent/close {id}` | the × in Recently opened: stops the app and takes it off the list |
+| `POST /reboot` | restart the TV (tvpower reboot, else `/usr/sbin/reboot`) |
+
+`/settings` keys: theme, intro, notifications, dnd, profiles, activeProfile, profilesOff, fwSpeed, ccOrder, ccShown, ccApps, weather,
+idleSeconds, plexLibs. Picture modes are handled by base name (`eco`, `cinema`, `standard`, `game`...) and turned into the name for the
+picture on screen (`hdrEco`, `dolbyHdrCinema`...); `GET /picture` returns `{backlight, pictureMode (base), raw, range}`.
+
+Every launch of Aurora (`com.aurora.launcher`, `com.webos.app.home`, `com.aurora.cc`) carries `_t` (the time): the launcher acts on a
+launch once and ignores old ones, because webOS hands an app its previous launch parameters again on a relaunch without any.
 
 Idle detection uses these activity signals: the launcher's `/cmd/activity` pings (while Aurora is in front), `/dev/input/event*` key/pointer events, growth of the lginputhook log, and
 foreground-app changes (luna subscription). The screensaver starts only if: idle ≥ `idleSeconds`, screen on, not HDMI/live TV,
@@ -53,7 +64,7 @@ and the media service reports nothing playing.
 Requests whose `Origin` is an ordinary website are refused (the daemon runs as root). This is not full authentication: pages with
 a `null` origin and simple requests that send no origin headers still get through.
 
-State files in `/media/developer/aurora/`: `config.json`, `dock.json`, `inputs.json`, `settings.json`, `tmdb.key`, `state.json` (last non-Eco picture mode), `wallpaper/`.
+State files in `/media/developer/aurora/`: `config.json`, `dock.json`, `inputs.json`, `settings.json`, `tmdb.key`, `state.json` (recent apps, last non-Game picture mode, `lgScreensaverWas`), `wallpaper/` (`<date>.uhd.jpg`, `uhd.json`), `plex.json` (token, 0600), `plex-posters.json`, `plex-cache/`, `home-app/`.
 
 ### `tv/privacy.js`, `tv/services.js` — privacy (ported from Glasshouse, MIT)
 Factory modules (`require('./privacy')({ luna, log, services, ...})`) with every outside dependency injectable (`fs`, `run`, `luna`,
@@ -69,15 +80,30 @@ Stages a copy of the installed Aurora app as `com.webos.app.home` in `/media/dev
 `/usr/palm/applications/com.webos.app.home`, makes sam reread it (block + release), then stops LG's Flutter Home. aurorad calls `take()`
 4 s after start when `homeTakeover` is on, and `release()` when it is off. The mount is in memory: without aurorad the TV boots on LG's Home.
 
-### `tv/plex.js` + `app/plex.js` — Plex
-Backend: PIN sign-in (`plex.tv/api/v2/pins`), server discovery (`clients.plex.tv/api/v2/resources`, local connection first), sections,
-items, On Deck, episodes, play info (direct URL when container/codecs suit the TV, else a universal-transcoder HLS URL), timeline/scrobble.
-Endpoints under `/plex/`. Launcher: the Plex tab, poster grid, episodes screen and a `<video>` player layer.
+### `tv/plex.js` + `app/plex.js` — Plex (shown as "PC" on screen)
+Backend: PIN sign-in (`plex.tv/api/v2/pins`), server discovery (`clients.plex.tv/api/v2/resources`: every address probed at once, home
+network > internet > relay, LAN retried every 5 min while on the relay), sections (sorted Torrents, TV torrent, Movies Torrent, TV Shows,
+Movies), items, On Deck, episodes, play info (direct URL when container/codecs suit the TV and not on the relay, else HLS; 720p / 2 Mbit/s
+over the relay), timeline/scrobble, library scan. Posters: episodes use the show poster; files from libraries without an agent
+(`tv.plex.agents.none`) are parsed by name and matched to the user's own libraries, then to `discover.provider.plex.tv` search (cached in
+`plex-posters.json`). Launcher: the PC tab, poster grid (order and names from `plexLibs`), episodes screen and a `<video>` player layer.
 
-### Global keys (aurorad reads `/tmp/lginput-hook-lginput2.log` every 100 ms)
-Every press is activity for the idle screensaver; BACK (412) held 650 ms opens recent apps (`launch {recents:true}`). Hook-mapped buttons
-reach Aurora only as `/cmd/*` calls, so `/cmd/*` closes the fireworks first (except the screensaver commands); `/screensaver` is how the
-launcher reports them open/closed.
+### Global keys (aurorad watches `/tmp/lginput-hook-lginput2.log`: inotify + every 100 ms)
+Every press is activity for the idle screensaver. **BACK (412) is taken over**: lginputhook keeps it (`tvctl.sh back`); on release before
+450 ms aurorad sends one BACK with `luna://com.webos.service.networkinput/sendSpecialKey {"key":"BACK"}` (network-input-service's own
+input device: webOS reads it, the hook never sees it); held 450 ms it opens Recently opened and the app gets no BACK. webOS therefore
+never sees a held BACK, so its built-in long-BACK action (in `surface-manager`, no setting) cannot fire. If aurorad does not answer within
+1 s, `tvctl.sh` sends the BACK itself. Blue (401) held 600 ms toggles Game Optimizer (no binding: the short press passes). Hook-mapped
+buttons reach Aurora only as `/cmd/*` calls, so `/cmd/*` closes the fireworks first (except the screensaver commands, `launcher`,
+`recents` and `back`); `/screensaver` is how the launcher reports them open/closed. The launcher ignores keydown 1536/1537 (the Magic
+Remote pointer appearing / hiding), which used to close the fireworks after ~5 s.
+
+### Control center overlay (`com.aurora.cc`)
+`build.sh` packages `app/` a second time with `defaultWindowType: "overlay"` and `transparent: true` (like LG's own overlays).
+`main.js` detects it (`OVERLAY`, from `PalmSystem.identifier`, or `?overlay` in a browser): only `#cc` and its pop-ups are shown, the
+page is see-through, closing the drawer ends the app, launching something ends it, and full-screen things are handed to the launcher
+(`launch {view}` / `{open}`). aurorad's `control-center` command opens it over any app other than Aurora and falls back to the
+launcher's own control center if the overlay does not open. aurorad ignores it in the foreground-app subscription.
 
 ### `tv/tvctl.sh`
 Called by lginputhook. Hits `/cmd/<name>`; if aurorad is down, falls back to calling luna directly for the simple commands.
@@ -103,5 +129,7 @@ lginputhook watches the file and reloads it on change.
 
 ## Deploy flow
 `deploy.ps1` → tar `tv/` + `dist/` → `ssh root@tv sh install.sh` (stdin) → `install.sh`:
-syntax-check aurorad → copy files → install keybinds → install IPK via `appInstallService/dev/install` →
-restart the supervisor → health-check `/config` → launch Aurora.
+syntax-check every module → copy files → install keybinds → install every IPK in `dist/` via `appInstallService/dev/install` →
+restart the supervisor → health-check `/config` → wait for the Home copy to be restaged → close the Aurora pages → reopen Aurora only if
+it was in front (an input or app on screen is left alone). aurorad's own 25 s boot launch is skipped too when something else is in front.
+There is no Node on the dev PC: syntax checks and `test/*.test.js` run on the TV's Node.

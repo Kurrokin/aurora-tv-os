@@ -1,9 +1,15 @@
 # Aurora: launcher and remote tweaks for an LG C4 (webOS, rooted)
 
+Records: [HANDOFF.md](HANDOFF.md) (where things stand), [TASKS.md](TASKS.md) (done and open work), [RULES.md](RULES.md) (how to work
+on this project), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/PRIVACY.md](docs/PRIVACY.md).
+
 ```
-app/        launcher web app (packaged into dist/*.ipk)
+app/        launcher web app, packaged twice by build.sh: com.aurora.launcher (the launcher, also LG Home)
+            and com.aurora.cc (the same files as a transparent overlay: only the control center, over any app)
 tv/         runs on the TV as root
-  aurorad.js       backend: app list/launch, Bing wallpaper, idle screensaver, screen-off lock, button actions
+  aurorad.js       backend: app list/launch, 4K Bing wallpaper, idle screensaver, screen-off lock, button actions, BACK takeover
+  home.js          Aurora in LG Home's place
+  plex.js          the PC (Plex) library: sign-in by code, libraries, posters (cached on the TV), playback
   media.js         movie / show info from TMDB (search, Cinema Mode)
   tvctl.sh         button actions, called by lginputhook
   config.json      idle time, screensaver type, weather city, brightness step...
@@ -27,31 +33,33 @@ deploy.ps1  copies everything to the TV and installs it
 Install **lginputhook** (https://github.com/Simon34545/lginputhook, from its Releases page) and launch it once.
 For each button, choose **Add keybind**, enter the ID, pick **Execute**, paste the command, then **Save changes**.
 
-| Button | ID | Command |
+| Button | ID | What it does |
 |---|---|---|
-| Channel ▲ (right rocker up) | 402 | `/media/developer/aurora/tvctl.sh bright-up` |
-| Channel ▼ (right rocker down) | 403 | `/media/developer/aurora/tvctl.sh bright-down` |
-| LIST (left of 0) | 787 | `/media/developer/aurora/tvctl.sh screen-off` |
-| Alexa | 1086 | `/media/developer/aurora/tvctl.sh bright-zero` |
-| LG Channels | 1043 | `/media/developer/aurora/tvctl.sh eco` |
-| Movies | 1083 | `/media/developer/aurora/tvctl.sh screensaver` (start / stop) |
-| Disney+ | 1042 | `/media/developer/aurora/tvctl.sh screensaver` (start / stop) |
-| Home | 773 | `/media/developer/aurora/tvctl.sh launcher` (Aurora is also LG Home now) |
+| Channel ▲ / ▼ | 402 / 403 | brightness +5 / −5 (`bright-up` / `bright-down`) |
+| Alexa | 1086 | brightness 0, pressed again back (`bright-zero`) |
+| Disney+ | 1042 | screen off (`screen-off`) |
+| LG Channels | 1043 | Eco, pressed again Cinema (`eco`) |
+| Movies | 1083 | fireworks on / off (`screensaver`) |
+| Home | 773 | Aurora's Home tab (`launcher`; Aurora is also LG Home) |
+| Settings (gear) | 139 | Aurora's control center over whatever is on screen (`control-center`) |
+| BACK | 412 | taken over: a short press is sent on as BACK, holding it 0.45 s opens Recently opened (`back`) |
+| Channel List / Guide | 787 / 362 | switched off (`ignore`): one of them is the button left of 0 |
+| Blue (held 0.6 s) | 401 | Game Optimizer on / off (not a binding: aurorad reads the hook log; a short press stays the blue button) |
 
-These are already set on your TV in `/home/root/.config/lginputhook/keybinds.json` (backup copy in `/media/developer/aurora/keybinds.json`).
+`deploy.ps1` writes `tv/keybinds.json` to `/home/root/.config/lginputhook/keybinds.json` on every deploy (see the open task about making
+this optional in TASKS.md). IDs come from LG's own key map on the TV, `/etc/webos-profile/common/profile_keymap.json`, or from
+lginputhook's log (`/tmp/lginput-hook-lginput2.log`, `uinput_code=N`). To give BACK back to webOS, remove "412" from `tv/keybinds.json`.
 
-The IDs come from lginputhook's list for the MR21–MR23 remotes. It has no ID for **LG Channels** or **Movies**.
-To find them, open lginputhook's log view, press the button, and read the first number in `id => N`.
-If a listed ID does nothing on your remote, look it up the same way.
-
-* Pressing Alexa a second time restores your previous brightness.
+* Pressing Alexa a second time restores your previous brightness. Remote shortcuts show no pop-ups.
 * Brightness changes the picture setting **OLED Pixel Brightness** (`backlight`) in steps of 5. Change the step in `config.json`.
 * Screen-off stays off even when YouTube or another app tries to wake the screen. Press any button to turn the screen back on.
 
 ## 3. Screensaver
-`aurorad` starts Aurora's fireworks after **15 s** without remote input. It never starts while video is playing, or on HDMI or live TV.
-Any key closes it and returns to the app you were in. To change it, edit `idleSeconds` or `screensaver` (`"aurora"` or `"native"`)
-in `tv/config.json`, then redeploy (deploying overwrites the TV's copy).
+`aurorad` starts Aurora's fireworks after **15 s** without remote input (change it in **Aurora settings → Screensaver starts after**,
+or in the Fireworks panel of the control center: 15 s to 30 min, or Never). It should never start while video is playing, or on HDMI
+or live TV (see the open task in TASKS.md: it still does in some players). Any key closes it and returns to the app you were in.
+Fireworks: one at a time by default, small, at random places, no trails. LG's own clock screensaver is switched off by aurorad
+(`"lgScreensaver": true` in `tv/config.json` gives it back).
 
 ## 4. Privacy, ACR and ad blocking
 **Aurora settings → Privacy & ads** (or `privacyctl.sh` over ssh). Full details: [docs/PRIVACY.md](docs/PRIVACY.md).
@@ -82,9 +90,20 @@ Pick one in **Aurora settings** (the last round button in the control center).
   Hold OK on one to change its icon or hide it. You can use your own images: see `tv/logos/README.txt`.
 
 ### Control center
-Cinema Mode, Wi-Fi list (view only), Do Not Disturb, Bluetooth (opens TV settings), sleep time picker, brightness, search,
-inputs, picture mode, apps, wallpaper (OK = next, hold = gallery), volume, screensaver, Eco, recent apps, TV settings,
-LG Home, Aurora settings, screen off and profiles.
+Opened by the remote's Settings button (over any app, as an overlay) or the time pill. Tiles: Wi-Fi list (view only), Do Not Disturb,
+Bluetooth (opens TV settings), sleep time picker, brightness. Round buttons by default: Picture mode, Sound, Inputs, TV settings,
+Fireworks, Wallpaper (OK = next), Eco, Launcher settings, Game Optimizer, Sync PC. Choose the buttons and add app shortcuts in
+**Aurora settings → Quick settings buttons**; hold OK on a button to Move or Remove it. Also: screen off and profiles in the header.
+
+### Aurora settings
+Theme, greeting, notification banners, Do Not Disturb, Profiles on/off, Profile, Weather location (any city), Screensaver starts after,
+Quick settings buttons, PC libraries (order and names), Restart the TV, Search & Cinema Mode, Privacy & ads, TV settings.
+
+### PC (Plex) tab
+Sign-in by code at plex.tv/link. Libraries in this order by default: Torrents, TV torrent, Movies Torrent, TV Shows, Movies, Continue
+(change it in Aurora settings). Posters, not frames: files without metadata are matched by name to the shows and films in your
+libraries or to Plex's search. Posters are kept on the TV. If the TV cannot reach the server PC on the home network, Plex's relay is
+used (slow, 720p) and a note says so.
 
 ### Other features
 * **“hello” greeting** at start. Any key skips it; it can be turned off.
@@ -95,8 +114,9 @@ LG Home, Aurora settings, screen off and profiles.
   Turning it off puts both settings back. “With the kids” and “Family” apply a kid-friendly filter based on TMDB's data.
   That data is not guaranteed.
 * `tvctl.sh control-center` can be bound to a remote button.
-* The wallpaper is Bing's image of the day. The Classic clock moves every 2 minutes to protect the OLED panel.
-* Weather uses Open-Meteo for the city in `config.json` (Tel Aviv by default).
+* The wallpaper is Bing's image of the day, in 4K only (pictures without a 4K file are left out of the gallery).
+  The clock is 24-hour; the Classic clock moves every 2 minutes to protect the OLED panel.
+* Weather uses Open-Meteo for the city chosen in Aurora settings (Tel Aviv by default).
 
 ### Search and Cinema Mode setup
 Both need your own free TMDB key: see `tv/TMDB_KEY.txt`. The key stays on your PC and TV. Set `tmdbRegion` in `config.json`
@@ -107,4 +127,7 @@ This product uses the TMDB API but is not endorsed or certified by TMDB. Where-t
 ## Troubleshooting
 * Backend log: `ssh root@10.0.0.6 tail -f /tmp/aurorad.log`
 * Test a button action: `ssh root@10.0.0.6 /media/developer/aurora/tvctl.sh eco`
-* After changing `app/`, run `sh build.sh` in Git Bash, then `.\deploy.ps1`.
+* After changing `app/`, run `sh build.sh` in Git Bash (it builds both packages), then `.\deploy.ps1`. Deploying never changes what is
+  on screen: if an input or app is in front, Aurora is reloaded in the background.
+* BACK stopped working: `ssh root@10.0.0.6 /media/developer/aurora/tvctl.sh back` should print nothing; check `/tmp/aurorad.log` for
+  `could not send BACK`. Removing "412" from `tv/keybinds.json` and deploying hands BACK back to webOS.
