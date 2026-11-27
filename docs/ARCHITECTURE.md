@@ -33,11 +33,12 @@ No npm dependencies. Talks to webOS with `luna-send` subprocesses.
 | `GET /wallpapers` | last ~16 Bing images `{id,title,copyright,thumb}` |
 | `POST /wallpaper {id}` or `{next:true}` | pick a wallpaper (stays until Bing's next daily image) |
 | `GET/POST /picture` | `{backlight, pictureMode}` |
-| `GET /status` | network status for the control center |
+| `GET /status` | network status and sleep timer for the control center |
+| `GET /sleep`, `POST /sleep {minutes}` | sleep timer (max 240, `0` cancels; kept in memory only) |
 | `GET /config` | weather location, idle seconds |
-| `GET /cmd/<name>` | `bright-up`, `bright-down`, `bright-zero`, `screen-off`, `eco`, `screensaver`, `launcher`, `wallpaper-next` |
+| `GET /cmd/<name>` | `bright-up`, `bright-down`, `bright-zero`, `screen-off`, `eco`, `screensaver`, `launcher`, `wallpaper-next`, `control-center`, `activity` (the launcher reports key presses) |
 
-Idle detection uses three activity signals: `/dev/input/event*` key/pointer events, growth of the lginputhook log, and
+Idle detection uses these activity signals: the launcher's `/cmd/activity` pings (while Aurora is in front), `/dev/input/event*` key/pointer events, growth of the lginputhook log, and
 foreground-app changes (luna subscription). The screensaver starts only if: idle ≥ `idleSeconds`, screen on, not HDMI/live TV,
 and the media service reports nothing playing.
 
@@ -49,7 +50,7 @@ Called by lginputhook. Hits `/cmd/<name>`; if aurorad is down, falls back to cal
 ### `app/` — launcher web app (`com.aurora.launcher`)
 Plain HTML/CSS/JS at 1920×1080: three views (home, apps, walls), a control center, spatial focus navigation (every focusable element has
 class `f`; the dock moves by index, everything else by on-screen rectangles). Backdrop blur is used only on `#tabs`, `#dockBar` and `#cc`. If aurorad isn't reachable it falls back to calling luna through `PalmServiceBridge`
-(works on non-rooted TVs, minus the root-only features). Launch params: `{fireworks:true, returnTo:"<appId>"}`.
+(works on non-rooted TVs, minus the root-only features). Launch params: `{fireworks:true, returnTo:"<appId>"}` or `{controlCenter:true}`.
 
 ### `tv/keybinds.json` — lginputhook bindings
 Format: `{"<uinput_code>": {"action": "exec", "command": "..."} | {"action":"launch","id":"..."} | {"action":"replace","keycode":N} | {"action":"ignore"}}`.
