@@ -303,7 +303,7 @@ function svcSetup(disabled) {
   fs.mkdirSync('/data'); fs.mkdirSync('/proc');
   if (disabled) fs.files['/data/services-disabled.json'] = JSON.stringify(disabled);
   const runs = [];
-  const s = createServices({ fs: fs, path: path, base: '/data', log: function () {}, transientDir: '/run/systemd/transient', procRoot: '/proc',
+  const s = createServices({ fs: fs, path: path, base: '/data', log: function () {}, transientDir: '/run/systemd/transient', procRoot: '/proc', killWaitMs: 0,
     run: async function (cmd, args) { runs.push([cmd.split('/').pop()].concat(args)); return null; } });
   return { s: s, fs: fs, runs: runs };
 }
@@ -365,6 +365,62 @@ test('lockdown: reports each step, skips voice, and ends with the blocker and AC
   assert.strictEqual(s.tv.state.option.dbgLogUpload, false);
   assert.ok(s.fs.files['/tmp/aurora-hosts'].indexOf(P.BEGIN) >= 0);
   assert.ok(r.ok, JSON.stringify(r.steps.filter(function (x) { return !x.ok; })));
+});
+
+/* ---------------- removing LG extras, LG Channels servers ---------------- */
+test('LG Channels servers: only blocked when chosen, never the clock domains', async function () {
+  const s = setup();
+  await s.p.applyHosts('ads');
+  assert.ok(s.fs.files['/tmp/aurora-hosts'].indexOf('lgchhomeapp.lgtvcommon.com') < 0, 'off by default');
+  const r = await s.p.setLgChannelsBlocked(true);
+  assert.strictEqual(r.ok, true);
+  const t = s.fs.files['/tmp/aurora-hosts'];
+  ['lgchhomeapp.lgtvcommon.com', 'eic.lgchhomeapp.lgtvcommon.com', 'app-lgwebos.pluto.tv', 'cdpsvc.lgtvcommon.com'].forEach(function (n) {
+    assert.ok(t.indexOf('0.0.0.0\t' + n + '\n') >= 0, n);
+  });
+  assert.ok(!/nextlgsdp\.com|tv\.wiselg\.com/.test(t));
+  await s.p.setLgChannelsBlocked(false);
+  assert.ok(s.fs.files['/tmp/aurora-hosts'].indexOf('lgchhomeapp') < 0);
+});
+test('removing LG extras: only catalog apps, never setup/settings/home, recorded for reapplying', async function () {
+  const s = setup();
+  const calls = [];
+  const p = createPrivacy({ fs: s.fs, path: path, base: '/data', log: function () {}, run: async function () { return { err: null, stdout: '' }; },
+    blockedDir: '/blocked', blockSchema: '/schema',
+    luna: async function (u, params) { calls.push([u.split('/').pop(), params]); return u.indexOf('listApps') >= 0 ? { returnValue: true, apps: [{ id: 'com.webos.app.store-demo' }] } : { returnValue: true }; } });
+  s.fs.files['/schema'] = '{"properties":{"forceBlockSystemApp":{}}}';
+  const r = await p.setAppRemoved('com.webos.app.store-demo', true);
+  assert.strictEqual(r.ok, true);
+  assert.deepStrictEqual(calls[calls.length - 1], ['blockSystemApp', { id: 'com.webos.app.store-demo', forceBlockSystemApp: false }]);
+  assert.ok(JSON.parse(s.fs.files['/data/removed-apps.json'])['com.webos.app.store-demo']);
+  assert.strictEqual((await p.setAppRemoved('com.palm.app.settings', true)).ok, false);
+  assert.strictEqual((await p.setAppRemoved('com.webos.app.home', true)).ok, false);
+  assert.strictEqual((await p.setAppRemoved('com.palm.app.firstuse', true)).ok, false);
+  assert.ok(P.REMOVABLE.every(function (x) { return !P.NEVER_REMOVE.test(x.id); }));
+  const put = await p.setAppRemoved('com.webos.app.store-demo', false);
+  assert.strictEqual(put.ok, true);
+  assert.deepStrictEqual(calls[calls.length - 1], ['releaseBlockSystemApp', { id: 'com.webos.app.store-demo', forceBlockSystemApp: false }]);
+  assert.ok(!JSON.parse(s.fs.files['/data/removed-apps.json'])['com.webos.app.store-demo']);
+});
+test('ACR off is remembered, so Live Plus is switched off again if the TV turns it on', async function () {
+  const s = setup();
+  await s.p.setAcr(false);
+  assert.ok(JSON.parse(s.fs.files['/data/privacy-holds.json']).acr);
+  await s.p.setAcr(true);
+  assert.ok(!JSON.parse(s.fs.files['/data/privacy-holds.json']).acr);
+});
+
+/* ---------------- Plex helpers ---------------- */
+test('plex: direct play only for containers and codecs the TV takes as they are', function () {
+  const plex = require('../tv/plex')({ fs: memfs({}), path: path, base: '/p', log: function () {}, fetch: async function () { throw new Error('no network'); } });
+  assert.ok(plex.canDirectPlay({ container: 'mkv', videoCodec: 'hevc', audioCodec: 'eac3' }));
+  assert.ok(plex.canDirectPlay({ container: 'mp4', videoCodec: 'h264', audioCodec: 'aac' }));
+  assert.ok(!plex.canDirectPlay({ container: 'mkv', videoCodec: 'hevc', audioCodec: 'truehd' }), 'TrueHD goes through the transcoder');
+  assert.ok(!plex.canDirectPlay({ container: 'avi', videoCodec: 'mpeg4', audioCodec: 'mp3' }));
+  const url = plex.hlsUrl({ uri: 'http://10.0.0.9:32400', token: 'T', local: true }, '123', 61.7, 'abc');
+  assert.ok(/start\.m3u8\?/.test(url) && /offset=61(&|$)/.test(url) && /location=lan/.test(url) && /path=%2Flibrary%2Fmetadata%2F123/.test(url));
+  const st = plex._state();
+  assert.ok(/^aurora-[0-9a-f]{24}$/.test(st.clientId), 'a stable client id is created');
 });
 
 /* ---------------- run ---------------- */

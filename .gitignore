@@ -3,3 +3,4 @@ dist/
 *.tar
 tools/askpass.exe
 tv/tmdb.key
+plex.json

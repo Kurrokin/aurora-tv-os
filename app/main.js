@@ -11,7 +11,7 @@
 
   var S = {
     apps: {}, all: [], dock: [],
-    view: 'home',            // home | apps | walls
+    view: 'home',            // home | apps | walls | tv | plex
     cc: false,               // control center open
     mode: 'nav',             // nav | menu | move | fireworks
     picking: false,          // apps view: OK adds/removes dock apps
@@ -249,14 +249,50 @@
     input: SVG('<path d="M10 4h8a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-8M3 12h11M10.5 8l4 4-4 4"/>'),
     apps: SVG('<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/>'),
     walls: SVG('<rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M4 17.5l6-6 4 4 2.5-2.5 3.5 3.5"/>'),
-    home: SVG('<path d="M4 11l8-7 8 7M6.5 9.5V20h11V9.5"/>')
+    home: SVG('<path d="M4 11l8-7 8 7M6.5 9.5V20h11V9.5"/>'),
+    plex: SVG('<path d="M8 4h4.5l5 8-5 8H8l5-8z"/>'),
+    play: SVG('<path d="M8 5l11 7-11 7z"/>')
   };
 
   /* ------------------------------------------------------------ wallpaper */
+  /* "Liquid glass" without live blur: the wallpaper is blurred once into a small image, and each frosted surface shows
+   * the part of it that lies behind it. A live backdrop-filter is recomputed whenever anything inside or behind the
+   * surface moves (a focus change, the control center sliding), which the TV's GPU feels; this costs nothing per frame. */
+  var glassURL = '';
+  function bakeGlass(url) {
+    var img = new Image();
+    img.crossOrigin = 'anonymous';                    // the backend sends CORS headers, so the canvas stays readable
+    img.onload = function () {
+      try {
+        var c = document.createElement('canvas'); c.width = 320; c.height = 180;
+        var g = c.getContext('2d');
+        g.filter = 'blur(4px) saturate(1.35)';         // at 1/6 size: roughly a 24 px blur on screen, then smoothed by the upscale
+        g.drawImage(img, -10, -10, 340, 200);          // overscan so the blurred edges are not see-through
+        glassURL = c.toDataURL('image/jpeg', 0.86);
+        document.documentElement.style.setProperty('--glass-img', 'url("' + glassURL + '")');
+        document.body.classList.add('bakedGlass');
+        placeGlass();
+      } catch (e) { document.body.classList.remove('bakedGlass'); }   // a wallpaper without CORS: live blur stays
+    };
+    img.src = url;
+  }
+  // Lines each surface's piece of the blurred wallpaper up with what is behind it (positions at rest, not mid-animation)
+  function glassAt(el, x, y) { if (el) el.style.backgroundPosition = '0 0, ' + (-Math.round(x)) + 'px ' + (-Math.round(y)) + 'px'; }
+  function placeGlass() {
+    if (!glassURL) return;
+    ['tabs', 'dockBar', 'timePill', 'qsBtn'].forEach(function (id) {
+      var el = $(id); if (!el || !el.offsetWidth) return;
+      var r = el.getBoundingClientRect(); glassAt(el, r.left, r.top);
+    });
+    var cc = $('cc');                                 // fixed place on the right; read without its slide-in transform
+    glassAt(cc, 1920 - 28 - cc.offsetWidth, 28);
+    all('#layers .glassbg').forEach(function (el) { var r = el.getBoundingClientRect(); glassAt(el, r.left, r.top); });
+  }
   var wpFront = 'wpA', wpCurrent = load('wpUrl', '');
   function setWallpaper(url, instant) {
     if (!url || url === wpCurrent && !instant) return;
     var img = new Image();
+    bakeGlass(url);
     img.onload = function () {
       var back = wpFront === 'wpA' ? 'wpB' : 'wpA';
       $(back).style.backgroundImage = 'url("' + url + '")';
@@ -511,12 +547,13 @@
     if (el.closest('#cc')) ccHint(el.dataset.act);
   }
   function focusDock() { setFocus(dockTile(S.lastDock) || $('dock').firstElementChild); }
-  // the element "above" a view: the current tab, or the time + profile pill in the Glass theme
-  function activeTab() { return S.theme === 'glass' ? $('timePill') : document.querySelector('#tabs .tab[data-view="' + S.view + '"]'); }
-  function viewEl() { return $(S.view === 'home' ? 'viewHome' : S.view === 'apps' ? 'viewApps' : 'viewWalls'); }
+  // the element "above" a view: the current tab
+  function activeTab() { return document.querySelector('#tabs .tab[data-view="' + S.view + '"]') || $('timePill'); }
+  var VIEW_IDS = { home: 'viewHome', apps: 'viewApps', walls: 'viewWalls', tv: 'viewTv', plex: 'viewPlex' };
+  function viewEl() { return $(VIEW_IDS[S.view] || 'viewHome'); }
   function focusFirstInView() {
     if (S.view === 'home') return focusDock();
-    setFocus(viewEl().querySelector('.f') || activeTab());
+    setFocus(hook('firstInView', S.view) || viewEl().querySelector('.f') || activeTab());
   }
   // nearest focusable element in a direction, judged by on-screen rectangles
   function nearest(from, list, dir) {
@@ -597,16 +634,24 @@
 
   /* ------------------------------------------------------------ views */
   function showView(v, keepFocus) {
+    if (!VIEW_IDS[v]) v = 'home';
+    var changed = S.view !== v;
     S.view = v;
     if (v !== 'apps' && S.picking) { S.picking = false; hint(''); }
-    $('viewHome').classList.toggle('hidden', v !== 'home');
-    $('viewApps').classList.toggle('hidden', v !== 'apps');
-    $('viewWalls').classList.toggle('hidden', v !== 'walls');
+    Object.keys(VIEW_IDS).forEach(function (name) {
+      var el = $(VIEW_IDS[name]);
+      if (!el) return;
+      el.classList.toggle('hidden', name !== v);
+      // a short slide-in for the view that appears (transform + opacity only: composited, no layout)
+      if (name === v && changed) { el.classList.remove('enter'); void el.offsetWidth; el.classList.add('enter'); }
+    });
     document.body.dataset.view = v;
     all('#tabs .tab').forEach(function (t) { t.classList.toggle('on', t.dataset.view === v); });
     if (v === 'apps') { $('viewApps').querySelector('.gridWrap').scrollTop = 0; renderAppGrid(); }
     if (v === 'walls') { renderWalls(); loadWalls(); }
     if (v === 'home') scrollDock();
+    hook('view', v);
+    placeGlass();
     if (!keepFocus) focusFirstInView();
   }
   function startPicking() {
@@ -625,8 +670,8 @@
     bluetooth: 'Open the TV settings', sleep: 'Choose when the TV turns off', brightness: '◀ ▶ changes the brightness',
     wallpaper: 'OK next wallpaper · hold for the gallery', screenOff: 'Screen off', profile: 'Profiles',
     search: 'Search movies and shows', input: 'Inputs', picture: 'Picture mode', apps: 'All apps', volume: 'Volume',
-    screensaver: 'Start the fireworks now', eco: 'Eco picture mode on / off', recent: 'Recently opened apps',
-    settings: 'TV settings', home: 'LG Home', aurora: 'Aurora settings: theme and features'
+    screensaver: 'OK fireworks speed · hold to start them now', eco: 'Eco picture mode on / off', recent: 'Recently opened apps',
+    settings: 'TV settings', plex: 'Your Plex library', aurora: 'Aurora settings: theme and features'
   };
   function ccHint(act) { $('ccHint').textContent = CC_HINTS[act] || ''; }
   var ccReturn = null;
@@ -708,13 +753,13 @@
     settings: function () { closeCC(); launchFirst(['com.palm.app.settings'], 'Settings'); },
     bluetooth: function () { closeCC(); launchFirst(['com.palm.app.settings'], 'Settings'); },
     eco: function () { picSeq++; cmd('eco').then(refreshPicture); },
-    screensaver: function () { closeCC(); startFireworks(''); },
+    screensaver: function () { if (HOOKS.screensaverPanel) return hook('screensaverPanel'); closeCC(); startFireworks(''); },
     wallpaper: function () { changeWallpaper({ next: true }); },
     brightness: function () {},
     input: function () { closeCC(); launchFirst(['com.webos.app.inputcommon', 'com.webos.app.homeconnect'], 'Inputs'); },
     apps: function () { closeCC(); showView('apps'); },
     walls: function () { closeCC(); showView('walls'); },
-    home: function () { closeCC(); launchFirst(['com.webos.app.home'], 'LG Home'); }
+    plex: function () { closeCC(); showView('plex'); }
   };
   // actions provided by the feature files
   ['cinema', 'wifi', 'dnd', 'sleep', 'profile', 'search', 'volume', 'recent', 'aurora'].forEach(function (name) {
@@ -744,6 +789,7 @@
     if (el.dataset.app && !(S.picking && el.closest('#appGrid'))) return function () { openMenu(el); };
     if (el.dataset.input) return function () { openInputMenu(el); };
     if (el.dataset.act === 'wallpaper') return function () { ACTIONS.walls(); };
+    if (el.dataset.act === 'screensaver') return function () { closeCC(); startFireworks(''); };
     return null;
   }
 
@@ -820,16 +866,23 @@
   }
 
   /* ------------------------------------------------------------ fireworks */
+  function fwSpeed() { var c = window.Aurora && window.Aurora.cfg; return (c && c.fwSpeed) || 'slow'; }
+  // the backend closes the fireworks for buttons the remote hook keeps for itself, so it needs to know they are up
+  function reportFireworks(showing) { if (!direct) api('/screensaver', { showing: showing }).catch(function () {}); }
   function startFireworks(returnTo) {
     cancelHold(); if (S.mode === 'move') endMove(); closeMenu();
+    var was = S.mode === 'fireworks';
     S.mode = 'fireworks';
     S.returnTo = returnTo || '';
-    window.Fireworks.start();
+    window.Fireworks.start(fwSpeed());
+    if (!was) reportFireworks(true);
   }
   function stopFireworks() {
+    var was = S.mode === 'fireworks' || window.Fireworks.running;
     window.Fireworks.stop();
     if (S.mode === 'fireworks') S.mode = 'nav';
     S.returnTo = '';
+    if (was) reportFireworks(false);
   }
   // the user pressed something: close the screensaver and go back to where they were
   function dismissFireworks() {
@@ -910,11 +963,10 @@
       return;
     }
     if (back) {
+      // BACK acts at once. Holding it opens the recent apps: the backend sees the long press in every app (tv/aurorad.js)
+      if (e.repeat) return;
       if (S.cc) return closeCC();
-      if (e.repeat || S.backHold) return;
-      // short press goes back when released; holding BACK opens the recent apps
-      S.backHold = setTimeout(function () { S.backHold = 0; hook('openRecents'); }, 600);
-      return;
+      return goBack();
     }
     if (!dir) return;
     if (S.cc && (dir === 'left' || dir === 'right') && S.focus && S.focus.dataset.act === 'brightness')
@@ -923,7 +975,6 @@
   });
   document.addEventListener('keyup', function (e) {
     var k = e.keyCode;
-    if ((k === K.BACK || k === K.ESC || k === K.BKSP) && S.backHold) { clearTimeout(S.backHold); S.backHold = 0; return goBack(); }
     if (k !== K.OK) return;
     S.okDown = false;
     var h = S.hold; if (!h) return;
@@ -987,7 +1038,7 @@
     if (S.mode !== 'nav' || S.cc || topLayer()) return;
     if (S.view === 'home') {
       if ($('dock').contains(S.focus) || $('hdmiRow').contains(S.focus)) navigate(e.deltaY > 0 ? 'right' : 'left'); else focusDock();
-    } else viewEl().querySelector('.gridWrap').scrollTop += e.deltaY;
+    } else { var gw = viewEl().querySelector('.gridWrap'); if (gw) gw.scrollTop += e.deltaY; }
   }, { passive: true });
 
   /* ------------------------------------------------------------ data */
@@ -1040,12 +1091,17 @@
   function launchParams() {
     try { return JSON.parse((window.PalmSystem && window.PalmSystem.launchParams) || '{}') || {}; } catch (e) { return {}; }
   }
+  var paramsAt = 0;                        // a launch with a job just came in: the page becoming visible must not undo it
   function handleParams(p) {
     if (p && p.fireworks) return startFireworks(p.returnTo);
+    if (p && p.stopFireworks) { paramsAt = Date.now(); if (S.mode === 'fireworks') dismissFireworks(); return; }
     stopFireworks();
     if (p && p.controlCenter) {            // toggle, so the same remote button closes it again
+      paramsAt = Date.now();
       if (S.cc) closeCC(); else { closeOverlays(); openCC(); }
     }
+    if (p && p.recents) { paramsAt = Date.now(); closeOverlays(); hook('openRecents'); }
+    if (p && p.view && VIEW_IDS[p.view]) { paramsAt = Date.now(); closeOverlays(); showView(p.view); }
   }
   document.addEventListener('webOSRelaunch', function (e) {
     try { window.PalmSystem && window.PalmSystem.activate(); } catch (x) {}
@@ -1059,7 +1115,7 @@
       if (S.mode === 'fireworks') stopFireworks();
       return;
     }
-    if (S.mode !== 'fireworks') closeOverlays();
+    if (S.mode !== 'fireworks' && Date.now() - paramsAt > 1500) closeOverlays();
     placeClock(false);
     refresh(); updateWallpaper();
   });
@@ -1091,7 +1147,8 @@
     setFocus: setFocus, focusDock: focusDock, activeTab: activeTab, pushLayer: pushLayer, popLayer: popLayer, closeLayers: closeLayers, topLayer: topLayer,
     showMenu: showMenu, showView: showView, openCC: openCC, closeCC: closeCC, tryLaunch: tryLaunch, launch: launch, launchFirst: launchFirst,
     renderDock: renderDock, saveDock: saveDock, setMode: setMode, refreshPicture: refreshPicture, setSleep: setSleep, needBackend: needBackend,
-    inputById: inputById, inputName: inputName, inputIcon: inputIcon, launchParams: launchParams, closeOverlays: closeOverlays, scrollDock: scrollDock
+    inputById: inputById, inputName: inputName, inputIcon: inputIcon, launchParams: launchParams, closeOverlays: closeOverlays, scrollDock: scrollDock,
+    placeGlass: placeGlass, startFireworks: startFireworks, reportActivity: function () { reportedAt = 0; reportActivity(); }
   };
   handleParams(launchParams());
 })();

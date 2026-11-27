@@ -16,5 +16,6 @@ case "$CMD" in
   bright-zero) $L luna://com.webos.settingsservice/setSystemSettings '{"category":"picture","settings":{"backlight":0}}' ;;
   screensaver) $L luna://com.webos.applicationManager/launch '{"id":"com.webos.app.screensaver"}' ;;
   launcher)    $L luna://com.webos.applicationManager/launch '{"id":"com.aurora.launcher"}' ;;
+  recents)     $L luna://com.webos.applicationManager/launch '{"id":"com.aurora.launcher","params":{"recents":true}}' ;;
   *) echo "aurorad not running and no fallback for '$CMD'" >&2; exit 1 ;;
 esac

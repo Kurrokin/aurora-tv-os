@@ -13,7 +13,8 @@ behind them, the consent-flag logic and the service catalog are Glasshouse's wor
 | `tv/privacy.js` | `server/lib/apphosts.js` | refreshing the hosts copies in app sandboxes (`/var/palm/jail`) |
 | `tv/privacy.js` | `server/lib/lgsettings.js` | the table of LG's own ad and diagnostics-upload settings |
 | `tv/services.js` | `server/lib/services.js` | the background-service catalog and the way services are held down (runtime masks, Upstart stop) |
-| `tv/debloat.sh` | `server/lib/apps.js` | the list of core apps that must never be removed or hidden |
+| `tv/debloat.sh`, `tv/privacy.js` | `server/lib/apps.js` | the list of core apps that must never be removed or hidden |
+| `tv/home.js` | `server/lib/home-takeover.js`, `server/lib/samrescan.js` | replacing LG's Home: the staged app under Home's id, the bind mount, sam's reread with block + release (and `forceBlockSystemApp` on webOS 11), stopping LG's Flutter Home |
 | `docs/PRIVACY.md` | `docs/ACR.md` and the code comments | what LG's ACR is, the consent flags and which ones matter |
 
 Not ported: Glasshouse's "Everything" blocker tier (it blocks the servers the TV takes its clock from and needs a clock-sync

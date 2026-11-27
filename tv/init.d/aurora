@@ -2,6 +2,10 @@
 # Homebrew Channel startup script: /var/lib/webosbrew/init.d/aurora
 BASE=/media/developer/aurora
 
+# 0) Aurora takes LG Home's place with a block-and-release of Home (tv/home.js). A run cut short between the two would
+#    leave Home blocked across reboots, so it is released at every start (harmless when it is not blocked).
+luna-send -n 1 -w 5000 luna://com.webos.applicationManager/releaseBlockSystemApp '{"id":"com.webos.app.home"}' >/dev/null 2>&1 </dev/null || true
+
 # 1) Ad & telemetry blocker. privacy.js builds the hosts table (switch: $BASE/adblock.mode, default on),
 #    bind-mounts it over /etc/hosts and refreshes the copies in app sandboxes. HDMI is not touched.
 #    If node fails, fall back to the static table that install.sh generated.
