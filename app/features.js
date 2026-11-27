@@ -20,7 +20,10 @@
   A.el = el; A.button = button;
 
   /* ------------------------------------------------------------ settings */
-  var DEFAULTS = { theme: 'glass', intro: false, notifications: true, dnd: false, profiles: null, activeProfile: 'p1', fwSpeed: 'slow' };
+  var DEFAULTS = { theme: 'glass', intro: false, notifications: true, dnd: false, profiles: null, activeProfile: 'p1', fwSpeed: 'slow',
+    profilesOff: false };
+  // Profiles off: no profile circle next to the clock, no profile button in the control center
+  function applyProfiles() { document.body.classList.toggle('noProfiles', !!cfg.profilesOff); }
   var cfg = Object.assign({}, DEFAULTS, A.load('settings', {}));
   var dirty = {};              // changed here before the backend answered: don't overwrite
   function save(change) {
@@ -190,13 +193,13 @@
     return (value + c).slice(0, max);
   }
   A.typed = typed;
-  function askText(title, value, done) {
+  function askText(title, value, done, max) {
     var box = el('div', 'dialog'), L, text = value;
     box.appendChild(el('h3', '', title));
     var field = el('div', 'field');
     function paint() { field.textContent = text || ' '; }
     function type(c) {
-      text = typed(text, c, 16);
+      text = typed(text, c, max || 16);
       if (text.length === 1) text = text.toUpperCase();
       paint();
     }
@@ -268,11 +271,143 @@
       if (name === cur) r.classList.add('current');
       p.list.appendChild(r);
     });
+    var when = row('Starts after', ssLabel(ssSeconds()), function () {
+      ssTimePanel(function () { when.querySelector('.rValue').textContent = ssLabel(ssSeconds()); help.textContent = ssHelp(); });
+    });
+    p.list.appendChild(when);
     p.list.appendChild(row('Start now', '›', function () { A.popLayer(L); A.closeCC(); A.startFireworks(''); }));
-    p.box.appendChild(el('p', 'help', 'Starts after 15 s without a button press. The Movies button starts and stops it.'));
+    var help = el('p', 'help', ssHelp());
+    p.box.appendChild(help);
     L = A.pushLayer({ el: p.box, first: '.current' });
   };
   hooks.screensaverPanel = screensaverPanel;
+
+  /* ------------------------------------------------------------ when the screensaver starts (seconds; 0 = never) */
+  var SS_TIMES = [[15, '15 seconds'], [30, '30 seconds'], [60, '1 minute'], [120, '2 minutes'], [300, '5 minutes'],
+    [600, '10 minutes'], [1800, '30 minutes'], [0, 'Never']];
+  function ssSeconds() { return typeof cfg.idleSeconds === 'number' ? cfg.idleSeconds : 15; }
+  function ssLabel(s) { var t = SS_TIMES.filter(function (x) { return x[0] === s; })[0]; return t ? t[1] : s + ' s'; }
+  function ssHelp() {
+    var s = ssSeconds();
+    return (s ? 'Starts after ' + ssLabel(s) + ' without a button press. ' : 'Never starts by itself. ') + 'The Movies button starts and stops it.';
+  }
+  function ssTimePanel(after) {
+    var p = listPanel('Screensaver starts after'), L, cur = ssSeconds();
+    SS_TIMES.forEach(function (t) {
+      var r = row(t[1], t[0] === cur ? '✓' : '', function () {
+        save({ idleSeconds: t[0] });
+        A.popLayer(L);
+        if (after) after();
+      });
+      if (t[0] === cur) r.classList.add('current');
+      p.list.appendChild(r);
+    });
+    L = A.pushLayer({ el: p.box, first: '.current' });
+  }
+
+  /* ------------------------------------------------------------ a tall panel whose list scrolls (long lists) */
+  function scrollPanel(title) {
+    var box = el('div', 'panel tall'), wrap = el('div', 'gridWrap panelWrap'), list = el('div', 'rows');
+    box.appendChild(el('h3', '', title)); wrap.appendChild(list); box.appendChild(wrap);
+    return { box: box, list: list };
+  }
+
+  /* ------------------------------------------------------------ which buttons the quick settings show */
+  // Built-in buttons on / off, and app shortcuts (a button that opens the app). Saved as ccShown and ccApps.
+  function applyCc() { A.renderCcRound(cfg.ccShown, cfg.ccApps); A.applyCcOrder(cfg.ccOrder); }
+  function ccButtonsPanel() {
+    var p = scrollPanel('Quick settings buttons'), L;
+    function draw(focusKey) {
+      p.list.innerHTML = '';
+      var shown = cfg.ccShown || A.CC_DEFAULT, apps = cfg.ccApps || [];
+      var put = function (key, r) { r.dataset.k = key; p.list.appendChild(r); if (key === focusKey) A.setFocus(r); };
+      A.CC_BUTTONS.forEach(function (b) {
+        put(b[0], row(A.ccName(b[0]), shown.indexOf(b[0]) >= 0 ? 'On' : 'Off', function () {
+          var s = shown.slice(), i = s.indexOf(b[0]);
+          if (i >= 0) s.splice(i, 1); else s.push(b[0]);
+          save({ ccShown: s }); applyCc(); draw(b[0]);
+        }));
+      });
+      apps.forEach(function (id) {
+        put('app:' + id, row(A.titleOf(id) + ' (app)', 'Remove', function () {
+          save({ ccApps: apps.filter(function (x) { return x !== id; }) }); applyCc(); draw('add');
+        }));
+      });
+      put('add', row('+ Add an app shortcut', '›', function () { appPicker(function () { draw('add'); }); }));
+      if (!focusKey) A.setFocus(p.list.querySelector('.f'));
+    }
+    L = A.pushLayer({ el: p.box });
+    draw();
+  }
+  function appPicker(after) {
+    var p = scrollPanel('Add an app to quick settings'), L, apps = cfg.ccApps || [];
+    S.all.forEach(function (a) {
+      var has = apps.indexOf(a.id) >= 0;
+      p.list.appendChild(row(a.title, has ? 'Added ✓' : '', function () {
+        if (!has) { save({ ccApps: apps.concat([a.id]) }); applyCc(); A.toast(a.title + ' added to quick settings'); }
+        A.popLayer(L); if (after) after();
+      }));
+    });
+    L = A.pushLayer({ el: p.box });
+  }
+  hooks.ccRemove = function (act) {
+    if (/^app:/.test(act)) save({ ccApps: (cfg.ccApps || []).filter(function (x) { return x !== act.slice(4); }) });
+    else save({ ccShown: (cfg.ccShown || A.CC_DEFAULT).filter(function (x) { return x !== act; }) });
+    applyCc();
+    A.setFocus(document.querySelector('#cc .ccRound .f') || document.querySelector('#cc .f'));
+  };
+
+  /* ------------------------------------------------------------ PC (Plex) libraries: order and names */
+  // Saved as plexLibs: {order: [keys], names: {key: name}}; 'ondeck' is Continue. Used by app/plex.js for its header.
+  A.orderLibs = function (list) {
+    var o = cfg.plexLibs || {}, order = Array.isArray(o.order) ? o.order : [], names = o.names || {};
+    return list.map(function (s, i) { return { key: s.key, title: names[s.key] || s.title, orig: s.title, type: s.type, i: i }; })
+      .sort(function (a, b) {
+        var x = order.indexOf(a.key), y = order.indexOf(b.key);
+        return (x < 0 ? 1e3 + a.i : x) - (y < 0 ? 1e3 + b.i : y);
+      });
+  };
+  function libsPanel() {
+    var p = scrollPanel('PC libraries'), L, libs = null;
+    var note = el('p', 'help', 'Loading…'); p.box.appendChild(note);
+    function store(list) {
+      save({ plexLibs: { order: list.map(function (x) { return x.key; }), names: (cfg.plexLibs && cfg.plexLibs.names) || {} } });
+      if (hooks.plexLibsChanged) hooks.plexLibsChanged();
+    }
+    function draw(focusKey) {
+      p.list.innerHTML = '';
+      var list = A.orderLibs(libs);
+      list.forEach(function (lib, i) {
+        var r = row(lib.title, i === 0 ? 'opens first' : '', function () {
+          A.showMenu(r, lib.title, [
+            { t: 'Rename', icon: A.UI.user, run: function () {
+              askText('Name for ' + lib.orig, '', function (n) {
+                var names = Object.assign({}, (cfg.plexLibs && cfg.plexLibs.names) || {}); names[lib.key] = n;
+                save({ plexLibs: { order: list.map(function (x) { return x.key; }), names: names } });
+                if (hooks.plexLibsChanged) hooks.plexLibsChanged(); draw(lib.key);
+              }, 24);
+            } },
+            { t: 'Move up', icon: A.UI.home, run: function () { if (i > 0) { list.splice(i - 1, 0, list.splice(i, 1)[0]); store(list); draw(lib.key); } } },
+            { t: 'Move down', icon: A.UI.apps, run: function () { if (i < list.length - 1) { list.splice(i + 1, 0, list.splice(i, 1)[0]); store(list); draw(lib.key); } } },
+            { t: 'Original name (' + lib.orig + ')', icon: A.UI.recent, run: function () {
+              var names = Object.assign({}, (cfg.plexLibs && cfg.plexLibs.names) || {}); delete names[lib.key];
+              save({ plexLibs: { order: list.map(function (x) { return x.key; }), names: names } });
+              if (hooks.plexLibsChanged) hooks.plexLibsChanged(); draw(lib.key);
+            } }
+          ]);
+        });
+        p.list.appendChild(r);
+        if (lib.key === focusKey) A.setFocus(r);
+      });
+      if (!focusKey && A.topLayer() === L) A.setFocus(p.list.querySelector('.f'));
+    }
+    L = A.pushLayer({ el: p.box });
+    A.api('/plex/sections', undefined, 25000).then(function (r) {
+      libs = (r.sections || []).concat([{ key: 'ondeck', title: 'Continue' }]);
+      note.textContent = 'OK on a library: rename it or move it';
+      draw();
+    }).catch(function () { note.textContent = 'The PC library did not answer'; });
+  }
 
   var volumePanel = function () {
     A.api('/volume').then(function (r) {
@@ -397,6 +532,8 @@
     A.store('lastWeatherNote', lastWeather);
   };
   hooks.apps = function (list) {
+    if ((cfg.ccApps || []).length && S.mode !== 'ccmove') applyCc();     // app shortcuts get their real icons
+
     var known = A.load('knownApps', null);
     var ids = list.map(function (a) { return a.id; });
     if (known && known.length) {
@@ -484,6 +621,25 @@
     }).catch(A.needBackend);
   };
 
+  /* ------------------------------------------------------------ weather location */
+  // Type a city; Open-Meteo's place search (the same free service the weather comes from) gives its position. Kept in the
+  // backend's settings.json, so a deploy does not put the old place back.
+  function askWeatherPlace(after) {
+    askText('Weather location: city', '', function (name) {
+      A.toast('Looking for ' + name + '…');
+      fetch('https://geocoding-api.open-meteo.com/v1/search?count=1&language=en&format=json&name=' + encodeURIComponent(name))
+        .then(function (r) { return r.json(); })
+        .then(function (j) {
+          var p = j && j.results && j.results[0];
+          if (!p) return A.toast('No place called ' + name);
+          var w = { city: p.name, lat: Math.round(p.latitude * 10000) / 10000, lon: Math.round(p.longitude * 10000) / 10000 };
+          A.setWeatherPlace(w); save({ weather: w });
+          A.toast('Weather: ' + p.name + (p.country ? ', ' + p.country : ''));
+          if (after) after();
+        }).catch(function () { A.toast('Could not look up the place (no internet?)'); });
+    }, 28);
+  }
+
   /* ------------------------------------------------------------ Aurora settings */
   var settingsScreen = function () {
     A.closeCC();
@@ -491,7 +647,8 @@
     box.appendChild(el('h2', '', 'Aurora settings'));
     var list = el('div', 'rows'); box.appendChild(list);
     var tmdb = '…';
-    function draw(focusIndex) {
+    // focus: the index or the label of the row to focus after redrawing
+    function draw(focus) {
       list.innerHTML = '';
       var onOff = function (v) { return v ? 'On' : 'Off'; };
       [
@@ -499,14 +656,24 @@
         ['“hello” greeting at start', onOff(cfg.intro), function () { save({ intro: !cfg.intro }); }],
         ['Notification banners', onOff(cfg.notifications), function () { save({ notifications: !cfg.notifications }); }],
         ['Do Not Disturb', onOff(cfg.dnd), function () { setDnd(!cfg.dnd, true); }],
-        ['Profile', activeProfile().name, function () { profilePanel(); }],
+        ['Profiles', onOff(!cfg.profilesOff), function () { save({ profilesOff: !cfg.profilesOff }); applyProfiles(); }],
+        cfg.profilesOff ? null : ['Profile', activeProfile().name, function () { profilePanel(); }],
+        ['Weather location', (A.weatherPlace() || {}).city || '', function () { askWeatherPlace(function () { if (A.topLayer() === L) draw('Weather location'); }); }],
+        ['Screensaver starts after', ssLabel(ssSeconds()), function () { ssTimePanel(function () { if (A.topLayer() === L) draw('Screensaver starts after'); }); }],
+        ['Quick settings buttons', '›', function () { ccButtonsPanel(); }],
+        ['PC libraries: order and names', '›', function () { libsPanel(); }],
+        ['Restart the TV', '›', function () {
+          confirmBox('Restart the TV now? It turns fully off, closes everything and starts again. Nothing is deleted.', 'Restart', function () {
+            A.api('/reboot', {}).then(function () { A.toast('Restarting the TV…'); }).catch(A.needBackend);
+          });
+        }],
         ['Search & Cinema Mode', tmdb, function () { A.toast('Save your TMDB key as tv/tmdb.key, then deploy'); }],
         ['Privacy & ads', '›', function () { if (hooks.privacy) hooks.privacy(); }],
         ['TV settings', '›', function () { A.popLayer(L); A.launchFirst(['com.palm.app.settings'], 'Settings'); }]
-      ].forEach(function (d, i) {
-        var r = row(d[0], d[1], function () { d[2](); if (A.topLayer() === L) draw(i); });
+      ].filter(Boolean).forEach(function (d, i) {
+        var r = row(d[0], d[1], function () { d[2](); if (A.topLayer() === L) draw(d[0]); });
         list.appendChild(r);
-        if (i === focusIndex) A.setFocus(r);
+        if (i === focus || d[0] === focus) A.setFocus(r);
       });
     }
     draw(-1);
@@ -557,14 +724,14 @@
   /* ------------------------------------------------------------ boot */
   $('timePill').run = function () { A.openCC(); };
   applyTheme(cfg.theme);
-  A.applyCcOrder(cfg.ccOrder);
+  applyCc(); applyProfiles();
   paintAvatars(); paintDnd();
   startIntro();
   A.api('/settings').then(function (remote) {
     Object.keys(remote || {}).forEach(function (k) { if (!(k in dirty)) cfg[k] = remote[k]; });
     A.store('settings', cfg);
-    applyTheme(cfg.theme); paintAvatars(); paintDnd();
-    if (S.mode !== 'ccmove') A.applyCcOrder(cfg.ccOrder);
+    applyTheme(cfg.theme); paintAvatars(); paintDnd(); applyProfiles();
+    if (S.mode !== 'ccmove') applyCc();
     if (!cfg.intro) endIntro();
   }).catch(function () {});
 })();

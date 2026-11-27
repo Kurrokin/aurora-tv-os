@@ -203,6 +203,26 @@ Plex:
   `/tmp/netinput.pointer.sock` with the text protocol had no visible effect.
 - Note: WebAppMgr runs with `--remote-debugging-port=9998`, but Aurora as `com.webos.app.home` is not listed there (system apps).
 
+## Rounds 9-10 (2026-11-27), v1.5.2-1.6.0, deployed (TV on HDMI 3, untouched)
+
+- 🟡 Quick settings: **Sync PC** (`/plex/refresh`: the server scans every library) and **Game Optimizer** (on, pressed again back to the
+  mode before; also **blue held 600 ms**, the short blue press is untouched). New buttons go after a saved order.
+- ✅ Wallpaper **4K only**: `<date>.uhd.jpg`, size read from the JPEG header (≥ 3840 wide), 1080p files removed; the gallery lists only
+  pictures whose 4K file exists (first 32 KB read once, remembered in `wallpaper/uhd.json`). Checked: 15 of 15 are 4K today.
+- 🟡 Launcher settings (now two columns): **Weather location** (Open-Meteo place search, kept in settings.json), **Profiles** on/off (off:
+  no circle next to the clock, no profile button), **Screensaver starts after** (15 s … 30 min, Never; also in the Fireworks panel of
+  quick settings), **Quick settings buttons** (built-in buttons on/off + app shortcuts; hold OK on a button → Move / Remove),
+  **PC libraries: order and names**, **Restart the TV** (tvpower/power/reboot, else /usr/sbin/reboot; nothing deleted; not tried).
+- ✅ PC header order by name: Torrents, TV torrent, Movies Torrent, TV Shows, Movies, Continue. "Plex" is called **PC** everywhere on screen.
+- 🟡 24-hour clock. Gear icon for TV settings.
+- ✅ **Screensaver quitting after ~5 s**: webOS sends keydown 1536/1537 when the Magic Remote pointer appears/hides (it hides ~5 s
+  after the remote stops moving); any key closed the fireworks. Those two codes are ignored now.
+- 🟡 **Settings button (139) → control center over the current app**: a second app, `com.aurora.cc` (build.sh makes it from the same
+  files: `defaultWindowType: overlay`, `transparent`, like LG's own overlays), shows only the control center over whatever is on screen;
+  the app below keeps playing. Pressing Settings again or BACK closes it; launching something from it ends it; full-screen things
+  (settings, apps, wallpapers, PC) are handed to the launcher. If the overlay cannot open, the launcher shows the control center and
+  BACK returns to the app. Registered on the TV as overlay + transparent; **not yet seen on screen**.
+
 ## Ideas / later
 
 - 🟡 Control center from a remote button: `tvctl.sh control-center` works in tests. **Not bound** to a button yet, because the

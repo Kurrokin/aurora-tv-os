@@ -85,14 +85,26 @@ function toast(msg, important) {
 /* ------------------------------------------------------------ launcher settings (theme, profiles, DND...) */
 const SETTINGS_FILE = path.join(BASE, 'settings.json');
 const SETTING_TYPES = { theme: 'string', intro: 'boolean', notifications: 'boolean', dnd: 'boolean', profiles: 'object', activeProfile: 'string',
-  fwSpeed: 'string', ccOrder: 'object' };
+  fwSpeed: 'string', ccOrder: 'object', weather: 'object', idleSeconds: 'number', ccShown: 'object', ccApps: 'object', profilesOff: 'boolean',
+  plexLibs: 'object' };
+// Screensaver start time: the launcher's setting (seconds, 0 = never) wins over config.json
+function idleSecs() {
+  const s = settings.idleSeconds;
+  return typeof s === 'number' && s >= 0 && s <= 7200 ? s : cfg.idleSeconds;
+}
 const settings = readJSON(SETTINGS_FILE, {});
 function saveSettings(change) {
   Object.keys(SETTING_TYPES).forEach(function (k) {
     if (typeof change[k] === SETTING_TYPES[k] && change[k] !== null) settings[k] = change[k];
   });
+  if (settings.weather && !validWeather(settings.weather)) delete settings.weather;
   writeJSON(SETTINGS_FILE, settings);
   return settings;
+}
+// A weather place from the launcher: {city, lat, lon}
+function validWeather(w) {
+  return w && typeof w.city === 'string' && w.city.length <= 80 && isFinite(w.lat) && isFinite(w.lon) &&
+    Math.abs(w.lat) <= 90 && Math.abs(w.lon) <= 180 ? { city: w.city, lat: +w.lat, lon: +w.lon } : null;
 }
 
 /* ------------------------------------------------------------ volume, Wi-Fi list */
@@ -247,9 +259,10 @@ setInterval(async function () {
  * Aurora carries the time it was made (_t): Aurora acts on each one once, and ignores old ones. */
 function launch(id, params) {
   params = Object.assign({}, params || {});
-  if (isLauncher(id)) params._t = Date.now();
+  if (isLauncher(id) || id === CC_APP) params._t = Date.now();
   return luna('luna://com.webos.applicationManager/launch', { id: id, params: params });
 }
+const CC_APP = 'com.aurora.cc';        // the control center as an overlay over other apps (build.sh)
 
 /* Aurora runs under two ids: its own, and LG Home's while it has taken Home's place (tv/home.js). */
 const HOME_ID = 'com.webos.app.home';
@@ -496,6 +509,7 @@ function subscribe(uri, params, onMsg) {
 }
 subscribe('luna://com.webos.applicationManager/getForegroundAppInfo', {}, function (m) {
   if (typeof m.appId !== 'string' || m.appId === fgApp) return;
+  if (m.appId === CC_APP) return;      // the control-center overlay sits on top: the app below is still the one in front
   const prev = fgApp;
   fgApp = m.appId;
   // during a BACK hold that opened Recently opened: note it if something else takes the screen (logged, to see what webOS does)
@@ -536,7 +550,7 @@ setInterval(function () { lgScreensaver().catch(function () {}); }, 30 * 60000);
 let idleBusy = false, mediaWarned = false;
 setInterval(async function () {
   if (idleBusy || ssActive || screenOffLatch) return;
-  if (Date.now() - lastInput < cfg.idleSeconds * 1000) return;
+  if (!idleSecs() || Date.now() - lastInput < idleSecs() * 1000) return;   // 0 = never
   // HDMI inputs, live TV and camera show live content the media service doesn't report as "playing" (checked first:
   // sitting on an HDMI input then costs nothing every 2 s)
   if (fgApp && (LIVE_APPS.test(fgApp) || fgApp === cfg.nativeScreensaverId || cfg.idleIgnoreApps.indexOf(fgApp) >= 0)) return;
@@ -556,8 +570,8 @@ setInterval(async function () {
     }
     const playing = (m.foregroundAppInfo || []).some(function (x) { return x.playing; });
     if (playing) return;
-    if (Date.now() - lastInput < cfg.idleSeconds * 1000) return; // a key arrived while we were checking
-    log('idle ' + cfg.idleSeconds + 's in ' + fgId + ' -> screensaver');
+    if (Date.now() - lastInput < idleSecs() * 1000) return; // a key arrived while we were checking
+    log('idle ' + idleSecs() + 's in ' + fgId + ' -> screensaver');
     await startScreensaver(fgId);
   } catch (e) {
     log('idle error', e && e.message);
@@ -702,25 +716,64 @@ async function fetchBingList() {
     } catch (e) { if (idx === 0) throw e; }
   }
   out.sort(function (a, b) { return b.id.localeCompare(a.id); });
-  return out;
+  // only pictures Bing has in 4K are offered (checked once per picture, remembered in uhd.json)
+  const checked = await Promise.all(out.map(function (it) { return hasUhd(it).then(function (ok) { return ok ? it : null; }); }));
+  writeJSON(UHD_FILE, uhdKnown);
+  return checked.filter(Boolean);
+}
+const UHD_FILE = path.join(WP_DIR, 'uhd.json');
+const uhdKnown = readJSON(UHD_FILE, {});
+// Reads the first 32 KB of the picture's 4K file (its size is in the JPEG header) instead of downloading 3-4 MB
+function hasUhd(item) {
+  if (typeof uhdKnown[item.id] === 'boolean') return Promise.resolve(uhdKnown[item.id]);
+  return new Promise(function (resolve) {
+    const req = https.get('https://www.bing.com' + item.urlbase + '_UHD.jpg',
+      { headers: { 'User-Agent': 'Mozilla/5.0 (Web0S; SmartTV)', Range: 'bytes=0-32767' }, timeout: 15000 }, function (res) {
+        if (res.statusCode !== 200 && res.statusCode !== 206) { res.resume(); uhdKnown[item.id] = false; return resolve(false); }
+        const chunks = []; let got = 0;
+        res.on('data', function (c) { chunks.push(c); got += c.length; if (got >= 32768) res.destroy(); });
+        const done = function () {
+          const size = jpegSize(Buffer.concat(chunks));
+          if (size) uhdKnown[item.id] = size.w >= WP_MIN_WIDTH;
+          resolve(!!size && size.w >= WP_MIN_WIDTH);
+        };
+        res.on('end', done); res.on('close', done);
+      });
+    req.on('timeout', function () { req.destroy(); resolve(false); });
+    req.on('error', function () { resolve(false); });
+  });
 }
 
-// The launcher renders at 1920x1080, so the 1080p file looks identical and decodes much faster than UHD
+// Width and height from a JPEG's frame header (SOF0-SOF15), or null
+function jpegSize(b) {
+  let i = 2;
+  while (i + 9 < b.length && b[i] === 0xFF) {
+    const m = b[i + 1], len = b.readUInt16BE(i + 2);
+    if (m >= 0xC0 && m <= 0xCF && m !== 0xC4 && m !== 0xC8 && m !== 0xCC) return { h: b.readUInt16BE(i + 5), w: b.readUInt16BE(i + 7) };
+    i += 2 + len;
+  }
+  return null;
+}
+/* Only Bing's 4K picture (UHD, 3840 pixels wide or more), never a smaller one: if Bing has no 4K file for a day, that day's
+ * picture is skipped and the current wallpaper stays. 4K files are named <date>.uhd.jpg (older 1080p ones are removed). */
+const WP_MIN_WIDTH = 3840;
 async function useWallpaper(item, pinned) {
   fs.mkdirSync(WP_DIR, { recursive: true });
-  const file = path.join(WP_DIR, item.id + '.jpg');
+  const file = path.join(WP_DIR, item.id + '.uhd.jpg');
   if (!fs.existsSync(file)) {
-    let buf;
-    try { buf = await get('https://www.bing.com' + item.urlbase + '_1920x1080.jpg', true); }
-    catch (e) { buf = await get('https://www.bing.com' + item.urlbase + '_UHD.jpg', true); }
+    const buf = await get('https://www.bing.com' + item.urlbase + '_UHD.jpg', true);
+    const size = jpegSize(buf);
+    if (!size || size.w < WP_MIN_WIDTH) throw new Error('Bing has no 4K picture for ' + item.id + (size ? ' (' + size.w + 'x' + size.h + ')' : ''));
     fs.writeFileSync(file, buf);
   }
   wpMeta = { date: item.id, file: file, title: item.title, copyright: item.copyright,
     pinned: !!pinned, latest: wpList.length ? wpList[0].id : item.id };
   writeJSON(path.join(WP_DIR, 'meta.json'), wpMeta);
-  // keep the current image plus the 4 newest
-  const keep = {}; keep[item.id + '.jpg'] = 1;
-  fs.readdirSync(WP_DIR).filter(function (f) { return /^\d{8}\.jpg$/.test(f); }).sort().reverse()
+  // keep the current image plus the 4 newest 4K ones; the old 1080p files go
+  const keep = {}; keep[item.id + '.uhd.jpg'] = 1;
+  fs.readdirSync(WP_DIR).filter(function (f) { return /^\d{8}\.jpg$/.test(f); })
+    .forEach(function (f) { try { fs.unlinkSync(path.join(WP_DIR, f)); } catch (e) {} });
+  fs.readdirSync(WP_DIR).filter(function (f) { return /^\d{8}\.uhd\.jpg$/.test(f); }).sort().reverse()
     .forEach(function (f, i) { if (i >= 4 && !keep[f]) { try { fs.unlinkSync(path.join(WP_DIR, f)); } catch (e) {} } });
   log('wallpaper ->', item.id, item.title, pinned ? '(picked)' : '(daily)');
   return { ok: true, id: item.id, title: item.title };
@@ -738,8 +791,13 @@ async function updateWallpaper() {
     writeJSON(path.join(WP_DIR, 'list.json'), wpList);
     if (!wpList.length) return;
     const newest = wpList[0];
-    const onScreenOk = wpMeta && fs.existsSync(wpMeta.file);
+    const onScreenOk = wpMeta && /\.uhd\.jpg$/.test(wpMeta.file || '') && fs.existsSync(wpMeta.file);
     wpFails = 0;
+    // a wallpaper from before the 4K-only rule: the same picture again, in 4K
+    if (wpMeta && !onScreenOk) {
+      const same = wpList.find(function (x) { return x.id === wpMeta.date; });
+      if (same && wpMeta.pinned && wpMeta.latest === newest.id) { await useWallpaper(same, true); return; }
+    }
     // A picked wallpaper stays until Bing publishes a new daily image
     if (onScreenOk && wpMeta.pinned && wpMeta.latest === newest.id) return;
     if (onScreenOk && !wpMeta.pinned && wpMeta.date === newest.id) return;
@@ -821,8 +879,16 @@ const COMMANDS = {
   'launcher': function () { fwShowing = false; ssActive = false; return launch(launcherId(), { home: true }); },
   'recents': function () { return launch(launcherId(), { recents: true, recent: recent }); },
   // For a remote button: Aurora's control center when Aurora is in front, otherwise the TV settings
-  'control-center': function () {
-    return isLauncher(fgApp) ? launch(launcherId(), { controlCenter: true }) : launch('com.palm.app.settings', {});
+  // Settings button (139): Aurora's control center from anywhere (over HDMI or an app too); BACK goes back there
+  // Over another app or input: the overlay app com.aurora.cc (only the control center, the app below stays on screen and
+  // keeps playing). In Aurora itself: Aurora's own control center. Pressing again closes it. If the overlay cannot open,
+  // the launcher shows it instead, and BACK goes back to the app.
+  'control-center': async function () {
+    if (isLauncher(fgApp)) return launch(launcherId(), { controlCenter: true });
+    const r = await launch(CC_APP, { controlCenter: true });
+    if (r.returnValue !== false) return r;
+    log('control center overlay did not open:', r.errorText, '- using the launcher');
+    return launch(launcherId(), { controlCenter: true, returnTo: fgApp === cfg.nativeScreensaverId ? '' : fgApp });
   },
   // The launcher reports key presses, in case no other activity signal sees them
   'activity': function () { noteActivity(); return { ok: true }; },
@@ -896,7 +962,8 @@ const server = http.createServer(async function (req, res) {
       return send(res, 200, await useWallpaper(item, true));
     }
     if (u.pathname === '/wallpaper') {
-      return send(res, 200, wpMeta ? { id: wpMeta.date, url: '/wallpaper.jpg?d=' + wpMeta.date, title: wpMeta.title, copyright: wpMeta.copyright } : {});
+      // "-4k" in the link: not the 1080p picture the launcher may still have cached for the same day
+      return send(res, 200, wpMeta ? { id: wpMeta.date, url: '/wallpaper.jpg?d=' + wpMeta.date + '-4k', title: wpMeta.title, copyright: wpMeta.copyright } : {});
     }
     if (u.pathname === '/wallpapers') {
       return send(res, 200, {
@@ -915,7 +982,7 @@ const server = http.createServer(async function (req, res) {
       const w = await luna('luna://com.webos.service.connectionmanager/getStatus', {}, 3000);
       const wifi = w && w.wifi ? { on: w.wifi.state === 'connected', ssid: (w.wifi.ssid || '') } : { on: false, ssid: '' };
       const wired = !!(w && w.wired && w.wired.state === 'connected');
-      return send(res, 200, { wifi: wifi, wired: wired, screensaverSeconds: cfg.idleSeconds, sleep: sleepInfo() });
+      return send(res, 200, { wifi: wifi, wired: wired, screensaverSeconds: idleSecs(), sleep: sleepInfo() });
     }
     if (u.pathname === '/sleep' && req.method === 'POST') {
       const b = await readBody(req);
@@ -971,6 +1038,16 @@ const server = http.createServer(async function (req, res) {
       fwShowing = !!b.showing; if (fwShowing) fwShownAt = Date.now(); else ssActive = false;
       return send(res, 200, { ok: true, showing: fwShowing });
     }
+    // "Restart the TV" in launcher settings: a full restart (everything closes, the TV starts again); nothing is deleted.
+    // Answered first, then the restart 1.5 s later (LG's tvpower reboot; the system's reboot if that is refused).
+    if (u.pathname === '/reboot' && req.method === 'POST') {
+      log('restart requested from the launcher');
+      setTimeout(async function () {
+        const r = await luna('luna://com.webos.service.tvpower/power/reboot', { reason: 'remoteKey' }, 8000);
+        if (r.returnValue === false) { log('tvpower reboot refused:', r.errorText, '- using reboot'); cp.execFile('/usr/sbin/reboot', [], function () {}); }
+      }, 1500);
+      return send(res, 200, { ok: true });
+    }
     if (u.pathname === '/home') return send(res, 200, { taken: homeTaken, enabled: !!cfg.homeTakeover, launcherId: launcherId() });
     // Plex posters, fetched once (through the server, or the poster site) and kept on the TV
     if (u.pathname === '/plex/img') {
@@ -997,7 +1074,8 @@ const server = http.createServer(async function (req, res) {
       log('privacy', b.action || '?');
       return send(res, 200, await privacy.act(b));
     }
-    if (u.pathname === '/config') return send(res, 200, { weather: cfg.weather, idleSeconds: cfg.idleSeconds });
+    // the weather place chosen in the launcher's settings wins over config.json
+    if (u.pathname === '/config') return send(res, 200, { weather: validWeather(settings.weather) || cfg.weather, idleSeconds: idleSecs() });
     const m = u.pathname.match(/^\/cmd\/([a-z-]+)$/);
     if (m) {
       const fn = COMMANDS[m[1]];
