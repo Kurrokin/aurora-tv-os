@@ -445,6 +445,7 @@
         ['Do Not Disturb', onOff(cfg.dnd), function () { setDnd(!cfg.dnd, true); }],
         ['Profile', activeProfile().name, function () { profilePanel(); }],
         ['Search & Cinema Mode', tmdb, function () { A.toast('Save your TMDB key as tv/tmdb.key, then deploy'); }],
+        ['Privacy & ads', '›', function () { if (hooks.privacy) hooks.privacy(); }],
         ['TV settings', '›', function () { A.popLayer(L); A.launchFirst(['com.palm.app.settings'], 'Settings'); }]
       ].forEach(function (d, i) {
         var r = row(d[0], d[1], function () { d[2](); if (A.topLayer() === L) draw(i); });

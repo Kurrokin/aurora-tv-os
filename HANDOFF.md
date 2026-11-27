@@ -53,6 +53,27 @@ The app is at version 1.2.0: UI rewrite, HDMI shortcuts, two themes and the feat
 | Control center from a remote button (idea list) | Command done; no button bound yet. |
 | Header with movie/TV search that plays from watched.cx | **Declined.** watched.cx streams current movies, shows and live TV for free with no account, i.e. unlicensed content; we won't build scraping/playback for it. Legit alternative offered: search that hands off to Jellyfin (the user has it) or to the official app. Waiting on the user. |
 
+### Round 4: privacy features ported from Glasshouse (2026-11-27)
+
+The user asked for the privacy control, debloating and ad & telemetry blocker of
+https://github.com/rorygallagher2024/glasshouse (MIT) to be brought in. Done as a port, not a copy: `tv/privacy.js`, `tv/services.js`,
+`app/privacy-ui.js`, `tv/privacyctl.sh`, plus changes to `aurorad.js`, `init.d/aurora`, `install.sh`, `debloat.sh`. Read
+[docs/PRIVACY.md](docs/PRIVACY.md) first, and keep [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) with the code.
+
+* **Tested:** `test/privacy.test.js` (27 tests, in-memory filesystem + fake settings service). There is no Node on the dev PC: the tests were
+  run in the browser pane through a CommonJS shim; on the TV run `node test/privacy.test.js` (copy `test/` and `tv/` there). The Privacy
+  screen was driven with remote-style key presses against a mock backend.
+* **Not tested:** anything on the real TV. The TV was unreachable (off/standby) when this was written, so **rounds 2 to 4 are all still
+  undeployed**. `install.sh` syntax-checks the new modules with the TV's node and aborts before changing anything if they fail.
+* **Why this blocker is smaller than Glasshouse's:** it never blocks `nextlgsdp.com` / `tv.wiselg.com` (the TV's clock comes from them)
+  and drops three platform names v1 blocked. See "What is deliberately not blocked" in docs/PRIVACY.md.
+* **Nothing destructive happens on deploy:** the blocker is the only part on by default (it replaces the v1 table, same mount). The
+  agreement/ACR/ad-tracking changes, the service masks and the debloat only run when the user chooses them.
+* **Watch for on first run:** (1) the new table must keep the Homebrew Channel's `snu.lge.com` line; (2) the TV's clock and the Content
+  Store after a reboot; (3) `privacy.js status` output; (4) the consent write result (`privacyctl.sh acr off` is a small first try).
+* Gotchas: PowerShell variable names are case-insensitive (`$P` and `$p` are the same variable): bit the mock backend. Rebuilding a
+  screen's rows while another is on top drops the focus the layer restores (the Privacy screen repaints in place for that reason).
+
 ### Check on the TV after deploying
 
 1. Idle 15 s in an app (not playing video) → fireworks. Press OK or an arrow → back in that app.

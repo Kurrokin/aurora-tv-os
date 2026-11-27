@@ -6,7 +6,18 @@ BASE=/media/developer/aurora
 mkdir -p "$BASE" /var/lib/webosbrew/init.d
 node --check "$SRC/tv/aurorad.js" || { echo "aurorad.js has a syntax error - nothing changed"; exit 1; }
 node --check "$SRC/tv/media.js" || { echo "media.js has a syntax error - nothing changed"; exit 1; }
+node --check "$SRC/tv/privacy.js" || { echo "privacy.js has a syntax error - nothing changed"; exit 1; }
+node --check "$SRC/tv/services.js" || { echo "services.js has a syntax error - nothing changed"; exit 1; }
 cp "$SRC/tv/aurorad.js" "$SRC/tv/media.js" "$SRC/tv/tvctl.sh" "$SRC/tv/hosts-block.txt" "$BASE/"
+# Privacy: ad & telemetry blocker, privacy switches, background services (ported from Glasshouse, MIT)
+cp "$SRC/tv/privacy.js" "$SRC/tv/services.js" "$SRC/tv/privacyctl.sh" "$BASE/"
+chmod +x "$BASE/privacyctl.sh"
+# Static fallback table for the boot script, used only if node fails there
+if node "$BASE/privacy.js" block > "$BASE/hosts-block.txt.new" 2>/dev/null && [ -s "$BASE/hosts-block.txt.new" ]; then
+  mv "$BASE/hosts-block.txt.new" "$BASE/hosts-block.txt"
+else
+  rm -f "$BASE/hosts-block.txt.new"
+fi
 # Your own TMDB key for search and Cinema Mode (optional, never committed)
 if [ -f "$SRC/tv/tmdb.key" ]; then tr -d '\r\n' < "$SRC/tv/tmdb.key" > "$BASE/tmdb.key"; chmod 600 "$BASE/tmdb.key"; fi
 # Copied only, never run from here: debloating is a separate, manual step
