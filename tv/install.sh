@@ -11,6 +11,9 @@ cp "$SRC/tv/debloat.sh" "$SRC/tv/debloat.conf" "$BASE/"
 [ -f "$BASE/config.json" ] && cp "$BASE/config.json" "$BASE/config.json.bak"
 cp "$SRC/tv/config.json" "$BASE/"
 chmod +x "$BASE/tvctl.sh" "$BASE/debloat.sh"
+# Your own HDMI shortcut images, if you added any to tv/logos/
+mkdir -p "$BASE/logos"
+for f in "$SRC"/tv/logos/*.png; do [ -f "$f" ] && cp "$f" "$BASE/logos/"; done
 # Remote button bindings for lginputhook (it reloads the file on change)
 mkdir -p /home/root/.config/lginputhook
 cp "$SRC/tv/keybinds.json" /home/root/.config/lginputhook/keybinds.json

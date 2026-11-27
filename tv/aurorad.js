@@ -353,6 +353,61 @@ async function getDock() {
   return dock;
 }
 
+/* ---------------------------------------------------------- hdmi inputs */
+const INPUTS_FILE = path.join(BASE, 'inputs.json');       // per-input choices made in the launcher
+const LOGO_DIR = path.join(BASE, 'logos');                // optional <kind>.png supplied by the owner
+const HDMI_PORTS = [1, 2, 3, 4];
+const INPUT_KINDS = ['auto', 'ps5', 'pc', 'streamer', 'tv', 'hdmi'];
+const INPUT_ID = /^com\.webos\.app\.hdmi[1-4]$/;
+
+// "auto": guess what is plugged in from the name the TV shows for the input
+function guessKind(label) {
+  if (/ps ?[45]|playstation/i.test(label)) return 'ps5';
+  if (/\b(pc|computer|desktop|laptop)\b/i.test(label)) return 'pc';
+  if (/stream|apple ?tv|chromecast|google ?tv|fire ?tv|firestick|shield|roku|mi ?box/i.test(label)) return 'streamer';
+  return 'hdmi';
+}
+function logoURLs() {
+  const out = {};
+  ['ps5', 'pc', 'streamer'].forEach(function (k) {
+    const file = path.join(LOGO_DIR, k + '.png');
+    if (fs.existsSync(file)) out[k] = '/icon?p=' + encodeURIComponent(file);
+  });
+  return out;
+}
+async function listInputs() {
+  const saved = readJSON(INPUTS_FILE, {});
+  // Extra detail (name, icon, connected) when the TV provides it; the four ports work without it
+  const r = await luna('luna://com.webos.service.eim/getAllInputStatus', {}, 3000);
+  const devices = (r && r.devices) || [];
+  return {
+    logos: logoURLs(),
+    inputs: HDMI_PORTS.map(function (port) {
+      const id = 'com.webos.app.hdmi' + port;
+      const dev = devices.find(function (x) { return x.appId === id; }) || {};
+      const mine = saved[id] || {};
+      const label = typeof dev.label === 'string' ? dev.label : '';
+      let icon = typeof dev.icon === 'string' ? dev.icon : '';
+      if (icon.charAt(0) === '/') icon = '/icon?p=' + encodeURIComponent(icon);
+      else if (!/^https?:\/\//.test(icon)) icon = '';
+      const kind = INPUT_KINDS.indexOf(mine.kind) >= 0 ? mine.kind : 'auto';
+      return {
+        id: id, port: port, label: label, tvIcon: icon,
+        connected: typeof dev.connected === 'boolean' ? dev.connected : null,
+        kind: kind, shown: kind === 'auto' ? guessKind(label) : kind, hidden: !!mine.hidden
+      };
+    })
+  };
+}
+function saveInput(change) {
+  const saved = readJSON(INPUTS_FILE, {});
+  const cur = Object.assign({}, saved[change.id]);
+  if (INPUT_KINDS.indexOf(change.kind) >= 0) cur.kind = change.kind;
+  if (typeof change.hidden === 'boolean') cur.hidden = change.hidden;
+  saved[change.id] = cur;
+  writeJSON(INPUTS_FILE, saved);
+}
+
 /* ---------------------------------------------------------- bing wallpaper */
 function get(url, asBuffer, redirects) {
   return new Promise(function (resolve, reject) {
@@ -468,7 +523,8 @@ const COMMANDS = {
 };
 
 /* ---------------------------------------------------------- http */
-const ICON_ROOTS = ['/usr/palm/', '/media/cryptofs/', '/media/developer/', '/mnt/otycabi/', '/mnt/otncabi/', '/media/system/'];
+const ICON_ROOTS = ['/usr/palm/', '/media/cryptofs/', '/media/developer/', '/mnt/otycabi/', '/mnt/otncabi/', '/media/system/',
+  path.join(BASE, 'logos') + '/'];
 const MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml' };
 
 function send(res, code, body, type) {
@@ -551,6 +607,13 @@ const server = http.createServer(async function (req, res) {
       return send(res, 200, setSleep(b.minutes));
     }
     if (u.pathname === '/sleep') return send(res, 200, sleepInfo());
+    if (u.pathname === '/inputs' && req.method === 'POST') {
+      const b = await readBody(req);
+      if (!b || !INPUT_ID.test(b.id || '')) return send(res, 400, { error: 'expected {id, kind?, hidden?}' });
+      saveInput(b);
+      return send(res, 200, await listInputs());
+    }
+    if (u.pathname === '/inputs') return send(res, 200, await listInputs());
     if (u.pathname === '/wallpaper.jpg') {
       if (!wpMeta) return send(res, 404, { error: 'no wallpaper yet' });
       return sendFile(res, wpMeta.file);

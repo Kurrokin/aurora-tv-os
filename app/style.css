@@ -87,6 +87,23 @@ body.idle #credit { opacity: .65; }
 #dockAdd { font-size: 22px; padding: 18px 34px; border-radius: 18px; background: var(--soft); }
 #dockAdd.focus { background: rgba(255,255,255,.94); color: #10131c; }
 
+/* ---------- HDMI shortcuts (above the app bar) ---------- */
+#hdmiRow { position: absolute; left: 0; right: 0; bottom: 250px; height: 62px; display: flex; justify-content: center; gap: 16px; }
+.hdmi {
+  display: flex; align-items: center; gap: 12px; height: 62px; min-width: 172px; max-width: 260px; padding: 0 22px 0 18px;
+  border-radius: 100px; background: rgba(22,26,40,.72); border: 1px solid rgba(255,255,255,.12);
+  transition: transform .2s var(--ease), background .15s;
+}
+.hdmi .ico { flex: none; width: 36px; height: 36px; display: flex; align-items: center; justify-content: center; }
+.hdmi .ico svg { width: 34px; height: 34px; }
+.hdmi .ico img { max-width: 100%; max-height: 100%; object-fit: contain; }
+.hdmi .txt { min-width: 0; }
+.hdmi .name { font-size: 18px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hdmi .port { font-size: 12px; opacity: .65; white-space: nowrap; }
+.hdmi .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #55d68a; margin-left: 6px; vertical-align: 1px; }
+.hdmi.focus { background: rgba(255,255,255,.94); color: #10131c; transform: scale(1.07); }
+.hdmi.focus .ico svg { filter: invert(1); }
+
 /* ---------- app tiles (16:9) ---------- */
 .tile { position: relative; }
 .tile .face {
@@ -182,7 +199,7 @@ body.idle #credit { opacity: .65; }
   position: absolute; left: 50%; transform: translateX(-50%); padding: 11px 24px; border-radius: 40px; z-index: 30;
   background: rgba(20,22,32,.92); font-size: 18px; transition: opacity .25s, transform .3s var(--ease); white-space: nowrap;
 }
-#hint { bottom: 250px; }
+#hint { bottom: 330px; }
 body[data-view="apps"] #hint { bottom: 36px; }
 #toast { top: 108px; }
 #hint.hidden, #toast.hidden { opacity: 0; transform: translateX(-50%) translateY(8px); pointer-events: none; }
