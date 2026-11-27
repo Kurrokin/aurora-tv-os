@@ -363,6 +363,9 @@ setInterval(async function () {
 }, 2000);
 
 /* ---------------------------------------------------------- apps */
+// LG's Content Store (where Netflix etc. come from) is titled just "Apps"; the Homebrew Channel is the store for homebrew apps
+const STORE_IDS = ['com.webos.app.discovery', 'org.webosbrew.hbchannel'];
+const TITLE_OVERRIDES = { 'com.webos.app.discovery': 'App Store' };
 async function listApps() {
   const r = await luna('luna://com.webos.applicationManager/listApps', {}, 8000);
   return (r.apps || [])
@@ -372,7 +375,8 @@ async function listApps() {
       if (ic && ic.charAt(0) !== '/' && a.folderPath) ic = path.join(a.folderPath, ic);
       return {
         id: a.id,
-        title: a.title || a.id,
+        title: TITLE_OVERRIDES[a.id] || a.title || a.id,
+        store: STORE_IDS.indexOf(a.id) >= 0,
         icon: ic ? '/icon?p=' + encodeURIComponent(ic) : '',
         color: a.iconColor || a.bgColor || '',
         system: !!a.systemApp
@@ -382,7 +386,7 @@ async function listApps() {
 }
 
 const PREFERRED = ['YouTube', 'Nuvio', 'Stremio', 'CSWeb', 'Jellyfin', 'Netflix', 'Prime Video',
-  'ZEE5', 'JioHotstar', 'Glasshouse', 'SysDVR', 'Homebrew'];
+  'ZEE5', 'JioHotstar', 'Glasshouse', 'SysDVR', 'App Store', 'Homebrew'];
 async function getDock() {
   const saved = readJSON(DOCK_FILE, null);
   if (Array.isArray(saved)) return saved;
