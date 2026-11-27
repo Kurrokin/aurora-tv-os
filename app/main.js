@@ -11,7 +11,7 @@
 
   var S = {
     apps: {}, all: [], dock: [],
-    view: 'home',            // home | apps | walls | tv | plex
+    view: 'home',            // home | apps | walls | plex
     cc: false,               // control center open
     mode: 'nav',             // nav | menu | move | fireworks
     picking: false,          // apps view: OK adds/removes dock apps
@@ -562,6 +562,17 @@
     });
   }
   function launch(id) { launchFirst([id], titleOf(id)); }
+  var openingWatched = false;
+  function openWatched() {
+    if (openingWatched) return;
+    openingWatched = true;
+    function launched(ok) {
+      openingWatched = false;
+      if (!ok) toast('Could not open Watched in the web browser');
+    }
+    tryLaunch('com.webos.app.browser', { target: 'https://watched.cx/' })
+      .then(launched, function () { launched(false); });
+  }
   function pulse(el) {
     var face = el && el.querySelector('.face');
     if (face && face.animate) face.animate([{ transform: 'scale(1)' }, { transform: 'scale(.92)' }, { transform: 'scale(1)' }],
@@ -596,7 +607,7 @@
   function focusDock() { setFocus(dockTile(S.lastDock) || $('dock').firstElementChild); }
   // the element "above" a view: the current tab
   function activeTab() { return document.querySelector('#tabs .tab[data-view="' + S.view + '"]') || $('timePill'); }
-  var VIEW_IDS = { home: 'viewHome', apps: 'viewApps', walls: 'viewWalls', tv: 'viewTv', plex: 'viewPlex' };
+  var VIEW_IDS = { home: 'viewHome', apps: 'viewApps', walls: 'viewWalls', plex: 'viewPlex' };
   function viewEl() { return $(VIEW_IDS[S.view] || 'viewHome'); }
   function focusFirstInView() {
     if (S.view === 'home') return focusDock();
@@ -1378,6 +1389,7 @@
 
   /* ------------------------------------------------------------ boot */
   all('[data-icon]').forEach(function (el) { el.innerHTML = UI[el.dataset.icon] || ''; });
+  $('tvTab').run = openWatched;
   $('qsBtn').innerHTML = UI.sliders;
   indexApps(load('apps', []));
   var cachedInputs = load('inputs', null);

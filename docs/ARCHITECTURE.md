@@ -109,9 +109,12 @@ launcher's own control center if the overlay does not open. aurorad ignores it i
 Called by lginputhook. Hits `/cmd/<name>`; if aurorad is down, falls back to calling luna directly for the simple commands.
 
 ### `app/` — launcher web app (`com.aurora.launcher`)
-Plain HTML/CSS/JS at 1920×1080: three views (home, apps, walls), a control center, spatial focus navigation (every focusable element has
+Plain HTML/CSS/JS at 1920×1080: four views (home, apps, wallpapers, PC), a control center, spatial focus navigation (every focusable element has
 class `f`; the dock moves by index, everything else by on-screen rectangles). Backdrop blur is used only on `#tabs`, `#dockBar`, `#cc`, notification banners and the greeting. If aurorad isn't reachable it falls back to calling luna through `PalmServiceBridge`
 (works on non-rooted TVs, minus the root-only features). Launch params: `{fireworks:true, returnTo:"<appId>"}` or `{controlCenter:true}`.
+
+The TV header shortcut uses the standard app-launch path to open `com.webos.app.browser` with `{target:"https://watched.cx/"}`.
+Watched runs as a top-level page in LG Web Browser, which handles navigation and playback.
 
 | File | Contents |
 |---|---|
