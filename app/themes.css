@@ -205,16 +205,21 @@ body[data-theme="glass"] #viewWalls .gridWrap { top: 150px; }
 /* ============================================================ motion: transform + opacity only (composited, no layout) */
 .view.enter { animation: viewIn .26s var(--ease) both; }
 @keyframes viewIn { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
-#layers > .full, #layers > .backdrop { animation: fadeIn .2s ease both; }
-#layers > .panel { animation: panelIn .26s var(--ease) both; }
-#layers > .backdrop > .dialog { animation: popIn .24s var(--ease) both; }
-@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
-@keyframes panelIn { from { opacity: 0; transform: translateX(36px); } to { opacity: 1; transform: none; } }
-@keyframes popIn { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: none; } }
+/* Pop-up screens: added with .pre (invisible), which main.js removes two frames later, so the slide starts once the screen
+   has been drawn (transitions, not animations: an animation starts in the frame the screen is built and loses its first
+   frames to that work). .entering gives the moving part its own GPU layer only while it moves. */
+#layers > .full, #layers > .backdrop { transition: opacity .22s ease; }
+#layers > .full.pre, #layers > .backdrop.pre { opacity: 0; }
+#layers > .panel { transition: opacity .24s ease, transform .32s var(--ease); }
+#layers > .panel.pre { opacity: 0; transform: translate3d(40px, 0, 0); }
+#layers > .backdrop > .dialog { transition: opacity .22s ease, transform .28s var(--ease); }
+#layers > .backdrop.pre > .dialog { opacity: 0; transform: scale(.96); }
+#layers > .entering, #layers > .entering > .dialog, #layers > .entering .recentsCard, #layers > .entering .strip { will-change: opacity, transform; }
 /* scrolling grids and rows glide instead of jumping (programmatic scrolls are animated by the compositor) */
 .gridWrap, .hscroll { scroll-behavior: smooth; }
-/* the few elements that animate all the time get their own layer; the big grids do not (too many layers costs more) */
-#dock .tile .face, .ccGrid .tile, .cbtn, .tab { will-change: transform; }
+/* the few elements that animate all the time get their own layer; the big grids do not (too many layers costs more).
+   Not the control center's buttons: the whole panel moves as one layer (style.css) */
+#dock .tile .face, .tab { will-change: transform; }
 .tile .face, .wall .thumb, .mpic, .poster .pPic { transition-duration: .2s; }
 .tab { transition: background .14s, color .14s, opacity .14s, transform .2s var(--ease); }
 .tab.focus { transform: scale(1.04); }
@@ -240,11 +245,23 @@ body[data-theme="glass"] .tab.on { background: rgba(255,255,255,.2); }
 
 /* ============================================================ recent apps */
 .recentsGlass.full { background: radial-gradient(ellipse at 50% 60%, rgba(6,8,18,.35), rgba(6,8,18,.7)); padding: 0; justify-content: flex-end; align-items: center; }
-.recentsCard { margin-bottom: 70px; max-width: 1760px; padding: 30px 36px 18px; border-radius: 46px; border: 1px solid rgba(255,255,255,.22); animation: cardUp .3s var(--ease) both; }
-@keyframes cardUp { from { opacity: 0; transform: translateY(40px); } to { opacity: 1; transform: none; } }
+.recentsCard {
+  margin-bottom: 70px; max-width: 1760px; padding: 30px 36px 18px; border-radius: 46px; border: 1px solid rgba(255,255,255,.22);
+  transition: opacity .26s ease, transform .36s var(--ease);
+}
+#layers > .pre .recentsCard { opacity: 0; transform: translate3d(0, 56px, 0); }
+/* Classic recent apps: the row glides up a little as the dark screen fades in */
+.recentsClassic .strip { transition: transform .36s var(--ease); }
+#layers > .pre.recentsClassic .strip { transform: translate3d(0, 34px, 0); }
 .recentsCard h2 { font-size: 26px; font-weight: 500; text-align: left; padding-left: 30px; }
 .recentsCard .strip { margin-top: 10px; }
 .recentsCard .tile { width: 250px; }
+/* a close button (×) above each recent app */
+.recents .rcol { flex: none; display: flex; flex-direction: column; align-items: center; gap: 16px; transition: opacity .2s ease, transform .22s var(--ease); }
+.recents .rcol.gone { opacity: 0; transform: scale(.86); }
+.rclose { width: 46px; height: 46px; border-radius: 50%; background: rgba(255,255,255,.14); display: flex; align-items: center; justify-content: center; transition: transform .18s var(--ease), background .15s; }
+.rclose svg { width: 22px; height: 22px; }
+.rclose.focus { background: #e5484d; transform: scale(1.14); }
 .recentsCard .tile .face { border-radius: 24px; }
 .recentsCard .help { margin-top: 6px; }
 
@@ -271,6 +288,7 @@ body[data-theme="glass"] .tab.on { background: rgba(255,255,255,.2); }
 .pProg div { height: 100%; background: #e5a00d; transform-origin: 0 50%; }
 .pSeen, .pLeft { position: absolute; top: 8px; right: 8px; min-width: 28px; height: 28px; padding: 0 8px; border-radius: 14px; background: rgba(0,0,0,.6); font-size: 15px; line-height: 28px; text-align: center; }
 .pLeft { background: #e5a00d; color: #111; font-weight: 600; }
+.plexNote { position: absolute; left: 120px; right: 120px; bottom: 6px; text-align: center; font-size: 15px; opacity: .6; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .plexMsg { position: absolute; left: 0; right: 0; top: 300px; text-align: center; }
 .plexMsg h2 { font-size: 40px; font-weight: 300; }
 .plexMsg p { font-size: 21px; opacity: .8; margin-top: 14px; }

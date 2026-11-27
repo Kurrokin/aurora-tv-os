@@ -232,7 +232,8 @@
   ];
 
   function cinemaState() { return A.load('cinema', null); }
-  function paintCinema() { document.querySelector('#cc [data-act="cinema"]').classList.toggle('on', !!cinemaState()); }
+  // the Cinema tile is no longer in the control center by default; it may come back, so it is painted only when present
+  function paintCinema() { var t = document.querySelector('#cc [data-act="cinema"]'); if (t) t.classList.toggle('on', !!cinemaState()); }
   function cinemaOn() {
     if (cinemaState()) return;
     A.store('cinema', { pictureMode: S.pic.pictureMode, dnd: !!A.cfg.dnd });      // what to put back

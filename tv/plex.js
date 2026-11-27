@@ -1,25 +1,69 @@
 'use strict';
 /*
- * Aurora's Plex library: sign-in by code (plex.tv/link), the user's server, its libraries, and playback URLs.
+ * Aurora's Plex library: sign-in by code (plex.tv/link), the user's server, its libraries, posters and playback URLs.
  *
  * No password ever passes through Aurora: the launcher shows a 4-character code, the user enters it at plex.tv/link,
  * and Plex hands this TV a token. The token is kept in plex.json (root only) next to aurorad and is never committed.
  * Playback URLs carry the server's token because the launcher's <video> element fetches them from the server directly;
- * they are only given to the local launcher (aurorad listens on 127.0.0.1).
+ * they are only given to the local launcher (aurorad listens on 127.0.0.1). Posters go through aurorad (/plex/img), which
+ * keeps them on the TV, so the launcher never sees the token for them.
  *
  * Endpoints (under /plex/): status, link, unlink, sections, items?section=&start=&size=, ondeck, episodes?show=,
- * play?key=, progress (POST {key, time, duration, state}).
+ * play?key=, progress (POST {key, time, duration, state}); aurorad serves img?src=&w=&h= through image().
  */
 const crypto = require('crypto');
 
 const PRODUCT = 'Aurora';
-const VERSION = '1.4.0';
+const VERSION = '1.5.0';
 const PLEX_TV = 'https://plex.tv';
 const CLIENTS = 'https://clients.plex.tv';
+const DISCOVER = 'https://discover.provider.plex.tv';
 // Containers and codecs the TV's own player takes as they are; anything else goes through the server's transcoder
 const DIRECT_CONTAINERS = ['mp4', 'm4v', 'mov', 'mkv', 'webm'];
 const DIRECT_VIDEO = ['h264', 'hevc', 'h265', 'vp9', 'av1', 'mpeg4'];
 const DIRECT_AUDIO = ['aac', 'ac3', 'eac3', 'mp3', 'opus', 'flac', 'mp2', 'vorbis'];
+// Items in a library without a metadata agent (Plex's "Other videos") have a frame of the file as their picture
+const UNMATCHED = /^(tv\.plex\.agents\.none|com\.plexapp\.agents\.none|local):\/\//;
+const POSTER_W = 300, POSTER_H = 450;
+
+/* ---------------- names: "animal.control.s05e01.1080p.web.h264-cakes[EZTVx.to]" -> Animal Control, S5 E1 ---------------- */
+const QUALITY = /\b(2160p|1080p|720p|576p|480p|4k|uhd|hdr10?|dv|web[ -]?dl|web[ -]?rip|web|hdtv|bluray|blu[ -]?ray|brrip|bdrip|dvdrip|remux|x26[45]|h ?26[45]|hevc|avc|aac\d?|ddp?\d?|atmos|proper|repack|extended|unrated|imax|10bit)\b/i;
+function titleCase(s) {
+  return s.toLowerCase().replace(/(^|\s)([a-z])/g, function (m, sp, c) { return sp + c.toUpperCase(); });
+}
+function parseName(raw) {
+  if (!raw) return null;
+  let s = String(raw).replace(/\.(mkv|mp4|m4v|avi|mov|ts|webm)$/i, '');
+  s = s.replace(/\[[^\]]*\]|\{[^}]*\}/g, ' ').replace(/[._]+/g, ' ').replace(/\s+/g, ' ').trim();
+  const tidy = function (t) { t = t.replace(/[\s\-–(]+$/, '').replace(/^[\s\-–]+/, '').trim(); return t && t === t.toLowerCase() ? titleCase(t) : t; };
+  // a show's year often sits between its name and the episode ("Ghosts 2021 S06E02"): kept apart from the name
+  const show = function (t, extra) {
+    const y = /^(.+?)[\s(]+((?:19|20)\d{2})\)?$/.exec(t.trim());
+    const out = { name: tidy(y ? y[1] : t) };
+    if (y) out.year = +y[2];
+    return Object.assign(out, extra, { tv: true });
+  };
+  let m = /^(.*?)[\s(-]*\bS(\d{1,2})\s?E(\d{1,3})\b/i.exec(s) || /^(.*?)[\s(-]*\b(\d{1,2})x(\d{2,3})\b/i.exec(s);
+  if (m && m[1].trim()) return show(m[1], { season: +m[2], episode: +m[3] });
+  m = /^(.*?)[\s(-]*\bseason\s?(\d{1,2})\b/i.exec(s);
+  if (m && m[1].trim()) return show(m[1], { season: +m[2] });
+  m = /^(.+?)[\s(\[]+((?:19|20)\d{2})(?:[\s)\]]|$)/.exec(s);
+  if (m && m[1].trim()) return { name: tidy(m[1]), year: +m[2], tv: false };
+  m = QUALITY.exec(s);
+  if (m && m.index > 0) return { name: tidy(s.slice(0, m.index)), tv: false };
+  return { name: tidy(s), tv: false };
+}
+// "Avatar: Seven Havens" and "Avatar Seven Havens" are the same key; "Ghosts (US)" also answers to "ghosts"
+function norm(t) {
+  return String(t || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/&/g, 'and')
+    .replace(/^the\s+/, '').replace(/[^a-z0-9]+/g, '');
+}
+function keysFor(title) {
+  const out = [norm(title)];
+  const bare = String(title || '').replace(/\s*\((?:\d{4}|[A-Za-z]{2,3})\)\s*$/, '');
+  if (bare !== title) out.push(norm(bare));
+  return out.filter(Boolean);
+}
 
 function create(opts) {
   opts = opts || {};
@@ -29,9 +73,11 @@ function create(opts) {
   const log = opts.log || function () { console.log.apply(console, ['[plex]'].concat([].slice.call(arguments))); };
   const doFetch = opts.fetch || globalThis.fetch;
   const FILE = path.join(base, 'plex.json');
+  const POSTERS_FILE = path.join(base, 'plex-posters.json');
+  const CACHE_DIR = path.join(base, 'plex-cache');
 
-  function load() { try { return JSON.parse(fs.readFileSync(FILE, 'utf8')); } catch (e) { return {}; } }
-  let st = load();
+  function load(f) { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { return {}; } }
+  let st = load(FILE);
   function save() {
     try { fs.writeFileSync(FILE, JSON.stringify(st, null, 2), { mode: 0o600 }); fs.chmodSync(FILE, 0o600); } catch (e) { log('could not save', e.message); }
   }
@@ -43,13 +89,18 @@ function create(opts) {
     if (token) h['X-Plex-Token'] = token;
     return h;
   }
-  async function req(url, o) {
+  async function fetchOk(url, o) {
     o = o || {};
-    const r = await doFetch(url, { method: o.method || 'GET', headers: headers(o.token), signal: AbortSignal.timeout(o.timeout || 10000) });
+    const r = await doFetch(url, { method: o.method || 'GET', headers: o.headers || headers(o.token), signal: AbortSignal.timeout(o.timeout || 10000) });
     if (!r.ok) { const e = new Error('HTTP ' + r.status); e.status = r.status; throw e; }
-    const text = await r.text();
+    return r;
+  }
+  async function req(url, o) {
+    const text = await (await fetchOk(url, o)).text();
     return text ? JSON.parse(text) : {};
   }
+  async function reqBin(url, o) { return Buffer.from(await (await fetchOk(url, o)).arrayBuffer()); }
+  function netError(e) { return e.name === 'TimeoutError' || e.name === 'AbortError' || /fetch failed|ECONN|ENOTFOUND|EHOST|ENETUNREACH|socket/i.test(String(e.message) + String(e.cause && e.cause.code)); }
 
   /* ---------------- sign-in by code ---------------- */
   let pin = null, pinTimer = null;
@@ -69,30 +120,56 @@ function create(opts) {
       clearInterval(pinTimer); pin = null;
       st.token = j.authToken; st.server = null; save();
       log('linked to Plex');
-      await chooseServer().catch(function (e) { log('no server yet:', e.message); });
+      chooseServer().catch(function (e) { log('no server yet:', e.message); });
     } catch (e) { if (e.status === 404) { pin = null; clearInterval(pinTimer); } }
   }
 
-  /* ---------------- the server ---------------- */
-  // The owned server first; for each, a local connection first, then remote, relay last. The first that answers wins.
-  async function chooseServer() {
+  /* ---------------- the server ----------------
+   * Every address of the server is tried at once: on the home network (as plex.direct, and as plain http://<ip>:32400 in
+   * case the router blocks plex.direct names), through the internet, and through Plex's relay. The best one that answers
+   * within 5 s wins (home network > internet > relay). The relay works anywhere but is slow, so while on it, the home
+   * addresses are tried again every 5 minutes. One search runs at a time; callers share it. */
+  let choosing = null;
+  function chooseServer() {
+    if (!choosing) choosing = findServer().then(function (s) { choosing = null; return s; }, function (e) { choosing = null; throw e; });
+    return choosing;
+  }
+  function probeAll(cands, token) {
+    return new Promise(function (resolve) {
+      let pending = cands.length, best = null, done = false;
+      const finish = function () { if (!done) { done = true; clearTimeout(timer); resolve(best); } };
+      const timer = setTimeout(finish, 5000);
+      if (!pending) return finish();
+      cands.forEach(function (c) {
+        req(c.uri + '/identity', { token: token, timeout: 4500 }).then(function () {
+          if (!best || c.rank < best.rank) best = c;
+          if (c.rank === 0) finish();                    // nothing beats it
+        }, function () {}).then(function () { if (--pending === 0) finish(); });
+      });
+    });
+  }
+  async function findServer() {
     if (!st.token) throw new Error('not linked');
     const list = await req(CLIENTS + '/api/v2/resources?includeHttps=1&includeRelay=1', { token: st.token, timeout: 15000 });
     const servers = (list || []).filter(function (r) { return String(r.provides || '').split(',').indexOf('server') >= 0; })
       .sort(function (a, b) { return (b.owned ? 1 : 0) - (a.owned ? 1 : 0); });
     for (const s of servers) {
-      const conns = (s.connections || []).slice().sort(function (a, b) {
-        const rank = function (c) { return c.relay ? 2 : c.local ? 0 : 1; };
-        return rank(a) - rank(b);
+      const cands = [];
+      let lan = '';
+      (s.connections || []).forEach(function (c) {
+        cands.push({ uri: c.uri, rank: c.relay ? 3 : c.local ? 0 : 2, local: !!c.local, relay: !!c.relay });
+        if (c.local && /^\d+\.\d+\.\d+\.\d+$/.test(c.address || '')) {
+          lan = lan || c.address;
+          cands.push({ uri: 'http://' + c.address + ':' + (c.port || 32400), rank: 1, local: true, relay: false });
+        }
       });
-      for (const c of conns) {
-        try {
-          await req(c.uri + '/identity', { token: s.accessToken || st.token, timeout: 3500 });
-          st.server = { name: s.name, id: s.clientIdentifier, uri: c.uri, token: s.accessToken || st.token, local: !!c.local, relay: !!c.relay };
-          save();
-          log('server', s.name, c.local ? '(local)' : c.relay ? '(relay)' : '(remote)');
-          return st.server;
-        } catch (e) { /* next */ }
+      const best = await probeAll(cands, s.accessToken || st.token);
+      if (best) {
+        const was = st.server && st.server.uri;
+        st.server = { name: s.name, id: s.clientIdentifier, uri: best.uri, token: s.accessToken || st.token, local: best.local, relay: best.relay, lan: lan };
+        save();
+        if (was !== best.uri) log('server', s.name, best.local ? '(home network)' : best.relay ? '(Plex relay: the TV cannot reach ' + (lan || 'it') + ' directly)' : '(internet)');
+        return st.server;
       }
     }
     throw new Error('no reachable Plex server on this account');
@@ -103,55 +180,266 @@ function create(opts) {
     let s = await server();
     try { return await req(s.uri + p, Object.assign({ token: s.token }, o)); }
     catch (e) {
-      if (e.status === 401 || e.name === 'TimeoutError' || /fetch failed|ECONN|ENOTFOUND|EHOST/.test(String(e.message))) {
+      if (e.status === 401 || netError(e)) {
         st.server = null; s = await chooseServer();
         return req(s.uri + p, Object.assign({ token: s.token }, o));
       }
       throw e;
     }
   }
+  async function pmsBin(p, o) {
+    let s = await server();
+    try { return await reqBin(s.uri + p, Object.assign({ token: s.token }, o)); }
+    catch (e) {
+      if (e.status === 401 || netError(e)) {
+        st.server = null; s = await chooseServer();
+        return reqBin(s.uri + p, Object.assign({ token: s.token }, o));
+      }
+      throw e;
+    }
+  }
+  const recheck = setInterval(function () {
+    if (st.token && st.server && !st.server.local) chooseServer().catch(function () {});
+  }, 5 * 60000);
+  if (recheck.unref) recheck.unref();
+
+  /* ---------------- posters ----------------
+   * The launcher gets /plex/img?src=<where the picture is>&w=&h= links. image() fetches each picture once, resized by the
+   * Plex server (or the right size from TMDB's own image server), and keeps it in plex-cache/, so posters come up at once
+   * the next time, even over the slow relay. Only the server's own /library/ pictures and the two poster sites are
+   * fetched. */
+  function imgLink(src, w, h) {
+    if (!src) return '';
+    return '/plex/img?src=' + encodeURIComponent(src) + '&w=' + w + '&h=' + h;
+  }
+  const IMG_SERVER = /^\/library\/[\w\/.:-]+$/;
+  const IMG_TMDB = /^https:\/\/image\.tmdb\.org\/t\/p\/[a-z0-9]+\/[\w.-]+$/;
+  const IMG_PLEX = /^https:\/\/(metadata-static\.plex\.tv|images\.plex\.tv)\/[\w\/.%-]+$/;
+  const inflight = {};
+  let active = 0, writes = 0;
+  const waiting = [];
+  function slot() { return new Promise(function (r) { if (active < 6) { active++; r(); } else waiting.push(r); }); }
+  function free() { const w = waiting.shift(); if (w) w(); else active--; }
+  function prune() {
+    try {
+      const files = fs.readdirSync(CACHE_DIR).filter(function (f) { return /\.jpg$/.test(f); })
+        .map(function (f) { const p = path.join(CACHE_DIR, f); return { p: p, t: fs.statSync(p).mtimeMs }; });
+      if (files.length <= 2500) return;
+      files.sort(function (a, b) { return a.t - b.t; }).slice(0, files.length - 2000).forEach(function (f) { try { fs.unlinkSync(f.p); } catch (e) { /* gone */ } });
+    } catch (e) { /* next time */ }
+  }
+  function num(v, lo, hi, d) { v = parseInt(v, 10); return isNaN(v) ? d : Math.max(lo, Math.min(hi, v)); }
+  async function image(q) {
+    const src = String(q.src || ''), w = num(q.w, 40, 1920, POSTER_W), h = num(q.h, 40, 1080, POSTER_H);
+    const kind = IMG_SERVER.test(src) ? 'server' : IMG_TMDB.test(src) ? 'tmdb' : IMG_PLEX.test(src) ? 'plex' : '';
+    if (!kind) throw Object.assign(new Error('not a picture Aurora fetches'), { status: 400 });
+    const key = crypto.createHash('sha1').update(src + '|' + w + 'x' + h).digest('hex');
+    const file = path.join(CACHE_DIR, key + '.jpg');
+    if (fs.existsSync(file)) return file;
+    if (inflight[key]) return inflight[key];
+    inflight[key] = (async function () {
+      await slot();
+      try {
+        let buf;
+        if (kind === 'tmdb') {
+          const size = w <= 342 ? 'w342' : w <= 780 ? 'w780' : 'w1280';
+          buf = await reqBin(src.replace(/\/t\/p\/[a-z0-9]+\//, '/t/p/' + size + '/'), { headers: { Accept: 'image/*' }, timeout: 15000 });
+        } else {
+          buf = await pmsBin('/photo/:/transcode?width=' + w + '&height=' + h + '&minSize=1&upscale=1&url=' + encodeURIComponent(src), { timeout: 20000 });
+        }
+        if (!buf.length) throw new Error('empty picture');
+        fs.mkdirSync(CACHE_DIR, { recursive: true });
+        fs.writeFileSync(file + '.tmp', buf); fs.renameSync(file + '.tmp', file);
+        if (++writes % 50 === 0) prune();
+        return file;
+      } finally { free(); delete inflight[key]; }
+    })();
+    return inflight[key];
+  }
+
+  /* Real posters for files that Plex has no metadata for: first from the user's own libraries that do have it (an episode
+   * file of "Animal Control" gets the poster of the show "Animal Control"), then from Plex's search (cached in
+   * plex-posters.json; a miss is asked again after a day). Without either, the frame from the file stays. */
+  let posterCache = load(POSTERS_FILE), posterDirty = false, libIndex = null, libIndexAt = 0, libIndexing = null;
+  function savePosters() {
+    if (!posterDirty) return;
+    posterDirty = false;
+    try { fs.writeFileSync(POSTERS_FILE, JSON.stringify(posterCache)); } catch (e) { /* next time */ }
+  }
+  // An old index is used at once while a new one is built in the background (building it over the relay takes seconds)
+  async function libraryIndex() {
+    if (libIndex && Date.now() - libIndexAt < 10 * 60000) return libIndex;
+    if (libIndex) { buildIndex().catch(function () {}); return libIndex; }
+    return buildIndex();
+  }
+  function buildIndex() {
+    if (libIndexing) return libIndexing;
+    libIndexing = (async function () {
+      const idx = { tv: {}, movie: {} };
+      const secs = await sectionList();
+      await Promise.all(secs.filter(function (d) { return !UNMATCHED.test((d.agent || '') + '://'); }).map(async function (d) {
+        try {
+          const j = await pms('/library/sections/' + d.key + '/all', { timeout: 20000 });
+          ((j.MediaContainer && j.MediaContainer.Metadata) || []).forEach(function (m) {
+            if (!m.thumb || UNMATCHED.test(m.guid || '')) return;
+            const bucket = m.type === 'show' ? idx.tv : m.type === 'movie' ? idx.movie : null;
+            if (!bucket) return;
+            const hit = { thumb: m.thumb, title: m.title, year: m.year || 0 };
+            keysFor(m.title).forEach(function (k) { if (!bucket[k]) bucket[k] = hit; });
+            if (m.originalTitle) keysFor(m.originalTitle).forEach(function (k) { if (!bucket[k]) bucket[k] = hit; });
+          });
+        } catch (e) { log('library index:', d.title, e.message); }
+      }));
+      libIndex = idx; libIndexAt = Date.now();
+      return idx;
+    })().then(function (x) { libIndexing = null; return x; }, function (e) { libIndexing = null; throw e; });
+    return libIndexing;
+  }
+  async function searchPoster(p) {
+    const ck = (p.tv ? 'tv:' : 'movie:') + norm(p.name) + (p.year ? ':' + p.year : '');
+    const c = posterCache[ck];
+    // a miss is asked again after a day, and at once if it was recorded under the older, stricter rule (no v)
+    if (c && (c.thumb || (c.v === 2 && Date.now() - c.at < 24 * 3600000))) return c.thumb ? c : null;
+    let hit = null;
+    try {
+      const j = await req(DISCOVER + '/library/search?query=' + encodeURIComponent(p.name) + '&limit=8&searchTypes=' + (p.tv ? 'tv' : 'movies') +
+        '&searchProviders=discover&includeMetadata=1', { token: st.token, timeout: 8000 });
+      const want = p.tv ? 'show' : 'movie', key = norm(p.name);
+      const results = ((j.MediaContainer && j.MediaContainer.SearchResults) || []).reduce(function (a, r) { return a.concat(r.SearchResult || []); }, [])
+        .filter(function (r) { return r.Metadata && r.Metadata.type === want && r.Metadata.thumb; })
+        .sort(function (a, b) { return (b.score || 0) - (a.score || 0); });
+      const yearOk = function (m) { return !p.year || !m.year || Math.abs(m.year - p.year) <= 1; };
+      // the same title (and year, when the file has one)...
+      const same = results.filter(function (r) { return keysFor(r.Metadata.title).indexOf(key) >= 0 && yearOk(r.Metadata); })[0];
+      // ...or a clear winner, as for a show filed under its Japanese name ("Tensei Shitara Slime Datta Ken" -> "That Time I
+      // Got Reincarnated as a Slime", 0.88 against 0.57). Otherwise nothing: a wrong poster is worse than a frame.
+      const top = results[0], second = results[1];
+      const clear = top && (top.score || 0) >= 0.8 && (top.score || 0) - ((second && second.score) || 0) >= 0.2 && yearOk(top.Metadata);
+      hit = same ? same.Metadata : clear ? top.Metadata : null;
+    } catch (e) {
+      if (netError(e)) return null;               // offline: ask again next time, don't remember a miss
+    }
+    posterCache[ck] = hit ? { thumb: hit.thumb, title: hit.title, year: hit.year || 0, at: Date.now(), v: 2 } : { thumb: '', at: Date.now(), v: 2 };
+    posterDirty = true;
+    return hit ? posterCache[ck] : null;
+  }
+  // Adds posters and readable names to items from libraries without metadata. Waits at most ~3 s for Plex's search; what
+  // isn't found by then shows the frame now and its poster next time.
+  async function decorate(list, raw) {
+    const todo = [];
+    raw.forEach(function (m, i) {
+      if (!UNMATCHED.test(m.guid || '') || (m.type !== 'movie' && m.type !== 'episode' && m.type !== 'clip')) return;
+      const file = m.Media && m.Media[0] && m.Media[0].Part && m.Media[0].Part[0] && m.Media[0].Part[0].file;
+      const p = parseName(m.title) || parseName(file && path.basename(file));
+      if (!p || !p.name) return;
+      const it = list[i];
+      it.fileName = m.title;
+      if (p.tv) { it.show = p.name; it.season = p.season; it.episode = p.episode; it.title = p.name; }
+      else { it.title = p.name; it.year = it.year || p.year || null; }
+      todo.push({ it: it, p: p });
+    });
+    if (!todo.length) return list;
+    // 3 s at most for all of it (the library index on a first visit, then Plex's search)
+    const deadline = Date.now() + 3000;
+    const until = function (p) { return Promise.race([p, new Promise(function (r) { setTimeout(r, Math.max(0, deadline - Date.now())); })]); };
+    let idx = null;
+    try { idx = await until(libraryIndex()); } catch (e) { /* posters stay frames */ }
+    const misses = [];
+    todo.forEach(function (t) {
+      const b = idx && (t.p.tv ? idx.tv : idx.movie);
+      const hit = b && (b[norm(t.p.name)] || (t.p.year && b[norm(t.p.name + ' ' + t.p.year)]));
+      if (hit) apply(t, hit, true); else misses.push(t);
+    });
+    function apply(t, hit, own) {
+      t.it.poster = imgLink(hit.thumb, POSTER_W, POSTER_H);
+      if (t.p.tv) t.it.show = hit.title; else { t.it.title = hit.title; t.it.year = hit.year || t.it.year; }
+      if (t.p.tv) t.it.title = hit.title;
+      t.it.matched = own ? 'library' : 'search';
+    }
+    if (misses.length && st.token) {
+      const byKey = {};
+      misses.forEach(function (t) { const k = (t.p.tv ? 'tv:' : 'm:') + norm(t.p.name) + ':' + (t.p.year || ''); (byKey[k] = byKey[k] || []).push(t); });
+      const groups = Object.keys(byKey).map(function (k) { return byKey[k]; });
+      let next = 0;
+      const worker = async function () {
+        while (next < groups.length) {
+          const g = groups[next++];
+          const hit = await searchPoster(g[0].p);
+          if (hit) g.forEach(function (t) { apply(t, hit, false); });
+        }
+      };
+      await until(Promise.all([worker(), worker(), worker(), worker()]).then(savePosters));
+    }
+    return list;
+  }
+
+  /* After aurorad starts, the first page of every library is looked through once and its posters fetched into the cache, so
+   * the Plex tab opens with its posters already on the TV (only pictures not yet cached are fetched). */
+  const warm = setTimeout(async function () {
+    if (!st.token) return;
+    try {
+      const secs = await sections();
+      for (const d of secs.concat([{ key: 'ondeck' }])) {
+        const r = d.key === 'ondeck' ? await ondeck() : await items({ section: d.key, start: 0, size: 60 });
+        await Promise.all(r.items.map(function (it) {
+          const q = /[?&]src=([^&]+)&w=(\d+)&h=(\d+)/.exec(it.poster || '');
+          return q ? image({ src: decodeURIComponent(q[1]), w: q[2], h: q[3] }).catch(function () {}) : null;
+        }));
+      }
+      log('posters ready for', secs.length, 'libraries');
+    } catch (e) { log('poster warm-up stopped:', e.message); }
+  }, 60000);
+  if (warm.unref) warm.unref();
 
   /* ---------------- library ---------------- */
-  function img(s, thumb, w, h) {
-    if (!thumb) return '';
-    return s.uri + '/photo/:/transcode?width=' + w + '&height=' + h + '&minSize=1&upscale=1&url=' + encodeURIComponent(thumb) +
-      '&X-Plex-Token=' + encodeURIComponent(s.token);
-  }
-  function item(s, m) {
+  function item(m) {
     const show = m.type === 'show', ep = m.type === 'episode';
+    // the poster of the film or show; an episode shows its show's poster, not a frame of the episode
+    const poster = ep ? (m.grandparentThumb || m.parentThumb || m.thumb) : m.type === 'season' ? (m.thumb || m.parentThumb) : m.thumb;
     return {
       key: m.ratingKey, type: m.type, title: m.title, year: m.year || null,
       show: ep ? m.grandparentTitle : undefined, season: ep ? m.parentIndex : undefined, episode: ep ? m.index : undefined,
       summary: m.summary || '', duration: m.duration || 0, offset: m.viewOffset || 0,
       watched: show ? (m.leafCount && m.viewedLeafCount >= m.leafCount) : !!m.viewCount,
       left: show ? Math.max(0, (m.leafCount || 0) - (m.viewedLeafCount || 0)) : undefined,
-      poster: img(s, ep ? (m.grandparentThumb || m.parentThumb || m.thumb) : m.thumb, 300, 450),
-      still: ep ? img(s, m.thumb, 480, 270) : undefined,
-      art: img(s, m.art || m.grandparentArt, 1280, 720)
+      poster: imgLink(poster, POSTER_W, POSTER_H),
+      art: imgLink(m.art || m.grandparentArt, 1280, 720)
     };
   }
-  async function sections() {
-    const s = await server(), j = await pms('/library/sections');
-    return ((j.MediaContainer && j.MediaContainer.Directory) || [])
+  let sectionCache = null, sectionAt = 0;
+  async function sectionList() {
+    if (sectionCache && Date.now() - sectionAt < 5 * 60000) return sectionCache;
+    const j = await pms('/library/sections');
+    sectionCache = ((j.MediaContainer && j.MediaContainer.Directory) || [])
       .filter(function (d) { return d.type === 'movie' || d.type === 'show'; })
-      .map(function (d) { return { key: d.key, title: d.title, type: d.type }; });
+      .map(function (d) { return { key: d.key, title: d.title, type: d.type, agent: d.agent || '' }; });
+    sectionAt = Date.now();
+    return sectionCache;
+  }
+  // Libraries with "torrent" in their name come first (the films one, then the shows one), then the others in the server's order
+  async function sections() {
+    const list = await sectionList();
+    const rank = function (d) { return /torrent/i.test(d.title) ? (d.type === 'movie' ? 0 : 1) : 2; };
+    return list.map(function (d, i) { return { d: d, i: i }; })
+      .sort(function (a, b) { return rank(a.d) - rank(b.d) || a.i - b.i; })
+      .map(function (x) { return { key: x.d.key, title: x.d.title, type: x.d.type }; });
   }
   async function items(q) {
-    const s = await server();
     const start = Math.max(0, parseInt(q.start, 10) || 0), size = Math.min(120, Math.max(1, parseInt(q.size, 10) || 60));
     if (!/^\d+$/.test(String(q.section || ''))) throw Object.assign(new Error('section must be a number'), { status: 400 });
-    const j = await pms('/library/sections/' + q.section + '/all?sort=addedAt:desc&X-Plex-Container-Start=' + start + '&X-Plex-Container-Size=' + size);
-    const mc = j.MediaContainer || {};
-    return { total: mc.totalSize || (mc.Metadata || []).length, items: (mc.Metadata || []).map(function (m) { return item(s, m); }) };
+    const j = await pms('/library/sections/' + q.section + '/all?sort=addedAt:desc&X-Plex-Container-Start=' + start + '&X-Plex-Container-Size=' + size, { timeout: 20000 });
+    const mc = j.MediaContainer || {}, raw = mc.Metadata || [];
+    return { total: mc.totalSize || raw.length, items: await decorate(raw.map(item), raw) };
   }
   async function ondeck() {
-    const s = await server(), j = await pms('/library/onDeck');
-    return { items: ((j.MediaContainer && j.MediaContainer.Metadata) || []).map(function (m) { return item(s, m); }) };
+    const j = await pms('/library/onDeck', { timeout: 20000 });
+    const raw = (j.MediaContainer && j.MediaContainer.Metadata) || [];
+    return { items: await decorate(raw.map(item), raw) };
   }
   async function episodes(q) {
     if (!/^\d+$/.test(String(q.show || ''))) throw Object.assign(new Error('show must be a number'), { status: 400 });
-    const s = await server(), j = await pms('/library/metadata/' + q.show + '/allLeaves');
-    const list = ((j.MediaContainer && j.MediaContainer.Metadata) || []).map(function (m) { return item(s, m); });
+    const j = await pms('/library/metadata/' + q.show + '/allLeaves', { timeout: 20000 });
+    const list = ((j.MediaContainer && j.MediaContainer.Metadata) || []).map(item);
     const next = list.findIndex(function (e) { return !e.watched; });
     return { items: list, next: next < 0 ? 0 : next };
   }
@@ -163,11 +451,13 @@ function create(opts) {
       DIRECT_VIDEO.indexOf(String(media.videoCodec || '').toLowerCase()) >= 0 &&
       DIRECT_AUDIO.indexOf(String(media.audioCodec || '').toLowerCase()) >= 0;
   }
+  // Over Plex's relay the stream must stay small (the relay carries only a few Mbit/s), so the server converts to 720p
   function hlsUrl(s, key, offsetSec, session) {
     const p = new URLSearchParams({
       path: '/library/metadata/' + key, mediaIndex: '0', partIndex: '0', protocol: 'hls', fastSeek: '1',
-      directPlay: '0', directStream: '1', directStreamAudio: '0', videoQuality: '100', maxVideoBitrate: '20000',
-      videoResolution: '1920x1080', subtitleSize: '100', audioBoost: '100', location: s.local ? 'lan' : 'wan',
+      directPlay: '0', directStream: s.relay ? '0' : '1', directStreamAudio: '0', videoQuality: s.relay ? '60' : '100',
+      maxVideoBitrate: s.relay ? '2000' : '20000', videoResolution: s.relay ? '1280x720' : '1920x1080', subtitleSize: '100',
+      audioBoost: '100', location: s.local ? 'lan' : 'wan',
       offset: String(Math.max(0, Math.floor(offsetSec || 0))), session: session, 'X-Plex-Session-Identifier': session,
       'X-Plex-Client-Identifier': st.clientId, 'X-Plex-Product': 'Plex Web', 'X-Plex-Platform': 'Chrome', 'X-Plex-Device': 'webOS',
       'X-Plex-Token': s.token
@@ -176,16 +466,24 @@ function create(opts) {
   }
   async function play(q) {
     if (!/^\d+$/.test(String(q.key || ''))) throw Object.assign(new Error('key must be a number'), { status: 400 });
-    const s = await server(), j = await pms('/library/metadata/' + q.key);
+    const j = await pms('/library/metadata/' + q.key, { timeout: 20000 });
+    const s = await server();
     const m = ((j.MediaContainer && j.MediaContainer.Metadata) || [])[0];
     if (!m) throw Object.assign(new Error('not found'), { status: 404 });
     const media = (m.Media || [])[0], part = media && (media.Part || [])[0];
     const session = crypto.randomBytes(8).toString('hex');
     const offset = (m.viewOffset || 0) / 1000;
+    let title = m.type === 'episode' ? m.grandparentTitle + ' · S' + m.parentIndex + ' E' + m.index + ' · ' + m.title : m.title;
+    if (UNMATCHED.test(m.guid || '')) {
+      const p = parseName(m.title);
+      if (p && p.tv && p.season) title = p.name + ' · S' + p.season + (p.episode ? ' E' + p.episode : '');
+      else if (p && p.name) title = p.name + (p.year ? ' (' + p.year + ')' : '');
+    }
     return {
-      key: m.ratingKey, title: m.type === 'episode' ? m.grandparentTitle + ' · S' + m.parentIndex + ' E' + m.index + ' · ' + m.title : m.title,
-      duration: m.duration || (media && media.duration) || 0, offset: offset, session: session,
-      direct: part && canDirectPlay(media) ? s.uri + part.key + '?X-Plex-Token=' + encodeURIComponent(s.token) : null,
+      key: m.ratingKey, title: title,
+      duration: m.duration || (media && media.duration) || 0, offset: offset, session: session, relay: !!s.relay,
+      // a whole file does not fit through the relay: the server converts it instead
+      direct: part && canDirectPlay(media) && !s.relay ? s.uri + part.key + '?X-Plex-Token=' + encodeURIComponent(s.token) : null,
       // starts at `offset`; the launcher swaps the offset parameter to start the stream elsewhere
       hls: hlsUrl(s, m.ratingKey, offset, session),
       media: media ? { container: media.container, video: media.videoCodec, audio: media.audioCodec, resolution: media.videoResolution } : null
@@ -207,7 +505,7 @@ function create(opts) {
 
   async function status() {
     return { linked: !!st.token, linking: pin ? { code: pin.code, url: 'plex.tv/link' } : null,
-      server: st.server ? { name: st.server.name, local: st.server.local, relay: st.server.relay } : null };
+      server: st.server ? { name: st.server.name, local: st.server.local, relay: st.server.relay, lan: st.server.lan || '' } : null };
   }
 
   // [httpStatus, body]
@@ -216,7 +514,10 @@ function create(opts) {
       switch (name) {
         case 'status': return [200, await status()];
         case 'link': return [200, await startLink()];
-        case 'unlink': st.token = null; st.server = null; pin = null; clearInterval(pinTimer); save(); return [200, { ok: true }];
+        case 'unlink':
+          st.token = null; st.server = null; pin = null; clearInterval(pinTimer); save();
+          sectionCache = null; libIndex = null;
+          return [200, { ok: true }];
         case 'sections': return [200, { sections: await sections() }];
         case 'items': return [200, await items(q)];
         case 'ondeck': return [200, await ondeck()];
@@ -232,7 +533,9 @@ function create(opts) {
     }
   }
 
-  return { handle: handle, canDirectPlay: canDirectPlay, hlsUrl: hlsUrl, item: item, _state: function () { return st; } };
+  return { handle: handle, image: image, canDirectPlay: canDirectPlay, hlsUrl: hlsUrl, item: item, _state: function () { return st; } };
 }
 
 module.exports = create;
+create.parseName = parseName;
+create.norm = norm;

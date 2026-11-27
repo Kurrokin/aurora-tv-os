@@ -108,6 +108,70 @@ backend. **Not deployed, not run on the TV** (the TV was off / unreachable when 
   - `additional3Allowed` left on: it rests only on the basic Terms of Use + Privacy Policy and only sam reads it
 - ⬜ **User test** (see HANDOFF.md "Test round 6")
 
+## Round 7 (2026-11-27), v1.5.0, deployed (the TV was on HDMI 3 the whole time: nothing was pressed or opened on it)
+
+Buttons (codes from LG's own `/etc/webos-profile/common/profile_keymap.json` on the TV):
+- 🟡 Button left of 0: **ignored** (`"action": "ignore"`). It is Channel List (787) or Guide (362) depending on the remote; both are ignored
+  (no live TV is used). 787 never showed up in the hook log, so it was never the screen-off button before.
+- 🟡 Disney+ (1042, confirmed in the hook log) → **screen off** (was: fireworks). Movies (1083) still toggles the fireworks.
+- 🟡 LG Channels (1043) → Eco, pressed again → **Cinema**. Picture modes are now named per picture: SDR `eco`/`cinema`/`normal`,
+  HDR `hdrEco`/`hdrCinema`/`hdrStandard`, Dolby Vision `dolbyHdr*` (no Eco). The old code always sent the SDR name, which is why it
+  did not toggle back on HDR content (the PC on HDMI 3 sends HDR). `GET /picture` returns `{pictureMode: base, raw, range}`.
+- 🟡 No pop-ups from remote shortcuts (Eco no longer toasts; brightness never did).
+- 🟡 Home inside Aurora → always the Home tab (closes pop-ups, the control center and the fireworks; does not go back to the app
+  behind the fireworks).
+
+Screensaver / launch parameters:
+- 🟡 **Fireworks popping up right after HDMI → Home**: webOS hands Aurora its *previous* launch parameters again on a relaunch without
+  any. After fireworks started over HDMI (Movies/Disney+), the next Home press started them again (the log shows 5-8 Home presses in a
+  row). Every launch of Aurora now carries `_t` (aurorad `launch()`); the launcher acts only on launches newer than any it has handled
+  and younger than 30 s. Checked in the browser by replaying the old parameters.
+- 🟡 aurorad's 25 s "open Aurora after boot" no longer opens it over an HDMI input or an app (deploys start aurorad with `--boot`).
+  ✅ Seen in the log on all three deploys: `boot: com.webos.app.hdmi3 is in front, not opening Aurora`.
+- 🟡 Idle watcher: no luna calls every 2 s while an HDMI input is in front.
+
+Wallpaper:
+- 🟡 Launcher: tracks the picture really on screen; a failed load (backend not up yet) is retried 5 s, 10 s, 20 s… (before: never, until
+  the next day). Checks every 10 min and after midnight. Backend: checks Bing every 10 min, retries 1, 2, 4… min after a failure.
+
+Fireworks:
+- 🟡 Smaller (fewer, slower, smaller sparks; bursts between 25 % and 56 % of the height). Default ("slow", now labelled **One at a
+  time**) sends the next rocket only after the last sparks are gone. Calm is one at a time too; Normal/Lively overlap.
+
+Animations:
+- 🟡 Control center: own GPU layer (`will-change`), shown at once / hidden after the slide, no layers for its 17 buttons, Wi-Fi and picture
+  are read after the slide. Pop-up screens start their transition two frames after being added (`.pre`), not in the frame they are built.
+  Recent apps open from the list sent with the launch (no round trip). Dock/app refresh waits 700 ms after Aurora comes to the front.
+  Not felt on the TV yet.
+
+Header / control center / recent apps (second request of the day):
+- 🟡 Tabs: Home, Plex, TV, Apps, Wallpapers.
+- 🟡 Control center: Cinema, Plex, Search, All apps and Recently opened removed. Round buttons: Picture mode, Sound, Inputs, TV settings /
+  Fireworks, Wallpaper, Eco, Launcher settings. **Hold OK on any tile or round button → Move** (arrows, OK puts it down); the order is
+  saved in `settings.json` (`ccOrder`). Wallpaper and Fireworks keep their extra hold action in the same menu. Checked in the browser
+  against the TV's backend (moved, saved, put back to this order).
+- 🟡 Recently opened: an × above each app (▲ from the app). It stops the app (`applicationManager/closeByAppId`, else
+  `webappmanager/killApp`; an HDMI input is only taken off the list) and removes it from the list. Not pressed on the TV yet.
+- 🟡 Picking an app in Recently opened fades to black for a moment before the app opens (no glimpse of the home screen in between).
+  Read as a request from "make the screen go black for a split second when pressing the button"; ask the user if that was meant as a bug.
+
+Plex:
+- ✅ **Why it was slow / stuck**: the TV cannot reach the Plex PC on the LAN. `10.0.0.4` answers this dev PC (wired) but from the TV
+  (Wi-Fi) ARP fails (`EHOSTUNREACH`, `ip neigh` FAILED), and the server's internet address does not loop back. So everything went
+  through Plex's relay. Likely router Wi-Fi client isolation, or the PC on another Wi-Fi network. **Fix on the network side**: turn off
+  AP/client isolation on the router (10.0.0.138), or put the TV or the PC on Ethernet. Aurora switches to the LAN by itself within 5 min.
+- 🟡 Server choice: all addresses tried at once (LAN plex.direct, LAN `http://ip:32400`, internet, relay), best answer in ≤ 5 s, one search
+  at a time; the LAN is tried again every 5 min while on the relay. The Plex tab shows a one-line note while on the relay.
+- 🟡 Over the relay: no direct play; HLS at 720p / 2 Mbit/s (the relay carries only a few Mbit/s). A toast says so when playback starts.
+- ✅ Libraries: torrent libraries first (Torrents, TV torrent, Movies, TV Shows, then Continue); the first one opens by default.
+- ✅ Posters, not frames: episodes show their show's poster. The Torrents library has no metadata agent (`tv.plex.agents.none`): file names
+  are read (`animal.control.s05e01…` → Animal Control S5 E1, `Ghosts 2021 S06E02` → Ghosts), matched to the user's own matched shows and
+  films, else to Plex's search (`discover.provider.plex.tv`); a frame stays only when neither knows it. Checked on the TV: 80 of the first
+  120 Torrents items got posters before the "year in the name" fix (12 misses in that sample were that case).
+- ✅ Posters through aurorad (`/plex/img`), kept in `plex-cache/` (≤ 2500 files): 0.3-0.5 s the first time over the relay, 3 ms after.
+  The first page of every library is cached 60 s after aurorad starts.
+- 🟡 Launcher waits 25 s for Plex answers (was 8 s) and every failure ends on a screen with Try again.
+
 ## Ideas / later
 
 - 🟡 Control center from a remote button: `tvctl.sh control-center` works in tests. **Not bound** to a button yet, because the

@@ -33,9 +33,9 @@
   var all = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
 
   /* ------------------------------------------------------------ helpers */
-  function api(path, body) {
+  function api(path, body, timeoutMs) {
     var ctl = window.AbortController ? new AbortController() : null;
-    var t = setTimeout(function () { if (ctl) ctl.abort(); }, 8000);
+    var t = setTimeout(function () { if (ctl) ctl.abort(); }, timeoutMs || 8000);
     return fetch(API + path, {
       method: body ? 'POST' : 'GET',
       headers: body ? { 'Content-Type': 'application/json' } : undefined,
@@ -129,11 +129,14 @@
   /* ------------------------------------------------------------ clock */
   var DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-  var lastMin = -1;
+  var lastMin = -1, lastDay = -1;
   function tick() {
     var d = new Date();
     if (d.getMinutes() !== lastMin) {
       lastMin = d.getMinutes();
+      // a new day: look for Bing's new picture soon (the backend has it within 10 minutes of Bing publishing it)
+      if (lastDay !== -1 && d.getDate() !== lastDay) setTimeout(updateWallpaper, 60000);
+      lastDay = d.getDate();
       var h = d.getHours(), h12 = h % 12 || 12;
       var hm = h12 + ':' + (d.getMinutes() < 10 ? '0' : '') + d.getMinutes(), ap = h < 12 ? 'AM' : 'PM';
       $('hm').textContent = hm;
@@ -286,14 +289,28 @@
     });
     var cc = $('cc');                                 // fixed place on the right; read without its slide-in transform
     glassAt(cc, 1920 - 28 - cc.offsetWidth, 28);
-    all('#layers .glassbg').forEach(function (el) { var r = el.getBoundingClientRect(); glassAt(el, r.left, r.top); });
+    // pop-up cards may still be on their way in: line up with where they come to rest, not where they are now
+    all('#layers .glassbg').forEach(function (el) {
+      var r = el.getBoundingClientRect(), x = r.left, y = r.top;
+      try {
+        var t = getComputedStyle(el).transform;
+        if (t && t !== 'none' && window.DOMMatrix) { var m = new DOMMatrix(t); x -= m.m41; y -= m.m42; }
+      } catch (e) { /* keep the measured place */ }
+      glassAt(el, x, y);
+    });
   }
-  var wpFront = 'wpA', wpCurrent = load('wpUrl', '');
-  function setWallpaper(url, instant) {
-    if (!url || url === wpCurrent && !instant) return;
+  /* wpShown is the picture really on screen (set only once it has loaded). A load that fails (the backend not up yet at
+   * start, the network down) is tried again after 5 s, 10 s, 20 s... up to every 2 minutes, so the wallpaper always ends up
+   * on screen; before, a failed first load left the plain background until the next day. */
+  var wpFront = 'wpA', wpShown = '', wpLoading = '', wpFails = 0, wpRetryT = 0;
+  function setWallpaper(url) {
+    if (!url || url === wpShown || url === wpLoading) return;
+    wpLoading = url;
     var img = new Image();
-    bakeGlass(url);
+    img.decoding = 'async';
     img.onload = function () {
+      if (wpLoading !== url) return;              // a newer picture was asked for meanwhile
+      wpLoading = ''; wpFails = 0;
       var back = wpFront === 'wpA' ? 'wpB' : 'wpA';
       $(back).style.backgroundImage = 'url("' + url + '")';
       requestAnimationFrame(function () {
@@ -301,18 +318,27 @@
         $(wpFront).classList.remove('on');
         wpFront = back;
       });
-      wpCurrent = url; store('wpUrl', url);
+      wpShown = url; store('wpUrl', url);
+      bakeGlass(url);
+    };
+    img.onerror = function () {
+      if (wpLoading !== url) return;
+      wpLoading = '';
+      clearTimeout(wpRetryT);
+      wpRetryT = setTimeout(updateWallpaper, Math.min(120000, 5000 * Math.pow(2, wpFails++)));
     };
     img.src = url;
   }
   function updateWallpaper() {
+    clearTimeout(wpRetryT);
     return api('/wallpaper').then(function (j) {
       if (!j.url) throw new Error('none');
       setWallpaper(API + j.url);
       $('credit').textContent = j.copyright || '';
     }).catch(function () {
+      if (!wpShown) wpRetryT = setTimeout(updateWallpaper, Math.min(120000, 5000 * Math.pow(2, wpFails++)));
       return directWallpaper().then(function (w) {
-        setWallpaper(w.url); $('credit').textContent = w.copyright;
+        if (!wpShown) { setWallpaper(w.url); $('credit').textContent = w.copyright; }
       });
     }).catch(function () {});
   }
@@ -610,12 +636,22 @@
   /* ------------------------------------------------------------ layers (pop-up screens) */
   function topLayer() { return S.layers[S.layers.length - 1]; }
   // L = { el, first?: selector, onKey?(dir) -> handled, onBack?() -> handled, onClose?(), onChar?(c) }
+  /* A new screen is added invisible ("pre") and starts sliding in two frames later, once the browser has laid it out and
+   * drawn it once. Started in the same frame as the insertion (a CSS animation), the first frames of the slide were spent
+   * on that work and were dropped, which looked choppy on the TV. */
   function pushLayer(L) {
     closeMenu(); hint('');
     L.prev = S.focus;
     S.layers.push(L);
+    L.el.classList.add('pre', 'entering');
     $('layers').appendChild(L.el);
     setFocus((L.first && L.el.querySelector(L.first)) || L.el.querySelector('.f'));
+    requestAnimationFrame(function () {
+      requestAnimationFrame(function () {
+        L.el.classList.remove('pre');
+        setTimeout(function () { L.el.classList.remove('entering'); }, 450);   // drops the layer hint once in place
+      });
+    });
     return L;
   }
   function popLayer(L) {
@@ -668,23 +704,82 @@
   var CC_HINTS = {
     cinema: 'Dim the TV and get help picking something', wifi: 'Wi-Fi networks', dnd: 'Silence notifications',
     bluetooth: 'Open the TV settings', sleep: 'Choose when the TV turns off', brightness: '◀ ▶ changes the brightness',
-    wallpaper: 'OK next wallpaper · hold for the gallery', screenOff: 'Screen off', profile: 'Profiles',
-    search: 'Search movies and shows', input: 'Inputs', picture: 'Picture mode', apps: 'All apps', volume: 'Volume',
-    screensaver: 'OK fireworks speed · hold to start them now', eco: 'Eco picture mode on / off', recent: 'Recently opened apps',
-    settings: 'TV settings', plex: 'Your Plex library', aurora: 'Aurora settings: theme and features'
+    wallpaper: 'Next wallpaper · hold for the gallery or to move', screenOff: 'Screen off', profile: 'Profiles',
+    search: 'Search movies and shows', input: 'Inputs', picture: 'Picture mode', apps: 'All apps', volume: 'Sound',
+    screensaver: 'Fireworks speed · hold to start them or to move', eco: 'Eco, pressed again Cinema', recent: 'Recently opened apps',
+    settings: 'TV settings', plex: 'Your Plex library', aurora: 'Launcher settings: theme and features'
   };
-  function ccHint(act) { $('ccHint').textContent = CC_HINTS[act] || ''; }
-  var ccReturn = null;
+  // the second line under each button says it can be moved (hold OK)
+  var CC_MOVABLE = ' · hold OK to move';
+  function ccHintFor(act) { var h = CC_HINTS[act] || ''; return h && h.indexOf('hold') < 0 && act !== 'brightness' && act !== 'screenOff' && act !== 'profile' ? h + CC_MOVABLE : h; }
+  function ccHint(act) { if (S.mode !== 'ccmove') $('ccHint').textContent = ccHintFor(act); }
+  var ccReturn = null, ccT = 0;
   function openCC() {
     if (S.cc) return;
     hint(''); ccReturn = S.focus;
     S.cc = true; $('cc').classList.remove('hidden');
-    setFocus($('cc').querySelector('[data-act="cinema"]'));
+    setFocus($('cc').querySelector('.ccRound .f') || $('cc').querySelector('.f'));    // the first round button (your order)
     hook('ccOpen');
-    refreshStatus(); refreshPicture();
+    // Wi-Fi, sleep and picture are read once the panel has slid in: their answers repaint parts of it, which made the
+    // slide stutter when they arrived mid-way
+    clearTimeout(ccT);
+    ccT = setTimeout(function () { if (S.cc) { refreshStatus(); refreshPicture(); } }, 360);
   }
+  /* Your own order for the control center: hold OK on a tile or a round button, pick Move, then the arrows move it within
+   * its group and OK (or BACK) puts it down. The order is kept in the backend's settings (ccOrder) by features.js. */
+  var ccMoving = null;
+  function ccGroup(el) { return el && el.parentNode && (el.parentNode.classList.contains('ccRound') || el.parentNode.classList.contains('ccGrid')) ? el.parentNode : null; }
+  function startCcMove(el) {
+    if (!ccGroup(el)) return;
+    ccMoving = el; S.mode = 'ccmove';
+    el.classList.add('moving'); setFocus(el);
+    $('ccHint').textContent = '◀ ▶ ▲ ▼ move  ·  OK puts it here';
+  }
+  function ccMoveBy(dir) {
+    var box = ccGroup(ccMoving); if (!box) return;
+    var items = all('.f', box).filter(function (x) { return x.parentNode === box; });
+    var cols = box.classList.contains('ccRound') ? 4 : 2;
+    var i = items.indexOf(ccMoving), j = i + (dir === 'left' ? -1 : dir === 'right' ? 1 : dir === 'up' ? -cols : cols);
+    if (j < 0 || j >= items.length || j === i) return;
+    box.insertBefore(ccMoving, j > i ? items[j].nextSibling : items[j]);
+  }
+  function ccOrder() {
+    var pick = function (sel) { return all('#cc ' + sel + ' > .f').map(function (x) { return x.dataset.act; }).filter(Boolean); };
+    return { grid: pick('.ccGrid'), round: pick('.ccRound') };
+  }
+  function applyCcOrder(o) {
+    if (!o || typeof o !== 'object') return;
+    [['.ccGrid', o.grid], ['.ccRound', o.round]].forEach(function (g) {
+      var box = document.querySelector('#cc ' + g[0]);
+      if (!box || !Array.isArray(g[1])) return;
+      g[1].forEach(function (act) {
+        if (typeof act !== 'string' || !/^[a-zA-Z]+$/.test(act)) return;
+        var b = box.querySelector('[data-act="' + act + '"]');
+        if (b && b.parentNode === box) box.appendChild(b);
+      });
+    });
+  }
+  function endCcMove() {
+    if (!ccMoving) { if (S.mode === 'ccmove') S.mode = 'nav'; return; }
+    var el = ccMoving; ccMoving = null;
+    el.classList.remove('moving'); S.mode = 'nav';
+    hook('ccOrder', ccOrder());
+    if (S.cc) setFocus(el);
+  }
+  function ccItemMenu(el) {
+    var act = el.dataset.act, items = [];
+    if (act === 'wallpaper') items.push({ t: 'Wallpaper gallery', icon: UI.walls, run: function () { ACTIONS.walls(); } });
+    if (act === 'screensaver') items.push({ t: 'Start the fireworks now', icon: UI.spark, run: function () { closeCC(); startFireworks(''); } });
+    items.push({ t: 'Move', icon: MI.move, run: function () { startCcMove(el); } });
+    showMenu(el, CC_NAMES[act] || 'Control center', items);
+  }
+  var CC_NAMES = { picture: 'Picture mode', volume: 'Sound', input: 'Inputs', settings: 'TV settings', screensaver: 'Fireworks',
+    wallpaper: 'Wallpaper', eco: 'Eco', aurora: 'Launcher settings', wifi: 'Wi-Fi', dnd: 'Do Not Disturb', bluetooth: 'Bluetooth',
+    sleep: 'Sleep', cinema: 'Cinema', search: 'Search', apps: 'All apps', recent: 'Recently opened', plex: 'Plex' };
+
   function closeCC() {
     if (!S.cc) return;
+    if (S.mode === 'ccmove') endCcMove();
     S.cc = false; $('cc').classList.add('hidden');
     if (ccReturn && ccReturn.isConnected) setFocus(ccReturn); else focusFirstInView();
     if (S.picking) hint('OK adds or removes an app  ·  BACK when done');
@@ -788,8 +883,7 @@
     if (el.hold) return function () { el.hold(el); };
     if (el.dataset.app && !(S.picking && el.closest('#appGrid'))) return function () { openMenu(el); };
     if (el.dataset.input) return function () { openInputMenu(el); };
-    if (el.dataset.act === 'wallpaper') return function () { ACTIONS.walls(); };
-    if (el.dataset.act === 'screensaver') return function () { closeCC(); startFireworks(''); };
+    if (el.closest('#cc') && ccGroup(el)) return function () { ccItemMenu(el); };     // Move (+ the button's extra)
     return null;
   }
 
@@ -890,6 +984,26 @@
     stopFireworks();
     if (back && back !== SELF && back !== 'com.webos.app.home') launch(back);
   }
+  /* A short fade to black before an app opens from Recently opened, so Aurora's home screen does not flash up in between.
+   * It stays black until the app is in front (Aurora hidden), 2.5 s at most. */
+  var blackT = 0;
+  function blackout(then) {
+    var b = $('blackout');
+    if (!b) { b = document.createElement('div'); b.id = 'blackout'; document.body.appendChild(b); }
+    clearTimeout(blackT);
+    requestAnimationFrame(function () {
+      b.classList.add('on');
+      setTimeout(function () { if (then) then(); }, 170);
+      blackT = setTimeout(endBlackout, 2500);
+    });
+  }
+  function endBlackout(instant) {
+    clearTimeout(blackT);
+    var b = $('blackout'); if (!b) return;
+    if (instant) b.style.transition = 'none';
+    b.classList.remove('on');
+    if (instant) { void b.offsetWidth; b.style.transition = ''; }
+  }
   function cancelHold() {
     if (S.backHold) { clearTimeout(S.backHold); S.backHold = 0; }
     if (S.hold) { clearTimeout(S.hold.timer); S.hold = null; }
@@ -937,6 +1051,7 @@
       S.okDown = true;
       if (S.mode === 'menu') return menuPick();
       if (S.mode === 'move') return endMove();
+      if (S.mode === 'ccmove') return endCcMove();
       var el = S.focus, held = holdAction(el);
       if (!held) return activate(el);
       var h = S.hold = { el: el, timer: 0 };
@@ -955,6 +1070,10 @@
       if (k === K.LEFT) moveBy(-1);
       else if (k === K.RIGHT) moveBy(1);
       else if (back) endMove();
+      return;
+    }
+    if (S.mode === 'ccmove') {
+      if (dir) ccMoveBy(dir); else if (back) endCcMove();
       return;
     }
     if (L) {
@@ -989,7 +1108,7 @@
     // ignore "moves" caused by content scrolling under a resting pointer
     if (e.clientX === mouseX && e.clientY === mouseY) return;
     mouseX = e.clientX; mouseY = e.clientY;
-    if (S.mode === 'fireworks' || S.mode === 'move') return;
+    if (S.mode === 'fireworks' || S.mode === 'move' || S.mode === 'ccmove') return;
     var row = e.target.closest && e.target.closest('#menu .mi');
     if (S.mode === 'menu') { if (row) { S.menuSel = +row.dataset.i; paintMenu(); } return; }
     var el = focusable(e.target);
@@ -1004,6 +1123,7 @@
     if (e.button !== 0) return;
     if (S.mode === 'menu') { if (!$('menu').contains(e.target)) { closeMenu(); S.swallowClick = true; } return; }
     if (S.mode === 'move') { endMove(); S.swallowClick = true; return; }
+    if (S.mode === 'ccmove') { endCcMove(); S.swallowClick = true; return; }
     if (!topLayer() && S.cc && !$('cc').contains(e.target)) { closeCC(); S.swallowClick = true; return; }
     var el = focusable(e.target);
     if (el && !reachable(el)) return;
@@ -1092,32 +1212,64 @@
     try { return JSON.parse((window.PalmSystem && window.PalmSystem.launchParams) || '{}') || {}; } catch (e) { return {}; }
   }
   var paramsAt = 0;                        // a launch with a job just came in: the page becoming visible must not undo it
-  function handleParams(p) {
-    if (p && p.fireworks) return startFireworks(p.returnTo);
-    if (p && p.stopFireworks) { paramsAt = Date.now(); if (S.mode === 'fireworks') dismissFireworks(); return; }
+  /* Each launch from the backend carries the time it was made (_t). webOS can hand Aurora its previous parameters again
+   * on a later relaunch (the Home button used to bring back the fireworks that were last started over HDMI), so only a
+   * launch newer than every one already handled is acted on, and one older than 30 s is ignored. */
+  var handledT = 0;
+  function fresh(p) {
+    if (!p || typeof p !== 'object') return {};
+    if (p._t) {
+      if (handledT > Date.now() + 60000) handledT = 0;          // the TV's clock was set back
+      if (p._t <= handledT || Math.abs(Date.now() - p._t) > 30000) return {};
+      handledT = p._t;
+    }
+    return p;
+  }
+  function goHome() {
+    paramsAt = Date.now();
+    closeOverlays();
+    if (S.view !== 'home') showView('home'); else focusDock();
+  }
+  // relaunch: Aurora was already running and was opened again (Home button, BACK out of an app, a remote button)
+  function handleParams(p, relaunch) {
+    p = fresh(p);
+    if (p.fireworks) return startFireworks(p.returnTo);
+    if (p.stopFireworks) { paramsAt = Date.now(); if (S.mode === 'fireworks') dismissFireworks(); return; }
     stopFireworks();
-    if (p && p.controlCenter) {            // toggle, so the same remote button closes it again
+    if (p.controlCenter) {                 // toggle, so the same remote button closes it again
       paramsAt = Date.now();
       if (S.cc) closeCC(); else { closeOverlays(); openCC(); }
+      return;
     }
-    if (p && p.recents) { paramsAt = Date.now(); closeOverlays(); hook('openRecents'); }
-    if (p && p.view && VIEW_IDS[p.view]) { paramsAt = Date.now(); closeOverlays(); showView(p.view); }
+    if (p.recents) { paramsAt = Date.now(); closeOverlays(); hook('openRecents', p.recent); return; }
+    if (p.view && VIEW_IDS[p.view]) { paramsAt = Date.now(); closeOverlays(); showView(p.view); return; }
+    // the Home button, and anything else that opens Aurora: its Home tab
+    if (relaunch || p.home) goHome();
   }
   document.addEventListener('webOSRelaunch', function (e) {
     try { window.PalmSystem && window.PalmSystem.activate(); } catch (x) {}
     var d = e && e.detail;
-    handleParams(d && Object.keys(d).length ? d : launchParams());
+    handleParams(d && Object.keys(d).length ? d : launchParams(), true);
   });
+  var refreshedAt = 0, visT = 0;
   document.addEventListener('visibilitychange', function () {
     S.okDown = false;
+    clearTimeout(visT);
     if (document.hidden) {            // another app took over: forget the screensaver and its returnTo
       cancelHold();
+      endBlackout(true);
       if (S.mode === 'fireworks') stopFireworks();
       return;
     }
     if (S.mode !== 'fireworks' && Date.now() - paramsAt > 1500) closeOverlays();
     placeClock(false);
-    refresh(); updateWallpaper();
+    // after the page and whatever opened it (recent apps, control center) have finished sliding in: rebuilding the dock
+    // or decoding a wallpaper during the animation is what made it stutter
+    visT = setTimeout(function () {
+      updateWallpaper();
+      if (Date.now() - refreshedAt > 20000) { refreshedAt = Date.now(); refresh(); }
+      hook('visible');
+    }, 700);
   });
 
   /* ------------------------------------------------------------ boot */
@@ -1129,16 +1281,17 @@
   S.dock = load('dock', []);
   document.body.dataset.view = 'home';
   all('#tabs .tab')[0].classList.add('on');
-  if (wpCurrent) setWallpaper(wpCurrent, true);
+  if (load('wpUrl', '')) setWallpaper(load('wpUrl', ''));
   showWeather(load('weather', null));
   if (!load('weather', null)) $('weather').classList.add('hide');
   tick(); poke();
   placeClock(false);
   setInterval(function () { placeClock(true); }, 5000);
   redrawApps();
+  refreshedAt = Date.now();
   refresh().then(updateWeather);
   updateWallpaper();
-  setInterval(updateWallpaper, 30 * 60 * 1000);
+  setInterval(updateWallpaper, 10 * 60 * 1000);     // the backend checks Bing every 10 minutes too
   setInterval(updateWeather, 20 * 60 * 1000);
   window.Aurora = {
     API: API, S: S, K: K, SVG: SVG, UI: UI, KIND_ICONS: KIND_ICONS, ICONS: ICONS, hooks: HOOKS,
@@ -1148,6 +1301,7 @@
     showMenu: showMenu, showView: showView, openCC: openCC, closeCC: closeCC, tryLaunch: tryLaunch, launch: launch, launchFirst: launchFirst,
     renderDock: renderDock, saveDock: saveDock, setMode: setMode, refreshPicture: refreshPicture, setSleep: setSleep, needBackend: needBackend,
     inputById: inputById, inputName: inputName, inputIcon: inputIcon, launchParams: launchParams, closeOverlays: closeOverlays, scrollDock: scrollDock,
+    goHome: goHome, applyCcOrder: applyCcOrder, blackout: blackout,
     placeGlass: placeGlass, startFireworks: startFireworks, reportActivity: function () { reportedAt = 0; reportActivity(); }
   };
   handleParams(launchParams());

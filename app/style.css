@@ -139,11 +139,18 @@ body.idle #credit { opacity: .65; }
 .empty { grid-column: 1 / -1; font-size: 22px; opacity: .7; }
 
 /* ---------- control center ---------- */
+/* The control center keeps its own GPU layer, so opening it only moves an already drawn picture (no repaint of the panel
+   or of what is behind it). Shown at once when opening; hidden only after the slide out has finished. */
 #cc {
   position: absolute; top: 28px; right: 28px; width: 440px; padding: 22px; border-radius: 34px; z-index: 15;
-  background: rgba(20, 24, 38, .66); transition: transform .35s var(--ease), opacity .25s ease, visibility .35s;
+  background: rgba(20, 24, 38, .66); transform: translate3d(0, 0, 0);
+  will-change: transform, opacity; contain: layout style; backface-visibility: hidden;
+  transition: transform .34s var(--ease), opacity .22s ease, visibility 0s linear 0s;
 }
-#cc.hidden { transform: translateX(480px); opacity: 0; visibility: hidden; pointer-events: none; }
+#cc.hidden {
+  transform: translate3d(480px, 0, 0); opacity: 0; visibility: hidden; pointer-events: none;
+  transition: transform .28s var(--ease), opacity .2s ease .06s, visibility 0s linear .3s;
+}
 .ccHead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; }
 #ccTime { font-size: 40px; font-weight: 300; padding-left: 6px; font-variant-numeric: tabular-nums; }
 .ccHeadBtns { display: flex; gap: 12px; }
@@ -202,6 +209,14 @@ body.idle #credit { opacity: .65; }
 body[data-view="apps"] #hint { bottom: 36px; }
 #toast { top: 108px; }
 #hint.hidden, #toast.hidden { opacity: 0; transform: translateX(-50%) translateY(8px); pointer-events: none; }
+
+/* ---------- control center: a button being moved (hold OK > Move) ---------- */
+#cc .moving { box-shadow: 0 0 0 4px #7fb3ff, 0 10px 24px rgba(0,0,0,.45); transform: scale(1.12); }
+#cc .ccGrid .tile.moving { transform: scale(1.05); }
+
+/* ---------- fade to black before an app opens from Recently opened ---------- */
+#blackout { position: absolute; inset: 0; background: #000; z-index: 80; opacity: 0; pointer-events: none; transition: opacity .16s ease; }
+#blackout.on { opacity: 1; pointer-events: auto; }
 
 /* ---------- fireworks ---------- */
 #fw { position: absolute; inset: 0; width: 1920px; height: 1080px; background: #000; transition: opacity .4s; z-index: 50; }
