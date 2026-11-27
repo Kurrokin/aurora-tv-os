@@ -53,6 +53,27 @@ The app is at version 1.2.0: UI rewrite, HDMI shortcuts, two themes and the feat
 | Control center from a remote button (idea list) | Command done; no button bound yet. |
 | Header with movie/TV search that plays from watched.cx | **Declined.** watched.cx streams current movies, shows and live TV for free with no account, i.e. unlicensed content; we won't build scraping/playback for it. Legit alternative offered: search that hands off to Jellyfin (the user has it) or to the official app. Waiting on the user. |
 
+### Root was removed and put back (2026-11-27): what it wiped, and how it was restored
+
+The user un-rooted and re-rooted the TV. That **wiped `/media/developer`**: the `aurora` folder (backend, wallpapers, dock,
+settings), the Aurora app, **lginputhook** and its boot script, and other dev apps (e.g. "Watched Stream"). It did **not** wipe
+`/home/root` (keybinds.json and the SSH key survived) or `/var/lib/webosbrew/init.d/aurora` (an old copy, pointing at missing files).
+
+Restored the same day and checked on the TV: `.\deploy.ps1` (backend 1.3.1, privacy modules, boot script, bindings), the Aurora app,
+lginputhook v1.5.1 (sha256 checked against its release manifest, launched once so it re-creates `init.d/inputhook`; its log shows the
+bindings loaded). **To recover from another wipe:** `.\deploy.ps1`, then reinstall lginputhook the same way (see the round-1 notes)
+and launch it once.
+
+First real run of the privacy module on the TV (webOS 24): status read correctly; ACR client names `acrOnAllowed`; Live Plus, all
+consent flags except the locked ones and `additional3Allowed`, Limit ad tracking and LG's ad/upload settings were already off
+(except `livePromotion`); `uploadd`, `rdxd`, `contentminer`, `nudge`, `remotelogger` run and are **not** held down (user's choice).
+
+Gotchas found:
+* `install.sh` used `luna-send -n 12` for the app install; the TV sends ~26 status messages and closing the subscription early
+  **abandons the install** (no app, empty log). Now it listens until `"installed"`.
+* A long script fed to `sh -s` that starts with `exec </dev/null` stops being read part-way (the shell's own input is gone). Wrap the
+  script in `{ ... } </dev/null` instead.
+
 ### Round 4: privacy features ported from Glasshouse (2026-11-27)
 
 The user asked for the privacy control, debloating and ad & telemetry blocker of

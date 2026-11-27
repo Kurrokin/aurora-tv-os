@@ -73,6 +73,13 @@ backend. **Not deployed, not run on the TV** (the TV was off / unreachable when 
 - ⬜ Decide about `ngfts.lge.com`, `homeprv.lge.com`, `rdl.lge.com` (v1 blocked them; Glasshouse treats them as platform servers). They can go in `hosts-custom.txt`
 - ⛔ Glasshouse's "Everything" blocker tier: it blocks the server the TV's clock comes from and needs a clock-sync wait. Not ported.
 
+## Round 5 (2026-11-28)
+
+- ⬜ **Recent apps on hold BACK must work everywhere**, not only while Aurora is on screen. Today the hold is detected by the launcher's own key handler, so in other apps a long BACK does nothing. Needs a global trigger: bind BACK's long press in lginputhook (or a hook-log watcher in aurorad) to launch Aurora with `{recents:true}`, and keep a short BACK working normally in every app.
+- ⬜ **Recent apps should follow the active theme** (Classic / Glass): today it is one dark full-screen style for both. Glass: frosted strip like the control center.
+- 🟡 App Store in the launcher: LG's Content Store (`com.webos.app.discovery`, titled “Apps” by LG) is shown as **App Store**, first in the Apps view with the Homebrew Channel, and in the default dock.
+- ✅ Reapplied after the user temporarily removed root (it wiped `/media/developer`): backend, launcher, lginputhook + button bindings, boot scripts. See HANDOFF.md.
+
 ## Ideas / later
 
 - 🟡 Control center from a remote button: `tvctl.sh control-center` works in tests. **Not bound** to a button yet, because the

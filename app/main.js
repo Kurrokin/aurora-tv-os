@@ -382,7 +382,9 @@
     var g = $('appGrid');
     var had = S.focus && g.contains(S.focus) ? S.focus.dataset.app : null;
     g.innerHTML = '';
-    S.all.forEach(function (a) {
+    // the app stores first: LG's App Store (Netflix, Prime Video...) and the Homebrew Channel
+    var stores = S.all.filter(function (a) { return a.store || a.id === 'com.webos.app.discovery'; });
+    stores.concat(S.all.filter(function (a) { return stores.indexOf(a) < 0; })).forEach(function (a) {
       var t = makeTile(a.id);
       t.classList.toggle('in', S.dock.indexOf(a.id) >= 0);
       g.appendChild(t);
