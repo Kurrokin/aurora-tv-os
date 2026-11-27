@@ -21,10 +21,16 @@ DEV_APPS="$ROOT/media/developer/apps/usr/palm/applications"
 STORE_APPS="$ROOT/media/cryptofs/apps/usr/palm/applications"
 SYS_APPS="$ROOT/usr/palm/applications $ROOT/mnt/otncabi/usr/palm/applications $ROOT/mnt/otycabi/usr/palm/applications"
 
-# Never touched, whatever the list says
+# Never touched, whatever the list says. The core apps come from Glasshouse's PROTECTED_APP_IDS (MIT, see THIRD_PARTY_NOTICES.md):
+# hiding the browser or AirPlay, for example, leaves launches that "succeed" and open nothing. The system shells are our additions.
 protected() {
   case "$1" in
-    com.aurora.*|org.webosbrew.*|com.webos.app.home|com.palm.app.settings|com.webos.app.hdmi*|com.webos.app.livetv|com.webos.app.inputcommon) return 0 ;;
+    com.aurora.*|org.webosbrew.*) return 0 ;;
+    com.webos.app.home|com.palm.app.settings|com.webos.app.settings|com.webos.app.livetv) return 0 ;;
+    com.webos.app.hdmi*|com.webos.app.externalinput*|com.webos.app.input*|inputcommon) return 0 ;;
+    com.webos.app.container|container|com.webos.app.firstuse|firstuse|com.webos.app.eula|eula) return 0 ;;
+    com.webos.app.webapphost|webapphost|airplay|com.webos.app.browser) return 0 ;;
+    com.webos.app.screensaver|com.webos.app.notificationcenter|com.webos.app.starfish_flutter_systemui) return 0 ;;
   esac
   return 1
 }

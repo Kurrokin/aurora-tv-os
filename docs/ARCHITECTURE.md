@@ -41,6 +41,8 @@ No npm dependencies. Talks to webOS with `luna-send` subprocesses.
 | `GET /volume`, `POST /volume {volume}` | TV volume |
 | `GET /wifi` | nearby network names (view only) |
 | `GET /media/{status,search,trending,discover,providers,title}` | TMDB proxy (`tv/media.js`); the key is read from `tmdb.key` and never sent to the app |
+| `GET /privacy` | blocker mode and counts, ACR / Live Plus state, consent flags, Limit ad tracking, LG ad and upload settings, background services |
+| `POST /privacy {action,...}` | `adblock {mode}`, `acr {on}`, `consent {key,on}`, `limitAdTracking {on}`, `resetAdId`, `lgSetting {id,on}`, `service {id,on}`, `lockdown` |
 | `GET /config` | weather location, idle seconds |
 | `GET /cmd/<name>` | `bright-up`, `bright-down`, `bright-zero`, `screen-off`, `eco`, `screensaver`, `launcher`, `wallpaper-next`, `control-center`, `activity` (the launcher reports key presses) |
 
@@ -52,6 +54,15 @@ Requests whose `Origin` is an ordinary website are refused (the daemon runs as r
 a `null` origin and simple requests that send no origin headers still get through.
 
 State files in `/media/developer/aurora/`: `config.json`, `dock.json`, `inputs.json`, `settings.json`, `tmdb.key`, `state.json` (last non-Eco picture mode), `wallpaper/`.
+
+### `tv/privacy.js`, `tv/services.js` — privacy (ported from Glasshouse, MIT)
+Factory modules (`require('./privacy')({ luna, log, services, ...})`) with every outside dependency injectable (`fs`, `run`, `luna`,
+paths), which is how `test/privacy.test.js` runs them against an in-memory filesystem and a fake settings service. Both also work as
+commands: `node privacy.js boot|table|block|status|adblock|lockdown`, `node services.js list|apply|recommended|on|off`.
+`aurorad` starts them inside a `try`, so a failure there never stops the launcher backend. Details and the not-ported parts:
+[PRIVACY.md](PRIVACY.md). State files in `/media/developer/aurora/`: `adblock.mode`, `hosts-custom.txt`, `country`, `privacy-holds.json`,
+`services-disabled.json`; the table itself is `/tmp/aurora-hosts`, bind-mounted over `/etc/hosts`.
+The launcher side is `app/privacy-ui.js` (the "Privacy & ads" screen under Aurora settings).
 
 ### `tv/tvctl.sh`
 Called by lginputhook. Hits `/cmd/<name>`; if aurorad is down, falls back to calling luna directly for the simple commands.

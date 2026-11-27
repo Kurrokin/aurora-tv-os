@@ -7,9 +7,12 @@ tv/         runs on the TV as root
   media.js         movie / show info from TMDB (search, Cinema Mode)
   tvctl.sh         button actions, called by lginputhook
   config.json      idle time, screensaver type, weather city, brightness step...
-  hosts-block.txt  ACR / tracking domains
-  debloat.sh/.conf optional manual debloat (see HANDOFF.md before using)
-  init.d/aurora    Homebrew Channel boot script: hosts block + starts aurorad
+  privacy.js       ad & telemetry blocker, privacy switches, LG ad settings (from Glasshouse, MIT)
+  services.js      switch off LG telemetry / promotion background services (from Glasshouse, MIT)
+  privacyctl.sh    command line for the above, over ssh
+  hosts-block.txt  static fallback table, used only if node fails at boot
+  debloat.sh/.conf optional manual app debloat (see HANDOFF.md before using)
+  init.d/aurora    Homebrew Channel boot script: hosts block + services + starts aurorad
   install.sh       installer run on the TV by deploy.ps1
 build.sh    rebuilds the IPK (Git Bash)
 deploy.ps1  copies everything to the TV and installs it
@@ -49,14 +52,20 @@ If a listed ID does nothing on your remote, look it up the same way.
 Any key closes it and returns to the app you were in. To change it, edit `idleSeconds` or `screensaver` (`"aurora"` or `"native"`)
 in `tv/config.json`, then redeploy (deploying overwrites the TV's copy).
 
-## 4. ACR / HDMI tracking
-* The boot script blocks the LG ad and ACR (Alphonso) hosts in `hosts-block.txt` by bind-mounting `/etc/hosts`.
-  HDMI, eARC, SIMPLINK/CEC and the LG Content Store are not touched.
-* Also turn these off in the TV menus. This is the real off switch:
+## 4. Privacy, ACR and ad blocking
+**Aurora settings → Privacy & ads** (or `privacyctl.sh` over ssh). Full details: [docs/PRIVACY.md](docs/PRIVACY.md).
+* **Ad & telemetry blocker** (on by default): LG's ad, ACR (Alphonso), usage-report and remote-diagnostics servers are blocked in
+  `/etc/hosts`, including the copies in app sandboxes. HDMI, eARC, SIMPLINK/CEC and the LG Content Store are not touched.
+* **Screen recognition (ACR)**, **agreements**, **Limit ad tracking**, LG's **on-screen ads** and **diagnostics uploads** can each be
+  switched off, one at a time or all at once with **Switch off everything that tracks me**.
+* **Background services** that report to LG or push ads can be held down (nothing is deleted, nothing is held down until you choose).
+* The same switches exist in the TV's own menus, which is the other way to do it:
   * **Settings → General → System → Additional Settings → Live Plus: Off** (this is the HDMI ACR)
   * **Settings → Support → Privacy & Terms → User Agreements**: decline *Viewing Information* and *Interest-Based Recommendations*
   * **Settings → General → System → Additional Settings → Home Settings**: turn off *Home Promotion* and *Content Recommendation*
-* Optional: uncomment `snu.lge.com` / `su.lge.com` in `hosts-block.txt` to block firmware updates, which can remove root.
+* Firmware updates: the Homebrew Channel can block them (its own setting). Aurora keeps that block's lines when it rewrites `/etc/hosts`.
+* Credit: the host lists, consent logic and service catalog are ported from [Glasshouse](https://github.com/rorygallagher2024/glasshouse)
+  (MIT). See [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Using the launcher
 ### Themes

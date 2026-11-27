@@ -2,13 +2,20 @@
 # Homebrew Channel startup script: /var/lib/webosbrew/init.d/aurora
 BASE=/media/developer/aurora
 
-# 1) Block ACR / tracking hosts. /etc is read-only, so bind-mount a merged copy.
-if [ -f "$BASE/hosts-block.txt" ] && ! grep -q aurora-block /etc/hosts; then
+# 1) Ad & telemetry blocker. privacy.js builds the hosts table (switch: $BASE/adblock.mode, default on),
+#    bind-mounts it over /etc/hosts and refreshes the copies in app sandboxes. HDMI is not touched.
+#    If node fails, fall back to the static table that install.sh generated.
+if [ -f "$BASE/privacy.js" ] && UV_THREADPOOL_SIZE=8 node "$BASE/privacy.js" boot >> /tmp/aurorad.log 2>&1; then
+  :
+elif [ -f "$BASE/hosts-block.txt" ] && ! grep -q aurora-block /etc/hosts; then
   cat /etc/hosts "$BASE/hosts-block.txt" > /tmp/aurora-hosts
   mount --bind /tmp/aurora-hosts /etc/hosts
 fi
 
-# 2) Start aurorad under a tiny supervisor (restarts it if it crashes).
+# 2) Background services you switched off (services-disabled.json): the mask lives in /run, so it is applied again at every boot.
+[ -f "$BASE/services.js" ] && UV_THREADPOOL_SIZE=8 node "$BASE/services.js" apply >> /tmp/aurorad.log 2>&1
+
+# 3) Start aurorad under a tiny supervisor (restarts it if it crashes).
 if [ -f /tmp/aurora.loop ] && kill -0 "$(cat /tmp/aurora.loop)" 2>/dev/null; then
   exit 0
 fi

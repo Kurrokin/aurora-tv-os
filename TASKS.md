@@ -55,6 +55,24 @@ All 🟡: tested in desktop headless Chromium against a fake TV and a fake TMDB,
 - 🟡 Backend refuses requests from ordinary websites
 - ⬜ deploy and run the TV checklist in HANDOFF.md (items 8-13 are new)
 
+## Round 4 (2026-11-27): privacy, debloating and ad & telemetry blocking ported from Glasshouse (MIT)
+
+Source: https://github.com/rorygallagher2024/glasshouse. Credit and license: `THIRD_PARTY_NOTICES.md`. Details: `docs/PRIVACY.md`.
+All 🟡: 27 unit tests pass (in-memory filesystem, fake settings service) and the Privacy screen was driven in a browser against a mock
+backend. **Not deployed, not run on the TV** (the TV was off / unreachable when this was written).
+
+- 🟡 Ad & telemetry blocker: Glasshouse's host lists with regional names, written in place over `/etc/hosts`, kept in step in app sandboxes,
+  Homebrew Channel's update-block lines preserved, optional `hosts-custom.txt`. On by default. Replaces the 20-name v1 list.
+- 🟡 Privacy switches: ACR (Live Plus + the consent flags the ACR client names), consent flags, Limit ad tracking, LG's on-screen ad and
+  diagnostics-upload settings (uploads are put back if the TV re-enables them), one "switch off everything that tracks me" action
+- 🟡 Background-service debloat: telemetry / promotion daemons held down with runtime masks, nothing deleted, nothing off until chosen
+- 🟡 Privacy & ads screen in Aurora settings (`app/privacy-ui.js`) and `privacyctl.sh` for ssh
+- 🟡 `debloat.sh` refuses to touch Glasshouse's core-app list (+ system shells)
+- ⬜ Deploy, run the checklist in `docs/PRIVACY.md`, then decide whether to use "Switch off everything that tracks me"
+- ⬜ Check on the TV that the consent write and the service masks work on this firmware (never seen there)
+- ⬜ Decide about `ngfts.lge.com`, `homeprv.lge.com`, `rdl.lge.com` (v1 blocked them; Glasshouse treats them as platform servers). They can go in `hosts-custom.txt`
+- ⛔ Glasshouse's "Everything" blocker tier: it blocks the server the TV's clock comes from and needs a clock-sync wait. Not ported.
+
 ## Ideas / later
 
 - 🟡 Control center from a remote button: `tvctl.sh control-center` works in tests. **Not bound** to a button yet, because the
@@ -64,7 +82,8 @@ All 🟡: tested in desktop headless Chromium against a fake TV and a fake TMDB,
 
 ## Waiting on the user (needs the TV or a decision)
 
-1. Deploy (`sh build.sh`, then `.\deploy.ps1`) and run the TV checklist in HANDOFF.md
+0. **Switch the TV on** (it was off or unreachable on 2026-11-27, so nothing from rounds 2 to 4 is deployed yet)
+1. Deploy (`sh build.sh`, then `.\deploy.ps1`) and run the TV checklists in HANDOFF.md and docs/PRIVACY.md
 2. Press LIST, LG Channels and Movies to confirm those bindings
 3. Turn off **Live Plus** in the TV menu
 4. Approve the debloat list

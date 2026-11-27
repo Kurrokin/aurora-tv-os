@@ -545,6 +545,16 @@ setInterval(updateWallpaper, 30 * 60 * 1000); // cheap check; downloads only whe
 /* ---------------------------------------------------------- movie / show info */
 const media = require('./media')({ base: BASE, get: get, region: cfg.tmdbRegion, apiBase: process.env.AURORA_TMDB_API });
 
+/* ---------------------------------------------------------- privacy: ad & telemetry blocker, privacy switches, background services
+ * Ported from Glasshouse (MIT), see THIRD_PARTY_NOTICES.md. A failure here must never stop the launcher backend. */
+let services = null, privacy = null;
+try {
+  services = require('./services')({ base: BASE, log: log });
+  privacy = require('./privacy')({ base: BASE, log: log, luna: luna, services: services });
+  services.start();
+  privacy.start();
+} catch (e) { log('privacy module failed to start:', e && e.message); }
+
 /* ---------------------------------------------------------- commands */
 const COMMANDS = {
   'bright-up': function () { return queueBright(async function () { return setBacklight(await getBacklight() + cfg.brightnessStep); }); },
@@ -690,6 +700,17 @@ const server = http.createServer(async function (req, res) {
     if (u.pathname === '/wallpaper.jpg') {
       if (!wpMeta) return send(res, 404, { error: 'no wallpaper yet' });
       return sendFile(res, wpMeta.file);
+    }
+    if (u.pathname === '/privacy' && req.method === 'GET') {
+      if (!privacy) return send(res, 503, { error: 'privacy module not running' });
+      return send(res, 200, await privacy.status());
+    }
+    if (u.pathname === '/privacy' && req.method === 'POST') {
+      if (!privacy) return send(res, 503, { error: 'privacy module not running' });
+      const b = await readBody(req);
+      if (!b) return send(res, 400, { error: 'expected JSON' });
+      log('privacy', b.action || '?');
+      return send(res, 200, await privacy.act(b));
     }
     if (u.pathname === '/config') return send(res, 200, { weather: cfg.weather, idleSeconds: cfg.idleSeconds });
     const m = u.pathname.match(/^\/cmd\/([a-z-]+)$/);
