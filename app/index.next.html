@@ -1,0 +1,87 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Aurora</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="bg"><div class="wp" id="wpA"></div><div class="wp" id="wpB"></div></div>
+  <div id="shade"></div>
+
+  <!-- top bar: centered pill tabs, time pill + control-center button on the right -->
+  <header id="top">
+    <nav id="tabs" class="glass pill">
+      <div class="tab f" data-view="home">Home</div>
+      <div class="tab f" data-view="apps">Apps</div>
+      <div class="tab f" data-view="walls">Wallpapers</div>
+    </nav>
+    <div id="topRight">
+      <div id="timePill" class="glass pill"><span id="tTime">--:--</span></div>
+      <div id="qsBtn" class="glass round f" title="Control center"></div>
+    </div>
+  </header>
+
+  <!-- HOME -->
+  <section id="viewHome" class="view">
+    <div id="clock">
+      <div class="time"><span id="hm">--:--</span><span id="ampm"></span></div>
+      <div id="date"></div>
+      <div id="weather"><span id="wIcon"></span><span id="wText"></span></div>
+    </div>
+    <div id="credit"></div>
+    <div id="focusTitle"></div>
+    <div id="dockBar" class="glass"><div id="dock"></div></div>
+  </section>
+
+  <!-- APPS -->
+  <section id="viewApps" class="view hidden">
+    <h2 class="viewTitle">All apps</h2>
+    <div class="gridWrap"><div id="appGrid" class="grid"></div></div>
+  </section>
+
+  <!-- WALLPAPERS -->
+  <section id="viewWalls" class="view hidden">
+    <h2 class="viewTitle">Bing wallpapers <span class="sub">OK sets the wallpaper</span></h2>
+    <div class="gridWrap"><div id="wallGrid" class="grid walls"></div></div>
+  </section>
+
+  <!-- CONTROL CENTER -->
+  <aside id="cc" class="glass hidden">
+    <div class="ccHead">
+      <div id="ccTime">--:--</div>
+      <div class="ccHeadBtns">
+        <div class="cbtn f" data-act="screenOff" title="Screen off"></div>
+        <div class="cbtn f" data-act="settings" title="Settings"></div>
+      </div>
+    </div>
+    <div class="ccGrid">
+      <div class="tile big f" data-act="pictureMode"><div class="bigIcon"></div><div class="tLabel" id="ccMode">Picture</div><div class="tSub">◀ ▶ change</div></div>
+      <div class="tile f" data-act="wifi"><div class="tIcon" data-icon="wifi"></div><div><div class="tLabel">Network</div><div class="tSub" id="ccNet">…</div></div></div>
+      <div class="tile f" data-act="eco"><div class="tIcon" data-icon="leaf"></div><div><div class="tLabel">Eco</div><div class="tSub" id="ccEco">Off</div></div></div>
+      <div class="tile f" data-act="screensaver"><div class="tIcon" data-icon="spark"></div><div><div class="tLabel">Screensaver</div><div class="tSub" id="ccSs">after 15 s</div></div></div>
+      <div class="tile f" data-act="wallpaper"><div class="tIcon" data-icon="image"></div><div><div class="tLabel">Wallpaper</div><div class="tSub">OK next · hold for more</div></div></div>
+    </div>
+    <div class="slider f" data-act="brightness">
+      <div class="tIcon" data-icon="sun"></div>
+      <div class="track"><div class="fill" id="ccBrightFill"></div></div>
+      <div class="val" id="ccBrightVal">--</div>
+    </div>
+    <div class="ccRound">
+      <div class="cbtn f" data-act="input" title="Inputs"></div>
+      <div class="cbtn f" data-act="apps" title="Apps"></div>
+      <div class="cbtn f" data-act="walls" title="Wallpapers"></div>
+      <div class="cbtn f" data-act="home" title="LG Home"></div>
+    </div>
+    <div id="ccHint"></div>
+  </aside>
+
+  <div id="menu" class="glass hidden"></div>
+  <div id="hint" class="hidden"></div>
+  <div id="toast" class="hidden"></div>
+  <canvas id="fw" class="hidden"></canvas>
+
+  <script src="fireworks.js"></script>
+  <script src="main.js"></script>
+</body>
+</html>
