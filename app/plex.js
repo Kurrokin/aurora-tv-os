@@ -16,7 +16,7 @@
     var s = P.status && P.status.server;
     if (!s || !s.relay) return null;
     return el('div', 'plexNote', 'Slow connection: the TV can’t reach “' + s.name + '”' + (s.lan ? ' (' + s.lan + ')' : '') +
-      ' on your home network, so Plex goes through its relay. Posters stay on the TV once loaded.');
+      ' on your home network, so it goes through a relay. Posters stay on the TV once loaded.');
   }
   function clear() { view.innerHTML = ''; }
   function message(title, text, buttons) {
@@ -34,11 +34,11 @@
 
   /* ------------------------------------------------------------ linking */
   function showLink() {
-    message('Plex', 'Sign in once with a code: no password is typed on the TV.', [['Link my Plex account', startLink, true]]);
+    message('PC', 'Sign in once with a code: no password is typed on the TV.', [['Link my account', startLink, true]]);
   }
   function startLink() {
     api('link', {}).then(function (r) {
-      var box = message('Link Plex', '', [['Cancel', function () { clearInterval(P.linkTimer); showLink(); focusInView(); }]]);
+      var box = message('Link the PC', '', [['Cancel', function () { clearInterval(P.linkTimer); showLink(); focusInView(); }]]);
       var p = box.querySelector('p') || el('p'); box.insertBefore(p, box.querySelector('.buttons'));
       p.innerHTML = '';
       p.appendChild(document.createTextNode('On your phone or computer, go to '));
@@ -49,7 +49,7 @@
       clearInterval(P.linkTimer);
       P.linkTimer = setInterval(function () {
         api('status').then(function (s) {
-          if (s.linked) { clearInterval(P.linkTimer); A.toast('Plex linked'); P.status = s; loadSections(); }
+          if (s.linked) { clearInterval(P.linkTimer); A.toast('PC linked'); P.status = s; loadSections(); }
           else if (!s.linking) { clearInterval(P.linkTimer); A.toast('The code expired'); showLink(); focusInView(); }
         }).catch(function () {});
       }, 2000);
@@ -57,10 +57,14 @@
   }
 
   /* ------------------------------------------------------------ library */
-  // The libraries in the backend's order (torrent libraries first), then Continue
+  // The libraries (and Continue) in your order and with your names from launcher settings; else the backend's order
+  function ordered() {
+    var list = P.sections.concat([{ key: 'ondeck', title: 'Continue' }]);
+    return A.orderLibs ? A.orderLibs(list) : list;
+  }
   function bar() {
     var b = el('div', 'pills plexBar');
-    P.sections.concat([{ key: 'ondeck', title: 'Continue' }]).forEach(function (s) {
+    ordered().forEach(function (s) {
       var p = button('pillBtn' + (s.key === P.current ? ' on' : ''), s.title, function () { if (P.current !== s.key) openSection(s.key); });
       p.dataset.section = s.key;
       b.appendChild(p);
@@ -135,23 +139,23 @@
     A.api('/plex/status').then(function (s) {
       P.status = s;
       if (!s.linked) { showLink(); focusInView(); return; }
-      message('Plex', 'Your Plex server did not answer in time. Is it switched on?', [['Try again', loadSections, true], ['Unlink', unlink]]);
+      message('PC', 'The PC did not answer in time. Is it switched on?', [['Try again', loadSections, true], ['Unlink', unlink]]);
       var note = relayNote(); if (note) view.appendChild(note);
       focusInView();
-    }).catch(function () { message('Plex', 'Plex needs the Aurora backend.', [['Try again', enter, true]]); focusInView(); });
+    }).catch(function () { message('PC', 'The PC library needs the Aurora backend.', [['Try again', enter, true]]); focusInView(); });
   }
   function unlink() { api('unlink', {}).then(function () { P.status = null; P.sections = []; P.current = null; showLink(); focusInView(); }); }
   var sectionsBusy = false;
   function loadSections() {
     if (sectionsBusy) return;
     sectionsBusy = true;
-    message('Plex', 'Loading your library…', []);
+    message('PC', 'Loading your library…', []);
     api('sections').then(function (r) {
       sectionsBusy = false;
       P.sections = r.sections || []; P.loadedAt = Date.now();
       var known = P.current === 'ondeck' || P.sections.some(function (s) { return s.key === P.current; });
       // first visit: the first library (a torrent library when there is one), not Continue
-      openSection(known ? P.current : (P.sections[0] ? P.sections[0].key : 'ondeck'));
+      openSection(known ? P.current : ordered()[0].key);
     }).catch(function (e) { sectionsBusy = false; failed(e); });
   }
   function enter() {
@@ -164,7 +168,7 @@
       P.status = s;
       if (!s.linked) { showLink(); focusInView(); return; }
       loadSections();
-    }).catch(function () { message('Plex', 'Plex needs the Aurora backend.', [['Try again', enter, true]]); focusInView(); });
+    }).catch(function () { message('PC', 'The PC library needs the Aurora backend.', [['Try again', enter, true]]); focusInView(); });
   }
 
   /* ------------------------------------------------------------ shows: episodes */
@@ -203,7 +207,7 @@
   }
   function play(key) {
     api('play?key=' + key).then(function (info) {
-      if (info.relay) A.toast('Through Plex’s relay: converted to 720p so it plays smoothly');
+      if (info.relay) A.toast('Through a relay: converted to 720p so it plays smoothly');
       player(info);
     }).catch(function () { A.toast('Could not start playback'); });
   }
@@ -244,7 +248,7 @@
     function fallback(why) {
       if (mode !== 'direct' || closed) return;
       mode = 'hls';
-      A.toast('Converting on your Plex server…');
+      A.toast('Converting on the PC…');
       if (window.console) console.log('plex: direct play failed (' + why + '), using HLS');
       src(Math.max(info.offset || 0, video.currentTime || 0));
     }
@@ -252,7 +256,7 @@
     video.addEventListener('waiting', function () { spinner.classList.add('on'); });
     video.addEventListener('pause', paint);
     video.addEventListener('timeupdate', function () { if (!ui.classList.contains('hide')) paint(); });
-    video.addEventListener('error', function () { if (mode === 'direct') fallback('error ' + (video.error && video.error.code)); else { A.toast('Plex could not play this'); close(); } });
+    video.addEventListener('error', function () { if (mode === 'direct') fallback('error ' + (video.error && video.error.code)); else { A.toast('The PC could not play this'); close(); } });
     video.addEventListener('ended', function () { report('stopped', duration); close(); });
 
     function paint() {
@@ -312,5 +316,7 @@
   })(A.hooks.firstInView);
   // after "Sync Plex" in the control center: the next visit reads the libraries again (new files show up)
   A.hooks.plexSynced = function () { P.loadedAt = 0; };
+  // new order or names from launcher settings: redraw the header (and open the new first library on the next visit)
+  A.hooks.plexLibsChanged = function () { if (P.sections.length && view.querySelector('.plexBar')) render(); };
   A.plex = { enter: enter, play: play };
 })();

@@ -419,7 +419,17 @@ function create(opts) {
   // Libraries with "torrent" in their name come first (the films one, then the shows one), then the others in the server's order
   async function sections() {
     const list = await sectionList();
-    const rank = function (d) { return /torrent/i.test(d.title) ? (d.type === 'movie' ? 0 : 1) : 2; };
+    // The owner's order: Torrent, TV Torrent, Torrent Movie(s), TV Shows, Movies, then any other library
+    const rank = function (d) {
+      const t = d.title.toLowerCase().replace(/[^a-z]+/g, ' ').trim();
+      if (/^torrents?$/.test(t)) return 0;
+      if (/\btv\b/.test(t) && /torrent/.test(t)) return 1;
+      if (/torrent/.test(t) && /movie|film/.test(t)) return 2;
+      if (/torrent/.test(t)) return 3;
+      if (/^tv shows?$|^shows?$|^tv$/.test(t)) return 4;
+      if (/^movies?$|^films?$/.test(t)) return 5;
+      return 6;
+    };
     return list.map(function (d, i) { return { d: d, i: i }; })
       .sort(function (a, b) { return rank(a.d) - rank(b.d) || a.i - b.i; })
       .map(function (x) { return { key: x.d.key, title: x.d.title, type: x.d.type }; });

@@ -21,5 +21,6 @@ case "$CMD" in
   screensaver) $L luna://com.webos.applicationManager/launch '{"id":"com.webos.app.screensaver"}' ;;
   launcher)    $L luna://com.webos.applicationManager/launch '{"id":"com.aurora.launcher"}' ;;
   recents)     $L luna://com.webos.applicationManager/launch '{"id":"com.aurora.launcher","params":{"recents":true}}' ;;
+  control-center) $L luna://com.webos.applicationManager/launch '{"id":"com.aurora.launcher","params":{"controlCenter":true}}' ;;
   *) echo "aurorad not running and no fallback for '$CMD'" >&2; exit 1 ;;
 esac

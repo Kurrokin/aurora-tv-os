@@ -36,16 +36,21 @@ cp "$SRC/tv/keybinds.json" /home/root/.config/lginputhook/keybinds.json
 cp "$SRC/tv/init.d/aurora" /var/lib/webosbrew/init.d/aurora
 chmod +x /var/lib/webosbrew/init.d/aurora
 
-IPK=$(ls "$SRC"/dist/*.ipk | head -n 1)
-echo "Installing $IPK ..."
-# Keep listening until the installer says "installed" (about 26 status messages): closing the subscription early abandons the install.
-cp "$IPK" /tmp/aurora.ipk
-timeout 180 luna-send -i luna://com.webos.appInstallService/dev/install '{"id":"com.aurora.launcher","ipkUrl":"/tmp/aurora.ipk","subscribe":true}' 2>&1 </dev/null \
-  | while read -r line; do echo "$line" >> /tmp/aurora-install.log; case "$line" in *'"installed"'*|*failed*|*errorText*) break ;; esac; done
-rm -f /tmp/aurora.ipk
-if grep -q '"installed"' /tmp/aurora-install.log 2>/dev/null; then echo "App installed."
-else echo "App install failed:"; tail -n 5 /tmp/aurora-install.log; fi
-rm -f /tmp/aurora-install.log
+# Every package in dist/: the launcher (com.aurora.launcher) and the control-center overlay (com.aurora.cc)
+for IPK in "$SRC"/dist/*.ipk; do
+  APPID=$(basename "$IPK" | sed 's/_.*//')
+  echo "Installing $APPID ..."
+  # Keep listening until the installer says "installed" (about 26 status messages): closing the subscription early abandons the install.
+  cp "$IPK" /tmp/aurora.ipk
+  rm -f /tmp/aurora-install.log
+  timeout 180 luna-send -i luna://com.webos.appInstallService/dev/install "{\"id\":\"$APPID\",\"ipkUrl\":\"/tmp/aurora.ipk\",\"subscribe\":true}" 2>&1 </dev/null \
+    | while read -r line; do echo "$line" >> /tmp/aurora-install.log; case "$line" in *'"installed"'*|*failed*|*errorText*) break ;; esac; done
+  rm -f /tmp/aurora.ipk
+  if grep -q '"installed"' /tmp/aurora-install.log 2>/dev/null; then echo "$APPID installed."
+  else echo "$APPID install failed:"; tail -n 5 /tmp/aurora-install.log; fi
+  rm -f /tmp/aurora-install.log
+  luna-send -n 1 -w 3000 luna://com.palm.webappmanager/killApp "{\"appId\":\"$APPID\"}" >/dev/null 2>&1 </dev/null
+done
 
 # (re)start backend
 [ -f /tmp/aurora.loop ] && kill "$(cat /tmp/aurora.loop)" 2>/dev/null || true   # stop the supervisor
