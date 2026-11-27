@@ -31,7 +31,8 @@ const DEFAULTS = {
   launcherId: 'com.aurora.launcher',
   launchLauncherOnBoot: true,
   homeTakeover: true,                  // Aurora takes LG Home's place (tv/home.js); false gives LG Home back at the next start
-  recentsHoldMs: 650,                  // hold BACK this long, in any app, to open the recent apps
+  recentsHoldMs: 450,                  // hold BACK this long, in any app, to open the recent apps (a normal press is ~150 ms)
+  lgScreensaver: false,                // LG's own clock screensaver: off (Aurora's fireworks instead); true gives it back
   brightnessStep: 5,
   toasts: true,
   brightnessToasts: false,
@@ -350,31 +351,88 @@ function noteActivity() {
 // Read as it grows: any press is activity, and a long BACK (412) opens the recent apps wherever you are.
 const HOOK_LOG = '/tmp/lginput-hook-lginput2.log';
 const BACK_CODE = 412;
-let hookPos = -1, hookRest = '', backDown = false, backTimer = 0;
+let hookPos = -1, hookIno = 0, hookRest = '', backDown = false, backDownAt = 0, backTimer = 0;
+// holdOpened: when this BACK hold opened Recently opened; holdLost: something took the screen away while BACK was still held
+let holdOpened = 0, holdLost = false;
+function openRecentsFromHold() {
+  holdOpened = Date.now();
+  if (fwShowing) fwShowing = false;
+  launch(launcherId(), { recents: true, recent: recent, hold: true });
+}
+
+/* BACK taken over (tv/keybinds.json binds 412): the hook keeps the remote's BACK from the TV, and Aurora decides.
+ *  - a short press: one ordinary BACK is sent to whatever is on screen when the button is let go
+ *    (com.webos.service.networkinput/sendSpecialKey: its own input device, which the hook does not see, so no loop)
+ *  - held 450 ms: Recently opened, and the app on screen gets no BACK at all
+ * webOS itself never sees a held BACK any more, so its own long-BACK action ("back to the last app" after ~1.5 s, built
+ * into surface-manager with no setting) cannot happen. Checked on the TV on 2026-11-27: the sent BACK closed the fireworks
+ * and went back to HDMI 3 within 0.5 s, with no line in the hook log. Removing 412 from keybinds.json gives BACK back to
+ * webOS; backTaken() reads that file, so the two never disagree. If aurorad is not running, tvctl.sh sends the BACK. */
+const KEYBINDS = '/home/root/.config/lginputhook/keybinds.json';
+let kbStamp = '', kbTaken = false;
+function backTaken() {
+  try {
+    const st = fs.statSync(KEYBINDS), stamp = st.mtimeMs + ':' + st.size;
+    if (stamp !== kbStamp) {
+      kbStamp = stamp;
+      const b = JSON.parse(fs.readFileSync(KEYBINDS, 'utf8'))[String(BACK_CODE)];
+      kbTaken = !!(b && b.action && b.action !== 'passthrough');
+    }
+  } catch (e) { kbStamp = ''; kbTaken = false; }
+  return kbTaken;
+}
+function sendBack() {
+  return luna('luna://com.webos.service.networkinput/sendSpecialKey', { key: 'BACK' }, 2000).then(function (r) {
+    if (r.returnValue === false) log('could not send BACK:', r.errorText);
+    return r;
+  });
+}
+function backPress() {
+  if (backDown && Date.now() - backDownAt < 4000) return;     // a lost release must not block BACK for long
+  backDown = true; backDownAt = Date.now(); holdOpened = 0; holdLost = false;
+  clearTimeout(backTimer);
+  backTimer = setTimeout(function () {
+    backTimer = 0;
+    if (!backDown) return;
+    log('BACK held -> recent apps');
+    openRecentsFromHold();
+  }, cfg.recentsHoldMs);
+}
+function backRelease() {
+  if (!backDown) return;
+  backDown = false;
+  const short = !!backTimer;
+  clearTimeout(backTimer); backTimer = 0;
+  if (short && backTaken()) sendBack();
+  if (holdOpened && holdLost) {
+    log('BACK released after something took the screen away -> recent apps again');
+    openRecentsFromHold();
+  }
+  holdOpened = 0; holdLost = false;
+}
 function onHookLine(line) {
   const m = /state=(\d+) uinput_code=(\d+)/.exec(line);
   if (!m) return;
   const state = +m[1], code = +m[2];
   if (state === 1) noteActivity();
   if (code !== BACK_CODE) return;
-  if (state === 1 && !backDown) {
-    backDown = true;
-    clearTimeout(backTimer);
-    backTimer = setTimeout(function () {
-      backTimer = 0;
-      if (!backDown) return;
-      log('BACK held -> recent apps');
-      if (fwShowing) fwShowing = false;
-      launch(launcherId(), { recents: true, recent: recent });
-    }, cfg.recentsHoldMs);
-  } else if (state === 0) {
-    backDown = false;
-    clearTimeout(backTimer); backTimer = 0;
-  }
+  if (state === 1) backPress(); else if (state === 0) backRelease();
 }
+// The log is watched (inotify: a press is seen at once, which a short BACK now waits for) and also read every 100 ms
+let hookWatch = null;
+function watchHook() {
+  if (hookWatch) return;
+  try {
+    hookWatch = fs.watch(HOOK_LOG, { persistent: false }, function () { readHookLog(); });
+    hookWatch.on('error', function () { unwatchHook(); });
+  } catch (e) { hookWatch = null; }
+}
+function unwatchHook() { if (hookWatch) { try { hookWatch.close(); } catch (e) { /* closed */ } hookWatch = null; } }
 function readHookLog() {
   let st;
-  try { st = fs.statSync(HOOK_LOG); } catch (e) { hookPos = -1; return; }
+  try { st = fs.statSync(HOOK_LOG); } catch (e) { hookPos = -1; unwatchHook(); return; }
+  if (st.ino !== hookIno) { hookIno = st.ino; unwatchHook(); if (hookPos >= 0) hookPos = 0; }  // a new log file: read it from its start
+  watchHook();
   if (hookPos < 0 || st.size < hookPos) { hookPos = st.size; hookRest = ''; return; }   // first look, or the log was restarted
   if (st.size === hookPos) return;
   let fd;
@@ -421,11 +479,42 @@ function subscribe(uri, params, onMsg) {
 }
 subscribe('luna://com.webos.applicationManager/getForegroundAppInfo', {}, function (m) {
   if (typeof m.appId !== 'string' || m.appId === fgApp) return;
+  const prev = fgApp;
   fgApp = m.appId;
+  // during a BACK hold that opened Recently opened: note it if something else takes the screen (logged, to see what webOS does)
+  if (backDown && holdOpened) {
+    log('during the BACK hold:', prev || '?', '->', fgApp, '(' + (Date.now() - holdOpened) + ' ms after opening recent apps)');
+    if (!isLauncher(fgApp)) holdLost = true;
+  }
+  // LG's own screensaver (a clock): Aurora's fireworks take its place, going back to what was on screen
+  if (fgApp === cfg.nativeScreensaverId && cfg.screensaver === 'aurora') {
+    log('LG screensaver opened over', prev || '?', '-> fireworks instead');
+    luna('luna://com.webos.applicationManager/closeByAppId', { id: cfg.nativeScreensaverId });
+    startScreensaver(prev);
+    return;
+  }
   noteRecent(fgApp);
   lastInput = Date.now();
   if (!isLauncher(fgApp)) { ssActive = false; fwShowing = false; }
 });
+
+/* LG's own screensaver (general/screenSaverEnabled, a clock after 3 minutes) is switched off: it used to come up over
+ * Aurora's fireworks. "lgScreensaver": true in config.json gives it back (to the value it had before). Checked again every
+ * 30 minutes in case the TV turns it back on. */
+async function lgScreensaver() {
+  const r = await luna('luna://com.webos.settingsservice/getSystemSettings', { category: 'general', keys: ['screenSaverEnabled'] });
+  const cur = r && r.settings && r.settings.screenSaverEnabled;
+  if (!cur) return;
+  let want = 'off';
+  if (cfg.lgScreensaver) { if (!state.lgScreensaverWas) return; want = state.lgScreensaverWas; }
+  if (cur === want) return;
+  if (want === 'off' && !state.lgScreensaverWas) { state.lgScreensaverWas = cur; saveState(); }
+  const w = await luna('luna://com.webos.settingsservice/setSystemSettings', { category: 'general', settings: { screenSaverEnabled: want } });
+  log('LG screensaver', cur, '->', want, w.returnValue === false ? 'refused: ' + w.errorText : '');
+  if (want !== 'off' && w.returnValue !== false) { delete state.lgScreensaverWas; saveState(); }
+}
+setTimeout(function () { lgScreensaver().catch(function () {}); }, 8000);
+setInterval(function () { lgScreensaver().catch(function () {}); }, 30 * 60000);
 
 let idleBusy = false, mediaWarned = false;
 setInterval(async function () {
@@ -719,6 +808,8 @@ const COMMANDS = {
   },
   // The launcher reports key presses, in case no other activity signal sees them
   'activity': function () { noteActivity(); return { ok: true }; },
+  // The hook's command for BACK (tvctl.sh back): only says aurorad is alive; the press and release come from the hook log
+  'back': function () { return { ok: true, taken: backTaken() }; },
   'wallpaper-next': nextWallpaper
 };
 
@@ -893,11 +984,12 @@ const server = http.createServer(async function (req, res) {
     if (m) {
       const fn = COMMANDS[m[1]];
       if (!fn) return send(res, 404, { error: 'unknown command', commands: Object.keys(COMMANDS) });
-      if (m[1] !== 'activity') log('cmd', m[1]);
+      if (m[1] !== 'activity' && m[1] !== 'back') log('cmd', m[1]);
       // Every remote button closes the fireworks, including those the hook keeps for itself (it delivers them only to us).
       // The button that just opened them is ignored for a moment, and the screensaver buttons decide for themselves.
-      if (fwShowing && m[1] !== 'activity' && m[1].indexOf('screensaver') !== 0 && m[1] !== 'recents' && m[1] !== 'launcher' &&
-          Date.now() - fwShownAt > 800) {
+      // Not BACK: the BACK sent on its release closes them in the launcher itself.
+      if (fwShowing && m[1] !== 'activity' && m[1] !== 'back' && m[1].indexOf('screensaver') !== 0 && m[1] !== 'recents' &&
+          m[1] !== 'launcher' && Date.now() - fwShownAt > 800) {
         await stopScreensaver();
       }
       return send(res, 200, (await fn()) || { ok: true });

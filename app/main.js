@@ -643,6 +643,11 @@
     closeMenu(); hint('');
     L.prev = S.focus;
     S.layers.push(L);
+    if (L.instant) {                       // no slide (Recently opened straight after coming from another app)
+      $('layers').appendChild(L.el);
+      setFocus((L.first && L.el.querySelector(L.first)) || L.el.querySelector('.f'));
+      return L;
+    }
     L.el.classList.add('pre', 'entering');
     $('layers').appendChild(L.el);
     setFocus((L.first && L.el.querySelector(L.first)) || L.el.querySelector('.f'));
@@ -714,16 +719,18 @@
   function ccHintFor(act) { var h = CC_HINTS[act] || ''; return h && h.indexOf('hold') < 0 && act !== 'brightness' && act !== 'screenOff' && act !== 'profile' ? h + CC_MOVABLE : h; }
   function ccHint(act) { if (S.mode !== 'ccmove') $('ccHint').textContent = ccHintFor(act); }
   var ccReturn = null, ccT = 0;
+  /* Opening only takes the drawer's .hidden off (style.css: it slides a picture that is already drawn). The focus ring
+   * is set in the same frame; everything that writes into the drawer (profile, Do Not Disturb, Wi-Fi, sleep, picture)
+   * waits until the slide is over. */
   function openCC() {
     if (S.cc) return;
-    hint(''); ccReturn = S.focus;
-    S.cc = true; $('cc').classList.remove('hidden');
+    if (!$('hint').classList.contains('hidden')) hint('');
+    ccReturn = S.focus;
+    S.cc = true;
     setFocus($('cc').querySelector('.ccRound .f') || $('cc').querySelector('.f'));    // the first round button (your order)
-    hook('ccOpen');
-    // Wi-Fi, sleep and picture are read once the panel has slid in: their answers repaint parts of it, which made the
-    // slide stutter when they arrived mid-way
+    $('cc').classList.remove('hidden');
     clearTimeout(ccT);
-    ccT = setTimeout(function () { if (S.cc) { refreshStatus(); refreshPicture(); } }, 360);
+    ccT = setTimeout(function () { if (S.cc) { hook('ccOpen'); refreshStatus(); refreshPicture(); } }, 340);
   }
   /* Your own order for the control center: hold OK on a tile or a round button, pick Move, then the arrows move it within
    * its group and OK (or BACK) puts it down. The order is kept in the backend's settings (ccOrder) by features.js. */
@@ -1034,6 +1041,10 @@
     if (S.mode === 'fireworks') reportedAt = 0;      // always report the key that closes the screensaver
     reportActivity();
     var k = e.keyCode;
+    if (backGuard) {                                  // the BACK that opened Recently opened is still held (see guarded)
+      if ((k === K.BACK || k === K.ESC) && guarded()) { e.preventDefault(); return; }
+      backGuard = 0;
+    }
     if (hook('introKey')) { e.preventDefault(); S.okDown = k === K.OK; return; }
     if (S.mode === 'fireworks') {
       e.preventDefault();
@@ -1094,6 +1105,7 @@
   });
   document.addEventListener('keyup', function (e) {
     var k = e.keyCode;
+    if (k === K.BACK || k === K.ESC) backGuard = 0;  // let go: BACK works normally again
     if (k !== K.OK) return;
     S.okDown = false;
     var h = S.hold; if (!h) return;
@@ -1230,6 +1242,12 @@
     closeOverlays();
     if (S.view !== 'home') showView('home'); else focusDock();
   }
+  /* Holding BACK in another app opens Recently opened while BACK is still down. Until it is let go (4 s at most), its
+   * auto-repeat must not close the screen again, and webOS's own long-BACK action (it opens Home after about 1.5 s) must
+   * not take it away: both used to make the screen flicker and Recently opened vanish. */
+  var backGuard = 0, shownAt = 0;
+  function guarded() { return backGuard && Date.now() - backGuard < 4000; }
+  function justShown() { return document.hidden || Date.now() - shownAt < 1000; }
   // relaunch: Aurora was already running and was opened again (Home button, BACK out of an app, a remote button)
   function handleParams(p, relaunch) {
     p = fresh(p);
@@ -1241,10 +1259,18 @@
       if (S.cc) closeCC(); else { closeOverlays(); openCC(); }
       return;
     }
-    if (p.recents) { paramsAt = Date.now(); closeOverlays(); hook('openRecents', p.recent); return; }
+    if (p.recents) {
+      paramsAt = Date.now();
+      if (p.hold) backGuard = Date.now();
+      var instant = justShown();             // coming from another app: appear at once, no slide while Aurora is redrawn
+      closeOverlays();
+      hook('openRecents', p.recent, { instant: instant });
+      return;
+    }
     if (p.view && VIEW_IDS[p.view]) { paramsAt = Date.now(); closeOverlays(); showView(p.view); return; }
-    // the Home button, and anything else that opens Aurora: its Home tab
-    if (relaunch || p.home) goHome();
+    // the Home button, and anything else that opens Aurora: its Home tab (not webOS's own long-BACK relaunch, see above)
+    if (p.home) return goHome();
+    if (relaunch && !guarded()) goHome();
   }
   document.addEventListener('webOSRelaunch', function (e) {
     try { window.PalmSystem && window.PalmSystem.activate(); } catch (x) {}
@@ -1261,7 +1287,8 @@
       if (S.mode === 'fireworks') stopFireworks();
       return;
     }
-    if (S.mode !== 'fireworks' && Date.now() - paramsAt > 1500) closeOverlays();
+    shownAt = Date.now();
+    if (S.mode !== 'fireworks' && Date.now() - paramsAt > 1500 && !guarded()) closeOverlays();
     placeClock(false);
     // after the page and whatever opened it (recent apps, control center) have finished sliding in: rebuilding the dock
     // or decoding a wallpaper during the animation is what made it stutter

@@ -139,18 +139,19 @@ body.idle #credit { opacity: .65; }
 .empty { grid-column: 1 / -1; font-size: 22px; opacity: .7; }
 
 /* ---------- control center ---------- */
-/* The control center keeps its own GPU layer, so opening it only moves an already drawn picture (no repaint of the panel
-   or of what is behind it). Shown at once when opening; hidden only after the slide out has finished. */
+/* The control center is a drawer that is always drawn: closed, it waits just past the right edge of the screen (never
+   hidden, never transparent), on its own GPU layer. Opening and closing only slide that finished picture: nothing is
+   drawn again and nothing behind it changes, which is the one thing the TV's GPU does without effort. Before, it was
+   hidden when closed, so every opening first had to draw the whole panel, in the first frames of the slide. */
 #cc {
   position: absolute; top: 28px; right: 28px; width: 440px; padding: 22px; border-radius: 34px; z-index: 15;
   background: rgba(20, 24, 38, .66); transform: translate3d(0, 0, 0);
-  will-change: transform, opacity; contain: layout style; backface-visibility: hidden;
-  transition: transform .34s var(--ease), opacity .22s ease, visibility 0s linear 0s;
+  will-change: transform; contain: layout style; backface-visibility: hidden;
+  transition: transform .3s cubic-bezier(.16, .84, .3, 1);
 }
-#cc.hidden {
-  transform: translate3d(480px, 0, 0); opacity: 0; visibility: hidden; pointer-events: none;
-  transition: transform .28s var(--ease), opacity .2s ease .06s, visibility 0s linear .3s;
-}
+#cc.hidden { transform: translate3d(560px, 0, 0); pointer-events: none; transition: transform .26s cubic-bezier(.5, 0, .75, .4); }
+/* inside the drawer, focus changes at once: an animated focus repainted the drawer every frame while it slid */
+#cc .cbtn, #cc .ccGrid .tile, #cc .slider { transition: none; }
 .ccHead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; }
 #ccTime { font-size: 40px; font-weight: 300; padding-left: 6px; font-variant-numeric: tabular-nums; }
 .ccHeadBtns { display: flex; gap: 12px; }
