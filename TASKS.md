@@ -172,6 +172,37 @@ Plex:
   The first page of every library is cached 60 s after aurorad starts.
 - 🟡 Launcher waits 25 s for Plex answers (was 8 s) and every failure ends on a screen with Try again.
 
+## Round 8 (2026-11-27), v1.5.1, deployed (TV on HDMI 3, untouched)
+
+- ✅ **LG's clock screensaver off**: it is LG's own (`general/screenSaverEnabled` "on", `option/screenSaverTimer` 3 min) and came up over
+  Aurora's fireworks. aurorad switches it off (checked every 30 min; the old value is kept in `state.json` → `lgScreensaverWas`;
+  `"lgScreensaver": true` in config.json gives it back). If `com.webos.app.screensaver` still comes to the front, aurorad closes it and
+  starts the fireworks over what was on screen. Checked on the TV: `LG screensaver on -> off`.
+- 🟡 **Fireworks without trails**: the canvas is cleared every frame (a pixel a spark left is black at once). Smaller bursts (~120-260 px
+  across, 34-56 sparks of 2-3.4 px). Each firework appears at a random place (a 60-150 px rise from a random point). Checked in the
+  browser: at most ~1100 lit pixels at a time in Normal speed.
+- 🟡 **Quick settings drawer**: always drawn, waiting 560 px past the right edge on its own layer (no `visibility`/`opacity` change, so
+  opening never has to draw it first); focus changes inside it are instant; profile/DND/Wi-Fi/picture are written after the slide.
+  Not felt on the TV yet. Note from the WebAppMgr command line: webOS purges a background web app after 10-15 s
+  (`--min-delay-to-purge-after-backgrounded-in-seconds=10`), so Aurora is drawn from scratch whenever it comes back from another app.
+- 🟡 **Recently opened from a BACK hold**: hold time 650 → 450 ms. The launcher ignores the held BACK's auto-repeat and webOS's own
+  relaunch until BACK is let go (4 s at most): both closed the screen right after it opened. It appears at once (no slide) when coming
+  from another app. If webOS's long-BACK action takes the screen to another app while BACK is held, aurorad opens Recently opened
+  again when BACK is let go, and logs what happened (`during the BACK hold: … -> …`).
+- ✅ **BACK taken over, webOS's long-BACK action gone** (tested on the TV with the user's OK). The long-BACK action ("back to the last
+  app" after ~1.5 s) is inside `/usr/bin/surface-manager`, with no setting. Now lginputhook keeps BACK (412 → `tvctl.sh back`) and
+  aurorad decides from the hook log (watched with inotify + read every 100 ms):
+  - short press → one BACK is sent on release with `luna://com.webos.service.networkinput/sendSpecialKey {"key":"BACK"}`
+    (network-input-service's own input device, created at boot: webOS reads it, the hook does not see it, so no loop)
+  - held 450 ms → Recently opened; the app on screen gets no BACK at all (YouTube no longer closes its video on a hold)
+  - aurorad not answering within 1 s (`curl -f`) → `tvctl.sh` sends the BACK itself at once, so BACK keeps working during restarts
+  - To give BACK back to webOS: remove "412" from `tv/keybinds.json` and deploy (`backTaken()` reads that file).
+  Checked on the TV by replaying hook lines: short BACK over the fireworks → back on HDMI 3 within 0.25 s of release; held BACK on
+  HDMI 3 → Recently opened, still there 1.5 s after release. Not yet pressed on the real remote by the user.
+  What did not work: a new uinput device (python3) is never opened by surface-manager (it reads only event0-12 from boot);
+  `/tmp/netinput.pointer.sock` with the text protocol had no visible effect.
+- Note: WebAppMgr runs with `--remote-debugging-port=9998`, but Aurora as `com.webos.app.home` is not listed there (system apps).
+
 ## Ideas / later
 
 - 🟡 Control center from a remote button: `tvctl.sh control-center` works in tests. **Not bound** to a button yet, because the

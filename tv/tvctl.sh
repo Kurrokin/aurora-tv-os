@@ -1,16 +1,20 @@
 #!/bin/sh
 # tvctl.sh <command>  - called by lginputhook "Execute" keybinds
-# commands: bright-up bright-down bright-zero screen-off eco screensaver launcher control-center
+# commands: bright-up bright-down bright-zero screen-off eco screensaver launcher control-center back
 CMD="$1"
 URL="http://127.0.0.1:7777/cmd/$CMD"
+# BACK is kept from the TV by the hook (see "back" in tv/aurorad.js): aurorad gets 1 s to answer, otherwise BACK is sent
+# from here at once, so the button keeps working even while aurorad is restarting or not running
+T=5; [ "$CMD" = back ] && T=1
 if command -v curl >/dev/null 2>&1; then
-  curl -s -m 5 "$URL" >/dev/null && exit 0
+  curl -sf -m $T "$URL" >/dev/null && exit 0          # -f: an older aurorad without the command counts as not answering
 elif command -v wget >/dev/null 2>&1; then
-  wget -q -O /dev/null -T 5 "$URL" && exit 0
+  wget -q -O /dev/null -T $T "$URL" && exit 0
 fi
 # Fallback if aurorad is not running
 L="luna-send -n 1"
 case "$CMD" in
+  back)        $L luna://com.webos.service.networkinput/sendSpecialKey '{"key":"BACK"}' ;;
   screen-off)  $L luna://com.webos.service.tvpower/power/turnOffScreen '{}' ;;
   eco)         $L luna://com.webos.settingsservice/setSystemSettings '{"category":"picture","settings":{"pictureMode":"eco"}}' ;;
   bright-zero) $L luna://com.webos.settingsservice/setSystemSettings '{"category":"picture","settings":{"backlight":0}}' ;;

@@ -23,7 +23,10 @@ Deployed (backend 1.5.0 + app 1.5.0) while the user watched HDMI 3; nothing on s
 TASKS.md "Round 7". The essentials:
 
 * **Buttons now**: Channel ▲/▼ brightness ±5 · Alexa brightness 0/restore · Disney+ (1042) screen off · LG Channels (1043) Eco ↔ Cinema ·
-  Movies (1083) fireworks on/off · Home (773) Aurora's Home tab · Channel List (787) and Guide (362) ignored (one of them is "left of 0").
+  Movies (1083) fireworks on/off · Home (773) Aurora's Home tab · Channel List (787) and Guide (362) ignored (one of them is "left of 0") ·
+  **BACK (412) taken over** (round 8): short = one BACK sent on release through networkinput/sendSpecialKey, hold 450 ms = Recently
+  opened. If BACK ever stops working: check `tvctl.sh back` and `/tmp/aurorad.log` (`could not send BACK`), or remove "412" from
+  `tv/keybinds.json` and deploy. LG's clock screensaver is switched off by aurorad (`lgScreensaver` in config.json).
   Key names come from LG's `/etc/webos-profile/common/profile_keymap.json` on the TV; read it before guessing a code.
 * **Launch parameters carry `_t`** (aurorad `launch()`): the launcher handles a launch once and ignores old ones. webOS replays the
   previous parameters on a relaunch without any; that caused the fireworks after HDMI → Home.

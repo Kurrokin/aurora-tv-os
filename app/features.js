@@ -429,7 +429,7 @@
       return recentIds;
     });
   }
-  var recents = function (list) {
+  var recents = function (list, opts) {
     if (A.topLayer() || S.mode !== 'nav') return;
     A.closeCC();
     if (Array.isArray(list)) { recentIds = list; A.store('recent', list); }
@@ -478,7 +478,7 @@
       card.appendChild(strip);
       help.textContent = 'OK opens · ▲ to the × closes an app · BACK goes back · hold BACK in any app to come here';
       card.appendChild(help);
-      L = A.pushLayer({ el: box, first: '.tile' });
+      L = A.pushLayer({ el: box, first: '.tile', instant: !!(opts && opts.instant) });
       if (!ids.length) empty();
       A.placeGlass();
     }).catch(A.needBackend);

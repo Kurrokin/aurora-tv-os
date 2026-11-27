@@ -14,7 +14,7 @@
 const crypto = require('crypto');
 
 const PRODUCT = 'Aurora';
-const VERSION = '1.5.0';
+const VERSION = '1.5.1';
 const PLEX_TV = 'https://plex.tv';
 const CLIENTS = 'https://clients.plex.tv';
 const DISCOVER = 'https://discover.provider.plex.tv';
