@@ -310,5 +310,7 @@
       return prev ? prev(v) : null;
     };
   })(A.hooks.firstInView);
+  // after "Sync Plex" in the control center: the next visit reads the libraries again (new files show up)
+  A.hooks.plexSynced = function () { P.loadedAt = 0; };
   A.plex = { enter: enter, play: play };
 })();
