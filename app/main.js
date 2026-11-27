@@ -23,7 +23,8 @@
     okDown: false, hold: null, mouseHold: null, swallowClick: false,
     dockOffset: 0,
     pic: { backlight: NaN, pictureMode: '' },
-    walls: { current: '', list: [] }
+    walls: { current: '', list: [] },
+    inputs: [], logos: {}
   };
   var $ = function (id) { return document.getElementById(id); };
   var all = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
@@ -144,7 +145,7 @@
   /* The clock block changes place every 2 minutes (OLED burn-in protection).
      [x, y] are fractions of the free area between the top bar and the dock. */
   var SPOTS = [[0, 0], [1, 1], [0.5, 0], [0, 1], [1, 0], [0.5, 1]];
-  var AREA = { left: 64, top: 130, right: 1856, bottom: 780 };
+  var AREA = { left: 64, top: 130, right: 1856, bottom: 740 };   // ends above the HDMI row
   var spot = -1;
   function placeClock(animate) {
     var next = Math.floor(Date.now() / CLOCK_MOVE_MS) % SPOTS.length;
@@ -209,6 +210,14 @@
       store('weather', w); showWeather(w);
     }).catch(function () {});
   }
+
+  /* ------------------------------------------------------------ HDMI shortcut icons (Aurora's own drawings) */
+  var KIND_ICONS = {
+    ps5: SVG('<path d="M7.5 7h9c3 0 4.5 3 5 7.500.3 2.5-.7 4-2.2 4-1.300 0-2.2-1.200-3.300-3H8c-1.100 1.800-2 3-3.300 3-1.500 0-2.500-1.500-2.200-4C3 10 4.500 7 7.500 7z"/><path d="M7.5 9.8v3.4M5.800 11.5h3.400"/><path d="M15.2 11.5h.01M17.8 11.5h.01"/>'),
+    pc: SVG('<rect x="3" y="4.500" width="18" height="12" rx="1.500"/><path d="M12 16.5v3M8 19.5h8"/>'),
+    streamer: SVG('<rect x="3" y="7" width="18" height="10" rx="3"/><path d="M10.5 9.8l4 2.2-4 2.2z"/><path d="M8 20h8"/>'),
+    hdmi: SVG('<path d="M3 8h18v4l-3 4H6l-3-4z"/><path d="M7 11.500h10"/>')
+  };
 
   /* ------------------------------------------------------------ control-center icons */
   var UI = {
@@ -379,6 +388,62 @@
     toast((i >= 0 ? 'Removed ' : 'Added ') + titleOf(id));
   }
 
+  /* ------------------------------------------------------------ HDMI shortcuts */
+  var KIND_NAMES = { ps5: 'PS5', pc: 'PC', streamer: 'Streamer' };
+  var KIND_CHOICES = [['ps5', 'PS5'], ['pc', 'PC'], ['streamer', 'Streamer'], ['tv', 'TV’s own icon'], ['hdmi', 'HDMI'], ['auto', 'Automatic']];
+  function inputById(id) { return S.inputs.filter(function (x) { return x.id === id; })[0]; }
+  function inputName(i) { return KIND_NAMES[i.shown] || i.label || 'HDMI ' + i.port; }
+  function inputChip(id) { return all('#hdmiRow .hdmi').filter(function (c) { return c.dataset.input === id; })[0]; }
+  // picture for a shortcut: your own image file, else the TV's icon (when chosen), else Aurora's drawing
+  function inputIcon(i, box) {
+    var drawn = KIND_ICONS[i.shown] || KIND_ICONS.hdmi;
+    var src = S.logos[i.shown] || (i.shown === 'tv' ? i.tvIcon : '');
+    if (!src) { box.innerHTML = drawn; return; }
+    var img = document.createElement('img'); img.alt = ''; img.src = src.charAt(0) === '/' ? API + src : src;
+    img.onerror = function () { box.innerHTML = drawn; };
+    box.appendChild(img);
+  }
+  function renderInputs() {
+    var row = $('hdmiRow');
+    var had = S.focus && row.contains(S.focus) ? S.focus.dataset.input : null;
+    row.innerHTML = '';
+    S.inputs.filter(function (i) { return !i.hidden; }).forEach(function (i) {
+      var c = document.createElement('div'); c.className = 'hdmi f'; c.dataset.input = i.id;
+      var ico = document.createElement('div'); ico.className = 'ico'; inputIcon(i, ico);
+      var txt = document.createElement('div'); txt.className = 'txt';
+      var name = document.createElement('div'); name.className = 'name'; name.textContent = inputName(i);
+      var port = document.createElement('div'); port.className = 'port'; port.textContent = 'HDMI ' + i.port;
+      if (i.connected === true) { var dot = document.createElement('span'); dot.className = 'dot'; port.appendChild(dot); }
+      txt.appendChild(name); txt.appendChild(port); c.appendChild(ico); c.appendChild(txt); row.appendChild(c);
+    });
+    if (had) { if (inputChip(had)) setFocus(inputChip(had)); else focusDock(); }
+  }
+  function applyInputs(r) {
+    if (!r || !r.inputs) return;
+    S.inputs = r.inputs; S.logos = r.logos || {};
+    store('inputs', { inputs: S.inputs, logos: S.logos });
+    renderInputs();
+  }
+  function loadInputs() {
+    return api('/inputs').then(function (r) {
+      if (S.mode !== 'menu') applyInputs(r);
+    }).catch(function () {});
+  }
+  function changeInput(change) { api('/inputs', change).then(applyInputs).catch(needBackend); }
+  function openInputMenu(el) {
+    var i = inputById(el.dataset.input); if (!i) return;
+    var items = [{ k: 'open', t: 'Open', icon: MI.open }];
+    KIND_CHOICES.forEach(function (c) {
+      if (c[0] === 'tv' && !i.tvIcon) return;
+      items.push({ k: 'kind', v: c[0], t: c[1] + (i.kind === c[0] ? '  ✓' : ''), icon: KIND_ICONS[c[0]] || KIND_ICONS.hdmi });
+    });
+    var hidden = S.inputs.filter(function (x) { return x.hidden; }).length;
+    if (S.inputs.length - hidden > 1) items.push({ k: 'hide', t: 'Hide this shortcut', icon: MI.remove });   // keep at least one
+    if (hidden) items.push({ k: 'unhide', t: 'Show hidden inputs', icon: MI.add });
+    S.menuInput = i.id;
+    showMenu(el, 'HDMI ' + i.port, items);
+  }
+
   /* ------------------------------------------------------------ launching */
   // resolves true when webOS accepted the launch
   function tryLaunch(id, params) {
@@ -456,7 +521,12 @@
     else if ($('dock').contains(f)) {
       if (dir === 'left') target = f.previousElementSibling;
       else if (dir === 'right') target = f.nextElementSibling;
+      else if (dir === 'up') target = $('hdmiRow').firstElementChild ? nearest(f, all('#hdmiRow .f'), 'up') || $('hdmiRow').firstElementChild : activeTab();
+    } else if ($('hdmiRow').contains(f)) {
+      if (dir === 'left') target = f.previousElementSibling;
+      else if (dir === 'right') target = f.nextElementSibling;
       else if (dir === 'up') target = activeTab();
+      else return focusDock();
     } else if (f.closest('#top')) {
       if (dir === 'down') return focusFirstInView();
       target = nearest(f, all('#top .f'), dir);
@@ -605,6 +675,7 @@
     if (el.id === 'qsBtn') return openCC();
     if (el.id === 'dockAdd') return startPicking();
     if (el.dataset.act) return ACTIONS[el.dataset.act]();
+    if (el.dataset.input) return launchFirst([el.dataset.input], inputName(inputById(el.dataset.input)));
     if (el.dataset.wall) return changeWallpaper({ id: el.dataset.wall });
     if (el.dataset.app) {
       if (S.picking && el.closest('#appGrid')) return toggleDock(el.dataset.app);
@@ -615,6 +686,7 @@
   function holdAction(el) {
     if (!el) return null;
     if (el.dataset.app && !(S.picking && el.closest('#appGrid'))) return function () { openMenu(el); };
+    if (el.dataset.input) return function () { openInputMenu(el); };
     if (el.dataset.act === 'wallpaper') return function () { ACTIONS.walls(); };
     return null;
   }
@@ -628,17 +700,22 @@
   };
   function openMenu(el) {
     var id = el.dataset.app, inDock = $('dock').contains(el), docked = S.dock.indexOf(id) >= 0;
-    setFocus(el);
-    S.menuAppId = id; S.menuSel = 0; S.mode = 'menu';
-    S.menuItems = inDock
+    S.menuAppId = id;
+    var items = inDock
       ? [{ k: 'open', t: 'Open' }, { k: 'move', t: 'Move' }, { k: 'remove', t: 'Remove from dock' }, { k: 'add', t: 'Add apps…' }]
       : [{ k: 'open', t: 'Open' }, docked ? { k: 'remove', t: 'Remove from dock' } : { k: 'dockadd', t: 'Add to dock' }];
+    items.forEach(function (it) { it.icon = MI[it.k === 'dockadd' ? 'add' : it.k]; });
+    showMenu(el, titleOf(id), items);
+  }
+  function showMenu(el, heading, items) {
+    setFocus(el);
+    S.menuItems = items; S.menuSel = 0; S.mode = 'menu';
     var m = $('menu');
     m.innerHTML = '';
-    var title = document.createElement('div'); title.className = 'mtitle'; title.textContent = titleOf(id); m.appendChild(title);
+    var title = document.createElement('div'); title.className = 'mtitle'; title.textContent = heading; m.appendChild(title);
     S.menuItems.forEach(function (it, i) {
       var row = document.createElement('div'); row.className = 'mi'; row.dataset.i = i;
-      row.innerHTML = MI[it.k === 'dockadd' ? 'add' : it.k] + '<span>' + it.t + '</span>';
+      row.innerHTML = it.icon + '<span>' + it.t + '</span>';
       m.appendChild(row);
     });
     paintMenu();
@@ -651,8 +728,17 @@
   function paintMenu() { all('#menu .mi').forEach(function (el, i) { el.classList.toggle('sel', i === S.menuSel); }); }
   function closeMenu() { $('menu').classList.add('hidden'); if (S.mode === 'menu') S.mode = 'nav'; }
   function menuPick() {
-    var k = S.menuItems[S.menuSel].k, id = S.menuAppId;
+    var item = S.menuItems[S.menuSel], k = item.k, id = S.menuAppId;
     closeMenu();
+    if (S.focus && S.focus.dataset.input) {
+      if (k === 'open') activate(S.focus);
+      else if (k === 'kind') changeInput({ id: S.menuInput, kind: item.v });
+      else if (k === 'hide') changeInput({ id: S.menuInput, hidden: true });
+      else if (k === 'unhide') S.inputs.filter(function (x) { return x.hidden; })
+        .reduce(function (p, x) { return p.then(function () { return api('/inputs', { id: x.id, hidden: false }).then(applyInputs); }); }, Promise.resolve())
+        .catch(needBackend);
+      return;
+    }
     if (k === 'open') { pulse(S.focus); launch(id); }
     else if (k === 'move') {
       S.mode = 'move'; dockTile(id).classList.add('moving');
@@ -826,7 +912,7 @@
     if (S.mode === 'fireworks') return dismissFireworks();
     if (S.mode !== 'nav' || S.cc) return;
     if (S.view === 'home') {
-      if ($('dock').contains(S.focus)) navigate(e.deltaY > 0 ? 'right' : 'left'); else focusDock();
+      if ($('dock').contains(S.focus) || $('hdmiRow').contains(S.focus)) navigate(e.deltaY > 0 ? 'right' : 'left'); else focusDock();
     } else viewEl().querySelector('.gridWrap').scrollTop += e.deltaY;
   }, { passive: true });
 
@@ -861,6 +947,7 @@
     } else { renderDock(); paintAppGrid(); }
   }
   function refresh() {
+    loadInputs();
     return fetchAll().then(function (r) {
       if (S.mode === 'move' || S.mode === 'menu') return;   // don't change the dock under the user's hands
       indexApps(r[0].apps || []);
@@ -910,6 +997,8 @@
     document.querySelector('#cc .cbtn[data-act="' + a + '"]').innerHTML = UI[a];
   });
   indexApps(load('apps', []));
+  var cachedInputs = load('inputs', null);
+  if (cachedInputs) { S.inputs = cachedInputs.inputs || []; S.logos = cachedInputs.logos || {}; renderInputs(); }
   S.dock = load('dock', []);
   document.body.dataset.view = 'home';
   all('#tabs .tab')[0].classList.add('on');
