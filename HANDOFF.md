@@ -1,6 +1,6 @@
 # Handoff: Aurora TV OS
 
-_Last updated: 2026-11-27 (round 10, v1.6.0 on the TV and on GitHub `main`)_
+_Last updated: 2026-11-27 (v1.6.1 local build, v1.6.0 on the TV and on GitHub `main`)_
 
 This file tells whoever picks this up next (a person or an AI session) where things stand.
 **Read [RULES.md](RULES.md) first.** For what to do next, see [TASKS.md](TASKS.md) ("Open: next round" at the top). For how the parts
@@ -8,6 +8,9 @@ fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [R
 
 ## Where things stand (latest first)
 
+* **v1.6.1 is built locally.** Selecting **TV** in the header opens Watched in LG Web Browser. Desktop Chrome verified remote and
+  pointer activation using read-only startup data from the TV backend and a stub for launches. Read-only checks confirmed the LG C4
+  has the browser installed and can reach the site over HTTPS. Playback on the TV is unverified.
 * **v1.6.0 (rounds 9-10)** is deployed and pushed. New since round 7: BACK takeover (short = BACK sent on release, hold = Recently
   opened; webOS's long-BACK action can no longer fire), LG's clock screensaver off, fireworks without trails, the control center as an
   overlay app `com.aurora.cc` over any app (Settings button), many launcher settings (weather place, profiles on/off, screensaver time,

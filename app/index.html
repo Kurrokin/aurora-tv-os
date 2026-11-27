@@ -15,7 +15,7 @@
     <nav id="tabs" class="glass pill">
       <div class="tab f" data-view="home">Home</div>
       <div class="tab f" data-view="plex">PC</div>
-      <div class="tab f" data-view="tv">TV</div>
+      <button id="tvTab" class="tab f" type="button" aria-label="TV, open Watched">TV</button>
       <div class="tab f" data-view="apps">Apps</div>
       <div class="tab f" data-view="walls">Wallpapers</div>
     </nav>
@@ -48,11 +48,6 @@
   <section id="viewWalls" class="view hidden">
     <h2 class="viewTitle">Bing wallpapers <span class="sub">OK sets the wallpaper</span></h2>
     <div class="gridWrap"><div id="wallGrid" class="grid walls"></div></div>
-  </section>
-
-  <!-- TV (empty for now) -->
-  <section id="viewTv" class="view hidden">
-    <div class="placeholder"><div class="phIcon" data-icon="picture"></div><h2>TV</h2><p>Nothing here yet.</p></div>
   </section>
 
   <!-- PLEX (app/plex.js) -->

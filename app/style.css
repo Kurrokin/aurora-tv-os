@@ -33,6 +33,7 @@ body:not([data-view="home"]) #shade { background: rgba(6, 8, 18, .78); }
 #top { position: absolute; left: 0; right: 0; top: 34px; height: 60px; z-index: 5; }
 #tabs { position: absolute; left: 50%; transform: translateX(-50%); display: flex; gap: 4px; padding: 6px; height: 60px; }
 .tab { padding: 0 26px; border-radius: 100px; font-size: 20px; line-height: 46px; opacity: .82; transition: background .15s, color .15s, opacity .15s; }
+button.tab { border: 0; background: transparent; color: inherit; font-family: inherit; }
 .tab.on { background: rgba(255,255,255,.18); opacity: 1; }
 .tab.focus { background: rgba(255,255,255,.94); color: #10131c; opacity: 1; }
 #topRight { position: absolute; right: 56px; top: 0; display: flex; gap: 14px; }

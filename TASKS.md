@@ -2,6 +2,11 @@
 
 Status: ✅ done and verified on the TV · 🟡 done in code, not deployed or not verified · 🔨 in progress · ⬜ not started · ⛔ declined
 
+## TV header shortcut (v1.6.1)
+
+- 🟡 **TV** opens Watched in LG Web Browser. Remote and pointer activation, retry and the direct Luna fallback passed a desktop
+  browser check. The LG C4 has the browser installed and can reach Watched over HTTPS. On-TV playback is unverified.
+
 ## Open: next round (added 2026-11-27, not started; the user said not to start them yet)
 
 - ⬜ **Fix: the screensaver starts while a film or YouTube is playing.** While watching, the TV switches to the launcher and then the

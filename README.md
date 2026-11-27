@@ -105,6 +105,10 @@ Sign-in by code at plex.tv/link. Libraries in this order by default: Torrents, T
 libraries or to Plex's search. Posters are kept on the TV. If the TV cannot reach the server PC on the home network, Plex's relay is
 used (slow, 720p) and a note says so.
 
+### TV shortcut
+Select **TV** in the header to open [Watched](https://watched.cx/) in the LG Web Browser. The browser loads Watched's own interface
+and player over HTTPS. Aurora needs no API key for this shortcut. Press **Home** to return to Aurora.
+
 ### Other features
 * **“hello” greeting** at start. Any key skips it; it can be turned off.
 * **Notification banners:** weather, strong wind in the forecast (not an official warning) and newly installed apps.
