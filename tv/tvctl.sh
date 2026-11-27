@@ -1,6 +1,6 @@
 #!/bin/sh
 # tvctl.sh <command>  - called by lginputhook "Execute" keybinds
-# commands: bright-up bright-down bright-zero screen-off eco screensaver launcher
+# commands: bright-up bright-down bright-zero screen-off eco screensaver launcher control-center
 CMD="$1"
 URL="http://127.0.0.1:7777/cmd/$CMD"
 if command -v curl >/dev/null 2>&1; then

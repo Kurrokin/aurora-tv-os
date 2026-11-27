@@ -7,6 +7,7 @@ tv/         runs on the TV as root
   tvctl.sh         button actions, called by lginputhook
   config.json      idle time, screensaver type, weather city, brightness step...
   hosts-block.txt  ACR / tracking domains
+  debloat.sh/.conf optional manual debloat (see HANDOFF.md before using)
   init.d/aurora    Homebrew Channel boot script: hosts block + starts aurorad
   install.sh       installer run on the TV by deploy.ps1
 build.sh    rebuilds the IPK (Git Bash)
@@ -64,7 +65,8 @@ in `tv/config.json`, then redeploy (deploying overwrites the TV's copy).
   * In Apps: Open, Add to / Remove from dock.
   * **Add apps…** opens the Apps view, where OK adds or removes an app. BACK finishes.
 * **Control center**: picture mode and brightness (◀ ▶), network, Eco, screensaver, wallpaper (OK = next, hold = gallery),
-  screen off, settings, inputs, apps, wallpapers and LG Home.
+  sleep timer, screen off, settings, inputs, apps, wallpapers and LG Home.
+* `tvctl.sh control-center` can be bound to a remote button. It opens the control center when Aurora is in front, otherwise TV settings.
 * The wallpaper is Bing's image of the day (1080p). It's checked every 30 min. One you pick stays until Bing's next daily image.
 * The clock moves every 2 minutes to protect the OLED panel.
 * Weather uses Open-Meteo for the city in `config.json` (Tel Aviv by default).

@@ -31,17 +31,28 @@ Status: ✅ done and verified on the TV · 🟡 done in code, not deployed or no
   - ✅ `index.next.html` is now `index.html`
   - ⬜ deploy, then run the TV checklist in HANDOFF.md
 - 🟡 Wallpaper swap backend (`POST /wallpaper`, `GET /wallpapers`)
-- ⬜ **Debloat** — waiting for the user to approve the list. Plan:
-  - User apps (can be uninstalled; back up the app folder to `/media/developer/aurora/backup/<id>.tar.gz` first):
-    Apple TV, Disney+ (two copies: `disneyplus` and `com.disney.disneyplus-prod`), PlxNative, Watched Stream, Homebrew Channel Updater
-  - Built-in LG apps can't be uninstalled (read-only `/usr`). Option: hide/disable at boot by bind-mounting, fully reversible.
-    Candidates: ad overlays (`adapp`, `adoverlay*`, `adhdmi1-4`, `overlaycontainer*`, `videoads`), food-delivery overlays,
-    `aipromotion`, `sportsalarm`, `store-demo`, `sync-demo`, `helpandtips`, `homeoffice`, `seniorhome`, `kidshome`,
-    `livedmost`, `liveginga`, `crb`, `masterbrand`, `lifeonscreen` (LG Gallery+), `sportsteamsettings`, `homeconnect`
+- 🟡 **Debloat**: script written (`tv/debloat.sh` + `tv/debloat.conf`), tested on a fake filesystem only, **never run on the TV**
+  - ⬜ run `debloat.sh plan` on the TV and review the matches
+  - ⬜ **user approves the list**
+  - ⬜ `debloat.sh apply --yes`, reboot, check that everything still works
+  - User apps in the list (backed up to `/media/developer/aurora/backup/`, then uninstalled): Apple TV, Disney+ (two copies),
+    PlxNative, Watched Stream, Homebrew Channel Updater
+  - Built-in LG apps (hidden with a bind mount, reversible): ad overlays, `aipromotion`, `sportsalarm`, `store-demo`, `sync-demo`,
+    `helpandtips`, `homeoffice`, `seniorhome`, `kidshome`, `livedmost`, `liveginga`, `crb`, `masterbrand`, `lifeonscreen`,
+    `sportsteamsettings`, `homeconnect`. "Food-delivery overlays" are **not** in the list: their app IDs aren't known.
 - ⛔ Movie/TV search header playing from watched.cx (unlicensed streaming). Offered instead: search that opens Jellyfin / official apps.
 
 ## Ideas / later
 
-- Map the gear/Settings button to open Aurora's control center when Aurora is in front
-- Sleep timer tile in the control center
-- Per-app idle exceptions in `config.json` (`idleIgnoreApps`)
+- 🟡 Control center from a remote button: `tvctl.sh control-center` works in tests. **Not bound** to a button yet, because the
+  Settings/gear button ID is unknown (read it from the hook log, then add it to `tv/keybinds.json`)
+- 🟡 Sleep timer tile in the control center
+- 🟡 Per-app idle exceptions: `idleIgnoreApps` in `tv/config.json` (list of app IDs)
+
+## Waiting on the user (needs the TV or a decision)
+
+1. Deploy (`sh build.sh`, then `.\deploy.ps1`) and run the TV checklist in HANDOFF.md
+2. Press LIST, LG Channels and Movies to confirm those bindings
+3. Turn off **Live Plus** in the TV menu
+4. Approve the debloat list
+5. Decide whether to add search that opens Jellyfin / official apps

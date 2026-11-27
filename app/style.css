@@ -137,6 +137,7 @@ body.idle #credit { opacity: .65; }
   display: flex; align-items: center; gap: 10px; padding: 0 12px; height: 86px; border-radius: 22px;
   background: var(--soft); transition: transform .2s var(--ease), background .15s;
 }
+.ccGrid .tile.wide { grid-column: 1 / -1; height: 70px; }
 .ccGrid .tile.big { grid-column: 1 / -1; height: 124px; flex-direction: column; align-items: flex-start; justify-content: center; gap: 4px; padding: 0 24px; position: relative; background: rgba(61,139,255,.55); }
 .bigIcon { position: absolute; right: 24px; top: 36px; }
 .bigIcon svg { width: 52px; height: 52px; }

@@ -6,9 +6,11 @@ BASE=/media/developer/aurora
 mkdir -p "$BASE" /var/lib/webosbrew/init.d
 node --check "$SRC/tv/aurorad.js" || { echo "aurorad.js has a syntax error - nothing changed"; exit 1; }
 cp "$SRC/tv/aurorad.js" "$SRC/tv/tvctl.sh" "$SRC/tv/hosts-block.txt" "$BASE/"
+# Copied only, never run from here: debloating is a separate, manual step
+cp "$SRC/tv/debloat.sh" "$SRC/tv/debloat.conf" "$BASE/"
 [ -f "$BASE/config.json" ] && cp "$BASE/config.json" "$BASE/config.json.bak"
 cp "$SRC/tv/config.json" "$BASE/"
-chmod +x "$BASE/tvctl.sh"
+chmod +x "$BASE/tvctl.sh" "$BASE/debloat.sh"
 # Remote button bindings for lginputhook (it reloads the file on change)
 mkdir -p /home/root/.config/lginputhook
 cp "$SRC/tv/keybinds.json" /home/root/.config/lginputhook/keybinds.json

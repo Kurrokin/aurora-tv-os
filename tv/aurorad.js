@@ -173,6 +173,34 @@ async function startScreensaver(returnTo) {
   return launch(cfg.launcherId, { fireworks: true, returnTo: returnTo || '' });
 }
 
+/* ---------------------------------------------------------- sleep timer */
+// Kept in memory only: restarting aurorad (or the TV) cancels it.
+const SLEEP_MAX_MINUTES = 240;
+let sleepAt = 0, sleepTimer = 0, sleepWarnTimer = 0;
+function sleepInfo() {
+  return { minutesLeft: sleepAt ? Math.max(1, Math.ceil((sleepAt - Date.now()) / 60000)) : 0 };
+}
+async function powerOff() {
+  let r = await luna('luna://com.webos.service.tvpower/power/turnOff', { reason: 'remoteKey' });
+  if (!r.returnValue) r = await luna('luna://com.webos.service.tv.power/turnOff', {});
+  if (!r.returnValue) {
+    log('power off failed, turning the screen off instead:', r.errorText);
+    r = await screenOff();
+  }
+  return r;
+}
+function setSleep(minutes) {
+  clearTimeout(sleepTimer); clearTimeout(sleepWarnTimer);
+  sleepAt = 0;
+  if (!(minutes > 0)) return sleepInfo();
+  const ms = Math.min(SLEEP_MAX_MINUTES, minutes) * 60000;
+  sleepAt = Date.now() + ms;
+  if (ms > 60000) sleepWarnTimer = setTimeout(function () { toast('Sleep timer: TV turns off in 1 minute'); }, ms - 60000);
+  sleepTimer = setTimeout(function () { sleepAt = 0; log('sleep timer expired'); powerOff(); }, ms);
+  log('sleep timer set:', minutes, 'min');
+  return sleepInfo();
+}
+
 /* ---------------------------------------------------------- input / idle */
 let lastInput = Date.now();
 const opened = new Set();
@@ -214,6 +242,12 @@ function scanInputs() {
 scanInputs();
 setInterval(scanInputs, 10000); // Magic Remote reconnects create new devices
 
+// The user did something: restart the idle timer
+function noteActivity() {
+  lastInput = Date.now(); ssActive = false;
+  if (screenOffLatch && Date.now() - latchAt > 1500) { screenOffLatch = false; log('key pressed -> screen-off latch released'); }
+}
+
 // Activity signal #2: lginputhook logs every remote button press (more reliable than /dev/input)
 const HOOK_LOG = '/tmp/lginput-hook-lginput2.log';
 let hookSize = -1;
@@ -221,8 +255,7 @@ setInterval(function () {
   let sz = -1;
   try { sz = fs.statSync(HOOK_LOG).size; } catch (e) {}
   if (hookSize >= 0 && sz !== hookSize) {
-    lastInput = Date.now(); ssActive = false;
-    if (screenOffLatch && Date.now() - latchAt > 1500) { screenOffLatch = false; log('key pressed -> screen-off latch released'); }
+    noteActivity();
   }
   hookSize = sz;
 }, 700);
@@ -425,6 +458,12 @@ const COMMANDS = {
   'eco': toggleEco,
   'screensaver': function () { return startScreensaver(fgApp); },
   'launcher': function () { return launch(cfg.launcherId, {}); },
+  // For a remote button: Aurora's control center when Aurora is in front, otherwise the TV settings
+  'control-center': function () {
+    return fgApp === cfg.launcherId ? launch(cfg.launcherId, { controlCenter: true }) : launch('com.palm.app.settings', {});
+  },
+  // The launcher reports key presses, in case no other activity signal sees them
+  'activity': function () { noteActivity(); return { ok: true }; },
   'wallpaper-next': nextWallpaper
 };
 
@@ -504,8 +543,14 @@ const server = http.createServer(async function (req, res) {
       const w = await luna('luna://com.webos.service.connectionmanager/getStatus', {}, 3000);
       const wifi = w && w.wifi ? { on: w.wifi.state === 'connected', ssid: (w.wifi.ssid || '') } : { on: false, ssid: '' };
       const wired = !!(w && w.wired && w.wired.state === 'connected');
-      return send(res, 200, { wifi: wifi, wired: wired, screensaverSeconds: cfg.idleSeconds });
+      return send(res, 200, { wifi: wifi, wired: wired, screensaverSeconds: cfg.idleSeconds, sleep: sleepInfo() });
     }
+    if (u.pathname === '/sleep' && req.method === 'POST') {
+      const b = await readBody(req);
+      if (!b || typeof b.minutes !== 'number') return send(res, 400, { error: 'expected {minutes}' });
+      return send(res, 200, setSleep(b.minutes));
+    }
+    if (u.pathname === '/sleep') return send(res, 200, sleepInfo());
     if (u.pathname === '/wallpaper.jpg') {
       if (!wpMeta) return send(res, 404, { error: 'no wallpaper yet' });
       return sendFile(res, wpMeta.file);
@@ -515,7 +560,7 @@ const server = http.createServer(async function (req, res) {
     if (m) {
       const fn = COMMANDS[m[1]];
       if (!fn) return send(res, 404, { error: 'unknown command', commands: Object.keys(COMMANDS) });
-      log('cmd', m[1]);
+      if (m[1] !== 'activity') log('cmd', m[1]);
       return send(res, 200, (await fn()) || { ok: true });
     }
     send(res, 404, { error: 'not found' });

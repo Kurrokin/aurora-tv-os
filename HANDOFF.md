@@ -47,7 +47,9 @@ The UI rewrite is finished (app version 1.1.0). It was tested only in desktop he
 | Everything smaller + clock moves every 2 minutes | Done. The clock cycles through 6 spots. |
 | New look from the reference video | Done: pill tabs, frosted dock, Apps and Wallpapers views, control center. Compare with the video on the real TV. |
 | Control-center wallpaper button (OK = next, hold = gallery) | Done. |
-| Debloat unimportant apps, with backups | **Not started.** Needs the user to approve a list first (see TASKS.md). |
+| Debloat unimportant apps, with backups | **Script written, never run on the TV.** Needs the user to approve the list (see below). |
+| Sleep timer tile (idea list) | Done. |
+| Control center from a remote button (idea list) | Command done; no button bound yet. |
 | Header with movie/TV search that plays from watched.cx | **Declined.** watched.cx streams current movies, shows and live TV for free with no account, i.e. unlicensed content; we won't build scraping/playback for it. Legit alternative offered: search that hands off to Jellyfin (the user has it) or to the official app. Waiting on the user. |
 
 ### Check on the TV after deploying
@@ -60,6 +62,24 @@ The UI rewrite is finished (app version 1.1.0). It was tested only in desktop he
 4. Settings / Network (`com.palm.app.settings`) and LG Home (`com.webos.app.home`) buttons.
 5. Scrolling smoothness with the three blurred surfaces (tabs, dock, control center).
 6. Real app icons in the 16:9 tiles (tests used letter placeholders).
+7. Sleep timer: set 15 min and check that the TV powers off. The power-off calls are unverified; if both fail, only the screen
+   turns off (see `/tmp/aurorad.log`).
+8. The reference video has not been compared with the new design.
+
+### Debloat (only after the user approves)
+
+```sh
+# on the TV as root, after deploying
+/media/developer/aurora/debloat.sh plan         # changes nothing; check every line
+/media/developer/aurora/debloat.sh apply --yes  # backs up + uninstalls "user" apps, hides "builtin" ones
+/media/developer/aurora/debloat.sh restore      # un-hides built-ins
+```
+
+* Edit `tv/debloat.conf` to keep something (deploying overwrites the TV's copy).
+* Backups hold app files only, not logins or app data. Uninstalled apps must be reinstalled from the store; a backup is not a one-step restore.
+* Unverified on webOS: whether bind-mounted built-ins also disappear from the app list, and the store-app `remove` call.
+* If something breaks after a reboot: `touch /media/developer/aurora/debloat.off` and reboot.
+* `homeconnect` is hidden by the list, and the Inputs button may use it as its fallback.
 
 The reference video is on the user's Desktop (`m2-res_1080p.mp4`, 78 s, not in this repo). Key frames: a frosted pill tab bar
 centered at the top with a time pill + avatar on the right; a frosted bottom bar of wide app tiles; a right-side control center

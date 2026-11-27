@@ -6,6 +6,7 @@
   var K = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, OK: 13, BACK: 461, ESC: 27, BKSP: 8 };
   var LONG_MS = 550;
   var CLOCK_MOVE_MS = 2 * 60 * 1000;
+  var SLEEP_STEPS = [0, 15, 30, 60, 90, 120];    // minutes
   var PICTURE_MODES = ['standard', 'eco', 'cinema', 'filmMaker', 'game', 'sports', 'vivid'];
   var MODE_NAMES = { standard: 'Standard', eco: 'Eco', cinema: 'Cinema', filmMaker: 'Filmmaker', game: 'Game Optimizer', sports: 'Sports', vivid: 'Vivid' };
 
@@ -218,6 +219,7 @@
     spark: SVG('<path d="M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/>'),
     image: SVG('<rect x="3" y="4.5" width="18" height="15" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M4 17.5l5-5 4 4 3-3 4 4"/>'),
     sun: ICONS.sun,
+    moon: ICONS.moon,
     screenOff: SVG('<path d="M12 3v8M7 6.5a8 8 0 1 0 10 0"/>'),
     settings: SVG('<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>'),
     input: SVG('<path d="M10 4h8a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-8M3 12h11M10.5 8l4 4-4 4"/>'),
@@ -492,7 +494,7 @@
   /* ------------------------------------------------------------ control center */
   var CC_HINTS = {
     pictureMode: '◀ ▶ changes the picture mode', brightness: '◀ ▶ changes the brightness',
-    wallpaper: 'OK next wallpaper · hold for the gallery', screenOff: 'Screen off', settings: 'Settings',
+    wallpaper: 'OK next wallpaper · hold for the gallery', sleep: 'OK sets when the TV turns off', screenOff: 'Screen off', settings: 'Settings',
     wifi: 'Open settings', eco: 'Eco picture mode on / off', screensaver: 'Start the fireworks now',
     input: 'Inputs', apps: 'All apps', walls: 'Wallpapers', home: 'LG Home'
   };
@@ -554,8 +556,26 @@
   }
   function needBackend() { toast('This needs the Aurora backend'); }
   function cmd(name) { return api('/cmd/' + name).catch(needBackend); }
+  var sleepStep = 0, sleepSeq = 0;
+  function paintSleep(left) {
+    $('ccSleep').textContent = left ? 'Off in ' + left + ' min' : 'Off';
+    document.querySelector('#cc [data-act="sleep"]').classList.toggle('on', !!left);
+  }
+  function cycleSleep() {
+    var prevStep = sleepStep, seq = ++sleepSeq;
+    sleepStep = (sleepStep + 1) % SLEEP_STEPS.length;
+    api('/sleep', { minutes: SLEEP_STEPS[sleepStep] }).then(function (r) {
+      if (!r || typeof r.minutesLeft !== 'number') throw new Error('old backend');
+      if (seq === sleepSeq) paintSleep(r.minutesLeft);
+    }).catch(function () { sleepStep = prevStep; needBackend(); });
+  }
   function refreshStatus() {
+    var seq = sleepSeq;
     api('/status').then(function (s) {
+      if (s.sleep && seq === sleepSeq) {
+        paintSleep(s.sleep.minutesLeft);
+        if (!s.sleep.minutesLeft) sleepStep = 0;
+      }
       var on = s.wired || (s.wifi && s.wifi.on);
       $('ccNet').textContent = s.wired ? 'Wired' : s.wifi && s.wifi.on ? (s.wifi.ssid || 'Wi-Fi') : 'Offline';
       document.querySelector('#cc [data-act="wifi"]').classList.toggle('on', !!on);
@@ -568,6 +588,7 @@
     wifi: function () { closeCC(); launchFirst(['com.palm.app.settings'], 'Settings'); },
     eco: function () { picSeq++; cmd('eco').then(refreshPicture); },
     screensaver: function () { closeCC(); startFireworks(''); },
+    sleep: cycleSleep,
     wallpaper: function () { changeWallpaper({ next: true }); },
     pictureMode: function () { cycleMode(1); },
     brightness: function () {},
@@ -684,7 +705,13 @@
   }
 
   /* ------------------------------------------------------------ input */
-  var idleT = 0;
+  var idleT = 0, reportedAt = 0;
+  // tell the backend the user is active, so its idle screensaver doesn't start while they use Aurora
+  function reportActivity() {
+    if (direct || Date.now() - reportedAt < 3000) return;
+    reportedAt = Date.now();
+    api('/cmd/activity').catch(function () {});
+  }
   function poke() {
     document.body.classList.remove('idle');
     clearTimeout(idleT); idleT = setTimeout(function () { document.body.classList.add('idle'); }, 20000);
@@ -693,6 +720,8 @@
 
   document.addEventListener('keydown', function (e) {
     poke();
+    if (S.mode === 'fireworks') reportedAt = 0;      // always report the key that closes the screensaver
+    reportActivity();
     var k = e.keyCode;
     if (S.mode === 'fireworks') {
       e.preventDefault();
@@ -760,6 +789,8 @@
   document.addEventListener('mousedown', function (e) {
     poke();
     S.swallowClick = false;
+    if (S.mode === 'fireworks') reportedAt = 0;
+    reportActivity();
     if (S.mode === 'fireworks') { S.swallowClick = true; dismissFireworks(); return; }
     if (e.button !== 0) return;
     if (S.mode === 'menu') { if (!$('menu').contains(e.target)) { closeMenu(); S.swallowClick = true; } return; }
@@ -848,7 +879,11 @@
     try { return JSON.parse((window.PalmSystem && window.PalmSystem.launchParams) || '{}') || {}; } catch (e) { return {}; }
   }
   function handleParams(p) {
-    if (p && p.fireworks) startFireworks(p.returnTo); else stopFireworks();
+    if (p && p.fireworks) return startFireworks(p.returnTo);
+    stopFireworks();
+    if (p && p.controlCenter) {            // toggle, so the same remote button closes it again
+      if (S.cc) closeCC(); else { closeOverlays(); openCC(); }
+    }
   }
   document.addEventListener('webOSRelaunch', function (e) {
     try { window.PalmSystem && window.PalmSystem.activate(); } catch (x) {}
