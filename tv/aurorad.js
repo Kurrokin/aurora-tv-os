@@ -1,0 +1,532 @@
+#!/usr/bin/env node
+/*
+ * aurorad - root helper daemon for the Aurora launcher (LG webOS, rooted via Homebrew Channel)
+ *
+ *  - HTTP API on 127.0.0.1:7777 for the launcher (apps, icons, dock order, Bing wallpaper, launch)
+ *  - /cmd/<name> actions used by remote buttons (lginputhook "Execute" -> tvctl.sh)
+ *  - Idle watcher: starts the fireworks screensaver after N seconds without remote input
+ *  - Screen-off latch: keeps the panel off (even if an app like YouTube wakes it) until you press a key
+ *
+ * Runs as root from /var/lib/webosbrew/init.d/aurora. No npm dependencies.
+ */
+'use strict';
+// Each /dev/input reader blocks one libuv worker thread forever; give file I/O and DNS room to run.
+process.env.UV_THREADPOOL_SIZE = process.env.UV_THREADPOOL_SIZE || '48';
+const http = require('http');
+const https = require('https');
+const fs = require('fs');
+const path = require('path');
+const cp = require('child_process');
+
+const BASE = process.env.AURORA_BASE || '/media/developer/aurora';
+const CFG_FILE = path.join(BASE, 'config.json');
+const DOCK_FILE = path.join(BASE, 'dock.json');
+const WP_DIR = path.join(BASE, 'wallpaper');
+
+const DEFAULTS = {
+  port: 7777,
+  idleSeconds: 15,
+  screensaver: 'aurora',               // 'aurora' = Aurora fireworks (closes on any key), 'native' = LG app
+  nativeScreensaverId: 'com.webos.app.screensaver',
+  launcherId: 'com.aurora.launcher',
+  launchLauncherOnBoot: true,
+  brightnessStep: 5,
+  toasts: true,
+  brightnessToasts: false,
+  bingMarket: 'en-US',
+  weather: { city: 'Tel Aviv', lat: 32.0853, lon: 34.7818 },
+  // Apps in which the screensaver never starts (besides "media is playing")
+  idleIgnoreApps: []
+};
+
+function readJSON(file, fallback) {
+  try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { return fallback; }
+}
+function writeJSON(file, obj) {
+  const tmp = file + '.tmp';
+  fs.writeFileSync(tmp, JSON.stringify(obj, null, 2));
+  fs.renameSync(tmp, file);
+}
+const cfg = Object.assign({}, DEFAULTS, readJSON(CFG_FILE, {}));
+cfg.weather = Object.assign({}, DEFAULTS.weather, cfg.weather || {});
+
+function log() {
+  const args = Array.prototype.slice.call(arguments);
+  console.log(new Date().toISOString(), '[aurorad]', args.join(' '));
+}
+
+/* ------------------------------------------------------------------ luna */
+function luna(uri, params, timeoutMs) {
+  return new Promise(function (resolve) {
+    cp.execFile('luna-send', ['-n', '1', '-w', String(timeoutMs || 5000), uri, JSON.stringify(params || {})],
+      { timeout: (timeoutMs || 5000) + 2000, maxBuffer: 8 * 1024 * 1024 },
+      function (err, stdout) {
+        const out = String(stdout || '');
+        const i = out.indexOf('{');
+        if (i < 0) return resolve({ returnValue: false, errorText: err ? String(err.message) : 'no output' });
+        try { resolve(JSON.parse(out.slice(i))); }
+        catch (e) { resolve({ returnValue: false, errorText: 'bad json' }); }
+      });
+  });
+}
+
+function toast(msg) {
+  if (!cfg.toasts) return;
+  luna('luna://com.webos.notification/createToast',
+    { sourceId: 'com.webos.service.secondscreen.gateway', message: msg, noaction: true }, 2000);
+}
+
+/* ------------------------------------------------------------ picture */
+let brightCache = null, brightAt = 0, brightBeforeZero = null;
+let brightQueue = Promise.resolve();
+
+async function getBacklight() {
+  if (brightCache !== null && Date.now() - brightAt < 10000) return brightCache;
+  const r = await luna('luna://com.webos.settingsservice/getSystemSettings',
+    { category: 'picture', keys: ['backlight'] });
+  const v = r && r.settings ? parseInt(r.settings.backlight, 10) : NaN;
+  brightCache = isNaN(v) ? 50 : v;
+  brightAt = Date.now();
+  return brightCache;
+}
+async function setBacklight(v) {
+  v = Math.max(0, Math.min(100, Math.round(v)));
+  const r = await luna('luna://com.webos.settingsservice/setSystemSettings',
+    { category: 'picture', settings: { backlight: v } });
+  brightCache = v; brightAt = Date.now();
+  if (cfg.brightnessToasts) toast('Brightness ' + v);
+  return Object.assign({ backlight: v }, r);
+}
+function queueBright(fn) {
+  brightQueue = brightQueue.then(fn, fn);
+  return brightQueue;
+}
+
+const STATE_FILE = path.join(BASE, 'state.json');
+const state = readJSON(STATE_FILE, {});
+function saveState() { try { writeJSON(STATE_FILE, state); } catch (e) {} }
+
+async function getPicture() {
+  const r = await luna('luna://com.webos.settingsservice/getSystemSettings',
+    { category: 'picture', keys: ['backlight', 'pictureMode'] });
+  const s = (r && r.settings) || {};
+  return { backlight: parseInt(s.backlight, 10), pictureMode: s.pictureMode || '' };
+}
+async function setPictureMode(mode, quiet) {
+  const r = await luna('luna://com.webos.settingsservice/setSystemSettings',
+    { category: 'picture', settings: { pictureMode: mode } });
+  brightCache = null; // backlight changes with the mode
+  if (!quiet) toast('Picture mode: ' + mode);
+  return r;
+}
+// Eco button: first press -> eco (remembering the current mode), second press -> back to that mode
+async function toggleEco() {
+  const cur = (await getPicture()).pictureMode;
+  if (cur === 'eco') {
+    const back = state.lastNonEcoMode || 'standard';
+    return setPictureMode(back);
+  }
+  if (cur) { state.lastNonEcoMode = cur; saveState(); }
+  return setPictureMode('eco');
+}
+
+/* ---------------------------------------------------------- screen off */
+let screenOffLatch = false, latchAt = 0;
+
+async function turnOffScreen() {
+  let r = await luna('luna://com.webos.service.tvpower/power/turnOffScreen', {});
+  if (!r.returnValue) r = await luna('luna://com.webos.service.tvpower/power/turnOffScreen', { standbyMode: 'active' });
+  if (!r.returnValue) r = await luna('luna://com.webos.service.tv.power/turnOffScreen', {});
+  return r;
+}
+async function screenOff() {
+  screenOffLatch = true; latchAt = Date.now();
+  const r = await turnOffScreen();
+  log('screen-off', JSON.stringify(r));
+  return r;
+}
+// Some apps (YouTube, Netflix...) turn the panel back on when playback state changes.
+// While latched and no key was pressed, force it off again.
+setInterval(async function () {
+  if (!screenOffLatch) return;
+  const s = await luna('luna://com.webos.service.tvpower/power/getPowerState', {}, 3000);
+  if (s && s.state === 'Active' && screenOffLatch) {
+    log('screen woke without user input -> off again');
+    await turnOffScreen();
+  }
+}, 2000);
+
+/* ---------------------------------------------------------- launching */
+function launch(id, params) {
+  return luna('luna://com.webos.applicationManager/launch', { id: id, params: params || {} });
+}
+
+let ssActive = false;
+async function startScreensaver(returnTo) {
+  ssActive = true;
+  if (cfg.screensaver === 'native') {
+    const r = await launch(cfg.nativeScreensaverId, {});
+    if (r.returnValue) return r;
+    log('native screensaver failed, using Aurora fireworks:', r.errorText);
+  }
+  // Aurora fireworks: any key closes it and goes back to `returnTo`
+  return launch(cfg.launcherId, { fireworks: true, returnTo: returnTo || '' });
+}
+
+/* ---------------------------------------------------------- input / idle */
+let lastInput = Date.now();
+const opened = new Set();
+const EVSIZE = (process.arch === 'arm64' || process.arch === 'x64') ? 24 : 16;
+const TYPE_OFF = EVSIZE - 8; // type(u16) code(u16) value(s32) at the end of the struct
+
+function onInputChunk(buf) {
+  for (let off = 0; off + EVSIZE <= buf.length; off += EVSIZE) {
+    const type = buf.readUInt16LE(off + TYPE_OFF);
+    if (type === 1 /* EV_KEY */ || type === 2 /* EV_REL: pointer/wheel */) {
+      lastInput = Date.now();
+      ssActive = false;
+      if (type === 1 && screenOffLatch && Date.now() - latchAt > 1500) {
+        screenOffLatch = false;
+        log('key pressed -> screen-off latch released');
+      }
+    }
+  }
+}
+function scanInputs() {
+  let names = [];
+  try { names = fs.readdirSync('/dev/input'); } catch (e) { return; }
+  names.filter(function (n) { return /^event\d+$/.test(n); }).forEach(function (n) {
+    const p = '/dev/input/' + n;
+    if (opened.has(p)) return;
+    opened.add(p);
+    let pending = Buffer.alloc(0);
+    const s = fs.createReadStream(p, { highWaterMark: EVSIZE * 64 });
+    s.on('data', function (d) {
+      pending = pending.length ? Buffer.concat([pending, d]) : d;
+      const whole = pending.length - (pending.length % EVSIZE);
+      onInputChunk(pending.slice(0, whole));
+      pending = pending.slice(whole);
+    });
+    const drop = function () { opened.delete(p); };
+    s.on('error', drop); s.on('close', drop);
+  });
+}
+scanInputs();
+setInterval(scanInputs, 10000); // Magic Remote reconnects create new devices
+
+// Activity signal #2: lginputhook logs every remote button press (more reliable than /dev/input)
+const HOOK_LOG = '/tmp/lginput-hook-lginput2.log';
+let hookSize = -1;
+setInterval(function () {
+  let sz = -1;
+  try { sz = fs.statSync(HOOK_LOG).size; } catch (e) {}
+  if (hookSize >= 0 && sz !== hookSize) {
+    lastInput = Date.now(); ssActive = false;
+    if (screenOffLatch && Date.now() - latchAt > 1500) { screenOffLatch = false; log('key pressed -> screen-off latch released'); }
+  }
+  hookSize = sz;
+}, 700);
+
+// Activity signal #3: switching apps/inputs restarts the idle timer
+let fgApp = '';
+function subscribe(uri, params, onMsg) {
+  const start = function () {
+    const p = cp.spawn('luna-send', ['-i', uri, JSON.stringify(Object.assign({ subscribe: true }, params || {}))],
+      { stdio: ['ignore', 'pipe', 'ignore'] });
+    let buf = '';
+    p.stdout.on('data', function (d) {
+      buf += d;
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i); buf = buf.slice(i + 1);
+        const j = line.indexOf('{');
+        if (j >= 0) { try { onMsg(JSON.parse(line.slice(j))); } catch (e) {} }
+      }
+    });
+    p.on('exit', function () { setTimeout(start, 3000); });
+  };
+  start();
+}
+subscribe('luna://com.webos.applicationManager/getForegroundAppInfo', {}, function (m) {
+  if (typeof m.appId !== 'string' || m.appId === fgApp) return;
+  fgApp = m.appId;
+  lastInput = Date.now();
+  if (fgApp !== cfg.launcherId) ssActive = false;
+});
+
+let idleBusy = false, mediaWarned = false;
+setInterval(async function () {
+  if (idleBusy || ssActive || screenOffLatch) return;
+  if (Date.now() - lastInput < cfg.idleSeconds * 1000) return;
+  idleBusy = true;
+  try {
+    const p = await luna('luna://com.webos.service.tvpower/power/getPowerState', {}, 3000);
+    if (p.state && p.state !== 'Active') return;
+    let fgId = fgApp;
+    if (!fgId) fgId = (await luna('luna://com.webos.applicationManager/getForegroundAppInfo', {}, 3000)).appId || '';
+    if (fgId === cfg.nativeScreensaverId || cfg.idleIgnoreApps.indexOf(fgId) >= 0) return;
+    // HDMI inputs, live TV and camera show live content the media service doesn't report as "playing"
+    if (/^com\.webos\.app\.(hdmi|livetv|externalinput|tvpassthrough|camera|screensaver)/.test(fgId)) return;
+    const m = await luna('luna://com.webos.media/getForegroundAppInfo', {}, 3000);
+    if (!m.returnValue) {
+      // Can't tell whether video is playing -> never interrupt
+      if (!mediaWarned) { log('media state unavailable, screensaver disabled:', m.errorText); mediaWarned = true; }
+      return;
+    }
+    const playing = (m.foregroundAppInfo || []).some(function (x) { return x.playing; });
+    if (playing) return;
+    if (Date.now() - lastInput < cfg.idleSeconds * 1000) return; // a key arrived while we were checking
+    log('idle ' + cfg.idleSeconds + 's in ' + fgId + ' -> screensaver');
+    await startScreensaver(fgId);
+  } catch (e) {
+    log('idle error', e && e.message);
+  } finally {
+    idleBusy = false;
+  }
+}, 2000);
+
+/* ---------------------------------------------------------- apps */
+async function listApps() {
+  const r = await luna('luna://com.webos.applicationManager/listApps', {}, 8000);
+  return (r.apps || [])
+    .filter(function (a) { return a.visible !== false && a.id !== cfg.launcherId; })
+    .map(function (a) {
+      let ic = a.extraLargeIcon || a.largeIcon || a.icon || '';
+      if (ic && ic.charAt(0) !== '/' && a.folderPath) ic = path.join(a.folderPath, ic);
+      return {
+        id: a.id,
+        title: a.title || a.id,
+        icon: ic ? '/icon?p=' + encodeURIComponent(ic) : '',
+        color: a.iconColor || a.bgColor || '',
+        system: !!a.systemApp
+      };
+    })
+    .sort(function (a, b) { return a.title.localeCompare(b.title); });
+}
+
+const PREFERRED = ['YouTube', 'Nuvio', 'Stremio', 'CSWeb', 'Jellyfin', 'Netflix', 'Prime Video',
+  'ZEE5', 'JioHotstar', 'Glasshouse', 'SysDVR', 'Homebrew'];
+async function getDock() {
+  const saved = readJSON(DOCK_FILE, null);
+  if (Array.isArray(saved)) return saved;
+  const apps = await listApps();
+  const dock = [];
+  PREFERRED.forEach(function (t) {
+    const a = apps.find(function (x) { return x.title.toLowerCase().indexOf(t.toLowerCase()) === 0; });
+    if (a && dock.indexOf(a.id) < 0) dock.push(a.id);
+  });
+  if (!dock.length) apps.filter(function (a) { return !a.system; }).slice(0, 12)
+    .forEach(function (a) { dock.push(a.id); });
+  return dock;
+}
+
+/* ---------------------------------------------------------- bing wallpaper */
+function get(url, asBuffer, redirects) {
+  return new Promise(function (resolve, reject) {
+    const req = https.get(url, { headers: { 'User-Agent': 'Mozilla/5.0 (Web0S; SmartTV)' }, timeout: 20000 }, function (res) {
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && (redirects || 0) < 5) {
+        res.resume();
+        return resolve(get(new URL(res.headers.location, url).toString(), asBuffer, (redirects || 0) + 1));
+      }
+      if (res.statusCode !== 200) { res.resume(); return reject(new Error('HTTP ' + res.statusCode)); }
+      const chunks = [];
+      res.on('data', function (c) { chunks.push(c); });
+      res.on('end', function () {
+        const b = Buffer.concat(chunks);
+        resolve(asBuffer ? b : b.toString('utf8'));
+      });
+    });
+    req.on('timeout', function () { req.destroy(new Error('timeout')); });
+    req.on('error', reject);
+  });
+}
+
+// wpMeta = what is on screen now; wpList = recent Bing images (newest first)
+let wpMeta = readJSON(path.join(WP_DIR, 'meta.json'), null);
+let wpList = readJSON(path.join(WP_DIR, 'list.json'), []);
+
+async function fetchBingList() {
+  const base = 'https://www.bing.com/HPImageArchive.aspx?format=js&mkt=' + encodeURIComponent(cfg.bingMarket);
+  const seen = {}, out = [];
+  for (const idx of [0, 8]) {
+    try {
+      const j = JSON.parse(await get(base + '&idx=' + idx + '&n=8'));
+      (j.images || []).forEach(function (im) {
+        if (seen[im.startdate]) return; seen[im.startdate] = 1;
+        out.push({
+          id: im.startdate, title: im.title || '', copyright: im.copyright || '',
+          urlbase: im.urlbase, thumb: 'https://www.bing.com' + im.urlbase + '_400x240.jpg'
+        });
+      });
+    } catch (e) { if (idx === 0) throw e; }
+  }
+  out.sort(function (a, b) { return b.id.localeCompare(a.id); });
+  return out;
+}
+
+// The launcher renders at 1920x1080, so the 1080p file looks identical and decodes much faster than UHD
+async function useWallpaper(item, pinned) {
+  fs.mkdirSync(WP_DIR, { recursive: true });
+  const file = path.join(WP_DIR, item.id + '.jpg');
+  if (!fs.existsSync(file)) {
+    let buf;
+    try { buf = await get('https://www.bing.com' + item.urlbase + '_1920x1080.jpg', true); }
+    catch (e) { buf = await get('https://www.bing.com' + item.urlbase + '_UHD.jpg', true); }
+    fs.writeFileSync(file, buf);
+  }
+  wpMeta = { date: item.id, file: file, title: item.title, copyright: item.copyright,
+    pinned: !!pinned, latest: wpList.length ? wpList[0].id : item.id };
+  writeJSON(path.join(WP_DIR, 'meta.json'), wpMeta);
+  // keep the current image plus the 4 newest
+  const keep = {}; keep[item.id + '.jpg'] = 1;
+  fs.readdirSync(WP_DIR).filter(function (f) { return /^\d{8}\.jpg$/.test(f); }).sort().reverse()
+    .forEach(function (f, i) { if (i >= 4 && !keep[f]) { try { fs.unlinkSync(path.join(WP_DIR, f)); } catch (e) {} } });
+  log('wallpaper ->', item.id, item.title, pinned ? '(picked)' : '(daily)');
+  return { ok: true, id: item.id, title: item.title };
+}
+
+async function updateWallpaper() {
+  try {
+    wpList = await fetchBingList();
+    writeJSON(path.join(WP_DIR, 'list.json'), wpList);
+    if (!wpList.length) return;
+    const newest = wpList[0];
+    const onScreenOk = wpMeta && fs.existsSync(wpMeta.file);
+    // A picked wallpaper stays until Bing publishes a new daily image
+    if (onScreenOk && wpMeta.pinned && wpMeta.latest === newest.id) return;
+    if (onScreenOk && !wpMeta.pinned && wpMeta.date === newest.id) return;
+    await useWallpaper(newest, false);
+  } catch (e) {
+    log('wallpaper update failed:', e.message);
+  }
+}
+function nextWallpaper() {
+  if (!wpList.length) return Promise.resolve({ ok: false });
+  const i = wpMeta ? wpList.findIndex(function (x) { return x.id === wpMeta.date; }) : -1;
+  return useWallpaper(wpList[(i + 1) % wpList.length], true);
+}
+fs.mkdirSync(WP_DIR, { recursive: true });
+updateWallpaper();
+setInterval(updateWallpaper, 30 * 60 * 1000); // cheap check; downloads only when Bing's date changes
+
+/* ---------------------------------------------------------- commands */
+const COMMANDS = {
+  'bright-up': function () { return queueBright(async function () { return setBacklight(await getBacklight() + cfg.brightnessStep); }); },
+  'bright-down': function () { return queueBright(async function () { return setBacklight(await getBacklight() - cfg.brightnessStep); }); },
+  'bright-zero': function () {
+    return queueBright(async function () {
+      const cur = await getBacklight();
+      if (cur === 0 && brightBeforeZero !== null) { const v = brightBeforeZero; brightBeforeZero = null; return setBacklight(v); }
+      brightBeforeZero = cur;
+      return setBacklight(0);
+    });
+  },
+  'screen-off': screenOff,
+  'eco': toggleEco,
+  'screensaver': function () { return startScreensaver(fgApp); },
+  'launcher': function () { return launch(cfg.launcherId, {}); },
+  'wallpaper-next': nextWallpaper
+};
+
+/* ---------------------------------------------------------- http */
+const ICON_ROOTS = ['/usr/palm/', '/media/cryptofs/', '/media/developer/', '/mnt/otycabi/', '/mnt/otncabi/', '/media/system/'];
+const MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml' };
+
+function send(res, code, body, type) {
+  res.writeHead(code, {
+    'Content-Type': type || 'application/json',
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Headers': 'Content-Type',
+    'Cache-Control': type && type.indexOf('image') === 0 ? 'max-age=86400' : 'no-store'
+  });
+  res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
+}
+function readBody(req) {
+  return new Promise(function (resolve) {
+    let s = '';
+    req.on('data', function (c) { s += c; if (s.length > 1e6) req.destroy(); });
+    req.on('end', function () { try { resolve(JSON.parse(s || '{}')); } catch (e) { resolve(null); } });
+  });
+}
+function sendFile(res, file) {
+  let data;
+  try { data = fs.readFileSync(file); } catch (e) { return send(res, 404, { error: 'not found' }); }
+  send(res, 200, data, MIME[path.extname(file).toLowerCase()] || 'application/octet-stream');
+}
+
+const server = http.createServer(async function (req, res) {
+  if (req.method === 'OPTIONS') return send(res, 204, '');
+  const u = new URL(req.url, 'http://localhost');
+  try {
+    if (u.pathname === '/apps') return send(res, 200, { apps: await listApps() });
+    if (u.pathname === '/dock' && req.method === 'GET') return send(res, 200, { dock: await getDock() });
+    if (u.pathname === '/dock' && req.method === 'POST') {
+      const b = await readBody(req);
+      if (!b || !Array.isArray(b.dock)) return send(res, 400, { error: 'expected {dock:[ids]}' });
+      writeJSON(DOCK_FILE, b.dock.filter(function (x) { return typeof x === 'string'; }));
+      return send(res, 200, { ok: true });
+    }
+    if (u.pathname === '/launch' && req.method === 'POST') {
+      const b = await readBody(req);
+      if (!b || !b.id) return send(res, 400, { error: 'expected {id}' });
+      return send(res, 200, await launch(b.id, b.params));
+    }
+    if (u.pathname === '/icon') {
+      const p = path.normalize(u.searchParams.get('p') || '');
+      if (!ICON_ROOTS.some(function (r) { return p.indexOf(r) === 0; }) || !MIME[path.extname(p).toLowerCase()])
+        return send(res, 403, { error: 'forbidden' });
+      return sendFile(res, p);
+    }
+    if (u.pathname === '/wallpaper' && req.method === 'POST') {
+      const b = await readBody(req) || {};
+      if (b.next) return send(res, 200, await nextWallpaper());
+      const item = wpList.find(function (x) { return x.id === b.id; });
+      if (!item) return send(res, 404, { error: 'unknown wallpaper' });
+      return send(res, 200, await useWallpaper(item, true));
+    }
+    if (u.pathname === '/wallpaper') {
+      return send(res, 200, wpMeta ? { id: wpMeta.date, url: '/wallpaper.jpg?d=' + wpMeta.date, title: wpMeta.title, copyright: wpMeta.copyright } : {});
+    }
+    if (u.pathname === '/wallpapers') {
+      return send(res, 200, {
+        current: wpMeta ? wpMeta.date : '',
+        list: wpList.map(function (x) { return { id: x.id, title: x.title, copyright: x.copyright, thumb: x.thumb }; })
+      });
+    }
+    if (u.pathname === '/picture' && req.method === 'GET') return send(res, 200, await getPicture());
+    if (u.pathname === '/picture' && req.method === 'POST') {
+      const b = await readBody(req) || {};
+      if (typeof b.backlight === 'number') await queueBright(function () { return setBacklight(b.backlight); });
+      if (typeof b.pictureMode === 'string' && /^[a-zA-Z0-9]+$/.test(b.pictureMode)) await setPictureMode(b.pictureMode, true);
+      return send(res, 200, await getPicture());
+    }
+    if (u.pathname === '/status') {
+      const w = await luna('luna://com.webos.service.connectionmanager/getStatus', {}, 3000);
+      const wifi = w && w.wifi ? { on: w.wifi.state === 'connected', ssid: (w.wifi.ssid || '') } : { on: false, ssid: '' };
+      const wired = !!(w && w.wired && w.wired.state === 'connected');
+      return send(res, 200, { wifi: wifi, wired: wired, screensaverSeconds: cfg.idleSeconds });
+    }
+    if (u.pathname === '/wallpaper.jpg') {
+      if (!wpMeta) return send(res, 404, { error: 'no wallpaper yet' });
+      return sendFile(res, wpMeta.file);
+    }
+    if (u.pathname === '/config') return send(res, 200, { weather: cfg.weather, idleSeconds: cfg.idleSeconds });
+    const m = u.pathname.match(/^\/cmd\/([a-z-]+)$/);
+    if (m) {
+      const fn = COMMANDS[m[1]];
+      if (!fn) return send(res, 404, { error: 'unknown command', commands: Object.keys(COMMANDS) });
+      log('cmd', m[1]);
+      return send(res, 200, (await fn()) || { ok: true });
+    }
+    send(res, 404, { error: 'not found' });
+  } catch (e) {
+    log('http error', e && e.stack);
+    send(res, 500, { error: String(e && e.message) });
+  }
+});
+server.listen(cfg.port, '127.0.0.1', function () { log('listening on 127.0.0.1:' + cfg.port, 'evsize=' + EVSIZE); });
+
+if (cfg.launchLauncherOnBoot && process.argv.indexOf('--boot') >= 0) {
+  // give the system UI time to come up, then show Aurora
+  setTimeout(function () { launch(cfg.launcherId, {}); }, 25000);
+}

@@ -1,0 +1,4 @@
+dist/
+*.ipk
+*.tar
+tools/askpass.exe

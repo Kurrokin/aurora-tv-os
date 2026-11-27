@@ -1,0 +1,37 @@
+# Deploys Aurora to a rooted LG webOS TV over SSH (Homebrew Channel -> Settings -> SSH Server ON).
+# Usage:  .\deploy.ps1            (defaults to 10.0.0.6)
+#         .\deploy.ps1 -Tv 10.0.0.6
+param([string]$Tv = "10.0.0.6")
+$ErrorActionPreference = "Stop"
+Set-Location $PSScriptRoot
+
+if (-not (Test-NetConnection $Tv -Port 22 -InformationLevel Quiet -WarningAction SilentlyContinue)) {
+  Write-Host "SSH (port 22) on $Tv is closed. On the TV: Homebrew Channel > Settings > enable 'SSH Server', then retry." -ForegroundColor Yellow
+  exit 1
+}
+
+$ssh = "$env:WINDIR\System32\OpenSSH\ssh.exe"
+if (-not (Test-Path $ssh)) { $ssh = (Get-Command ssh).Source }
+$tar = "$env:WINDIR\System32\tar.exe"
+if (-not (Test-Path $tar)) { $tar = (Get-Command tar).Source }
+
+$bundle = Join-Path $env:TEMP "aurora-bundle.tar"
+Remove-Item $bundle -ErrorAction SilentlyContinue
+& $tar --format ustar -cf $bundle tv dist
+if (-not (Test-Path $bundle)) { Write-Host "Could not create the bundle." -ForegroundColor Red; exit 1 }
+
+Write-Host ""
+Write-Host "Connecting to the TV as root..." -ForegroundColor Cyan
+Write-Host "(Uses this PC's SSH key; if it asks for a password, the default is alpine.)" -ForegroundColor Cyan
+Write-Host ""
+
+$remote = "rm -rf /tmp/aurora-dl && mkdir -p /tmp/aurora-dl && tar -xf - -C /tmp/aurora-dl && sh /tmp/aurora-dl/tv/install.sh"
+$key = Join-Path $env:USERPROFILE ".ssh\aurora_tv_ed25519"
+$args2 = @("-o", "StrictHostKeyChecking=accept-new")
+if (Test-Path $key) { $args2 += @("-i", $key) }
+$p = Start-Process -FilePath $ssh -NoNewWindow -Wait -PassThru -RedirectStandardInput $bundle `
+  -ArgumentList ($args2 + @("root@$Tv", "`"$remote`""))
+Remove-Item $bundle -ErrorAction SilentlyContinue
+
+if ($p.ExitCode -eq 0) { Write-Host "`nAurora installed." -ForegroundColor Green }
+else { Write-Host "`nInstall failed (ssh exit code $($p.ExitCode))." -ForegroundColor Red }

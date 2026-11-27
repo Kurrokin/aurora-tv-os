@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Aurora</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="bg">
+    <div class="wp" id="wpA"></div>
+    <div class="wp" id="wpB"></div>
+  </div>
+  <div id="shade"></div>
+
+  <section id="clock">
+    <div class="time"><span id="hm">--:--</span><span id="ampm"></span></div>
+    <div id="date"></div>
+    <div id="weather"><span id="wIcon"></span><span id="wText"></span></div>
+  </section>
+
+  <div id="credit"></div>
+
+  <div id="dockWrap"><div id="dock"></div></div>
+
+  <div id="menu" class="hidden"></div>
+
+  <div id="picker" class="hidden">
+    <div class="pickerHead">
+      <h2>Add or remove apps</h2>
+      <p>OK toggles an app in your dock · BACK closes</p>
+    </div>
+    <div id="pickerGrid"></div>
+  </div>
+
+  <div id="hint" class="hidden"></div>
+  <div id="toast" class="hidden"></div>
+
+  <canvas id="fw" class="hidden"></canvas>
+
+  <script src="fireworks.js"></script>
+  <script src="main.js"></script>
+</body>
+</html>

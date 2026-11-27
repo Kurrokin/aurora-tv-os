@@ -1,0 +1,11 @@
+{
+  "idleSeconds": 15,
+  "screensaver": "aurora",
+  "launchLauncherOnBoot": true,
+  "brightnessStep": 5,
+  "toasts": true,
+  "brightnessToasts": false,
+  "bingMarket": "en-US",
+  "weather": { "city": "Tel Aviv", "lat": 32.0853, "lon": 34.7818 },
+  "idleIgnoreApps": []
+}

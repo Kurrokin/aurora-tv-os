@@ -1,0 +1,17 @@
+#!/bin/sh
+# Homebrew Channel startup script: /var/lib/webosbrew/init.d/aurora
+BASE=/media/developer/aurora
+
+# 1) Block ACR / tracking hosts. /etc is read-only, so bind-mount a merged copy.
+if [ -f "$BASE/hosts-block.txt" ] && ! grep -q aurora-block /etc/hosts; then
+  cat /etc/hosts "$BASE/hosts-block.txt" > /tmp/aurora-hosts
+  mount --bind /tmp/aurora-hosts /etc/hosts
+fi
+
+# 2) Start aurorad under a tiny supervisor (restarts it if it crashes).
+if [ -f /tmp/aurora.loop ] && kill -0 "$(cat /tmp/aurora.loop)" 2>/dev/null; then
+  exit 0
+fi
+sh -c 'ARG=--boot; while true; do UV_THREADPOOL_SIZE=48 node '"$BASE"'/aurorad.js $ARG >> /tmp/aurorad.log 2>&1; ARG=; sleep 3; done' \
+  </dev/null >/dev/null 2>&1 &
+echo $! > /tmp/aurora.loop

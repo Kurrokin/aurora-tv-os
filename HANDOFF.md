@@ -1,0 +1,78 @@
+# Handoff: Aurora TV OS
+
+_Last updated: 2026-11-26_
+
+This file tells whoever picks this up next (a person or an AI session) where things stand.
+For what to do next, see [TASKS.md](TASKS.md). For how the parts fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+
+## The setup
+
+| Thing | Value |
+|---|---|
+| TV | LG OLED C4, webOS 24, **rooted** (Homebrew Channel, root status: rooted) |
+| TV IP | `10.0.0.6` (LAN) |
+| CPU / userland | aarch64 kernel, **32-bit ARM userland** (`process.arch === 'arm'`, input_event = 16 bytes) |
+| Node on TV | `/usr/bin/node` v20.12.2 |
+| Root SSH | port 22, **key login only from the dev PC**: `~/.ssh/aurora_tv_ed25519` (password `alpine` is still the default) |
+| Dev PC | Windows 11, PowerShell 5.1. **`cmd.exe` returns no output on this PC** and console password prompts do not take keyboard input, so the scripts avoid both |
+| Remote | LG Magic Remote (MR2x series) |
+
+## What is deployed and verified on the TV
+
+All of this was checked on the real TV on 2026-11-26.
+
+* **Aurora launcher** (`com.aurora.launcher`): installed in `/media/developer/apps/...`, opens at boot and on the Home button.
+* **aurorad** backend (`/media/developer/aurora/aurorad.js`) runs as root under a supervisor loop started by
+  `/var/lib/webosbrew/init.d/aurora`. HTTP API on `127.0.0.1:7777`.
+* **Bing wallpaper**: downloaded and served; app icons are served via `/icon?p=`.
+* **ACR / ad host blocking**: 20 hosts, bind-mounted over `/etc/hosts` at boot.
+* **lginputhook v1.5.1** (`org.webosbrew.inputhook`): installed from GitHub Releases, sha256 verified against its manifest, autostarts
+  via `/var/lib/webosbrew/init.d/inputhook`. Bindings in `/home/root/.config/lginputhook/keybinds.json` (copy in `tv/keybinds.json`).
+* **Buttons verified working**: Channel ▲/▼ (brightness ±5), Alexa (brightness 0 / restore), Home (Aurora).
+* **Buttons bound but not yet pressed by the user**: LIST 787 (screen off), LG Channels 1043 (Eco), Movies 1083 (screensaver).
+
+Button IDs were read from the hook log (`/tmp/lginput-hook-lginput2.log`, lines like `uinput_code=1043`).
+
+## In progress (code changed in this repo, NOT yet deployed to the TV)
+
+The user's second round of requests. Backend parts are written; the UI rewrite is half done.
+
+| Request | State |
+|---|---|
+| Screensaver opened on screen switches and ignored the remote (**high priority**) | **Backend done, not deployed.** Cause: LG's `com.webos.app.screensaver` launched over luna does not close on keys. Fix: default `screensaver: "aurora"` (own fireworks) launched with `returnTo` = the app that was on screen; idle timer now also resets on foreground-app changes (luna subscription) and on lginputhook log growth. **Still needed:** `app/main.js` must handle `returnTo` (relaunch that app on any key). |
+| No toast when changing brightness from the remote | **Done, not deployed** (`brightnessToasts: false`). |
+| Eco button pressed again → back to the previous picture mode | **Done, not deployed** (`toggleEco`, remembered in `state.json`). |
+| Weather location → Tel Aviv | **Done, not deployed** (`tv/config.json`; `install.sh` now overwrites the TV's config and keeps `config.json.bak`). |
+| Everything smaller + clock moves every 2 minutes | **Not started** (goes into the UI rewrite). |
+| Look like the user's reference video (control center sliding in from the right, frosted pill tabs, frosted app bar) | **Half done**: new markup is in `app/index.next.html`; `style.css` and `main.js` are still the old v1 design. |
+| Control-center wallpaper button (OK = next, hold = gallery of recent Bing images) | **Backend done** (`GET /wallpapers`, `POST /wallpaper {id}|{next:true}`); UI not done. |
+| Debloat unimportant apps, with backups | **Not started.** Needs the user to approve a list first (see TASKS.md). |
+| Header with movie/TV search that plays from watched.cx | **Declined.** watched.cx streams current movies, shows and live TV for free with no account, i.e. unlicensed content; we won't build scraping/playback for it. Legit alternative offered: search that hands off to Jellyfin (the user has it) or to the official app. Waiting on the user. |
+
+The reference video is on the user's Desktop (`m2-res_1080p.mp4`, 78 s, not in this repo). Key frames: a frosted pill tab bar
+centered at the top with a time pill + avatar on the right; a frosted bottom bar of wide app tiles; a right-side control center
+with a big "picture mode" tile, Wi-Fi / Do-not-disturb / Bluetooth / Sleep tiles and rows of round icon buttons; frosted weather cards.
+
+## How to work on it
+
+```powershell
+# deploy everything (uses the SSH key; no password needed after tools/add-key.ps1)
+.\deploy.ps1
+# run any shell script on the TV as root, script goes over stdin (avoids quoting problems in PowerShell)
+.\tools\tvrun.ps1 -Script .\some-check.sh
+```
+
+Build the IPK with `./build.sh` in Git Bash (needs `tar` + `ar`). `install.sh` runs `node --check` on `aurorad.js`
+before replacing anything.
+
+## Gotchas learned the hard way
+
+* `luna-send` inside a script fed over stdin **eats the rest of stdin**. Start TV scripts with `exec </dev/null`.
+* PowerShell 5.1 strips the inner double quotes when it passes arguments to `ssh`. Send scripts over stdin with `tools/tvrun.ps1`.
+* Reading `/dev/input/event*` with `fs.createReadStream` ties up one libuv worker thread per device (the TV has 32), which starved
+  file I/O and DNS. `UV_THREADPOOL_SIZE=48` plus synchronous file reads for HTTP fixed it.
+* `pkill -f aurorad.js` also matches the supervisor loop's command line. `install.sh` stops the loop by its PID file first.
+* `listApps` icon paths are relative to `folderPath`; prefer `extraLargeIcon` (192 px).
+* Bing's `HPImageArchive` JSON has no CORS header, so the launcher can't fetch it directly. The backend fetches it.
+* `getForegroundAppInfo` on an HDMI input returns `com.webos.app.hdmiN`; the media service doesn't report HDMI as "playing", so
+  the idle watcher skips HDMI / live TV explicitly.
