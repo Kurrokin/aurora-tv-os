@@ -34,7 +34,13 @@ No npm dependencies. Talks to webOS with `luna-send` subprocesses.
 | `POST /wallpaper {id}` or `{next:true}` | pick a wallpaper (stays until Bing's next daily image) |
 | `GET/POST /picture` | `{backlight, pictureMode}` |
 | `GET /status` | network status and sleep timer for the control center |
-| `GET /sleep`, `POST /sleep {minutes}` | sleep timer (max 240, `0` cancels; kept in memory only) |
+| `GET /sleep`, `POST /sleep {minutes}` | sleep timer (max 1440, `0` cancels; kept in memory only) |
+| `GET /inputs`, `POST /inputs {id, kind?, hidden?}` | HDMI shortcuts (`inputs.json`) |
+| `GET/POST /settings` | theme, greeting, notifications, DND, profiles (`settings.json`; other keys ignored) |
+| `GET /recent` | recently opened apps |
+| `GET /volume`, `POST /volume {volume}` | TV volume |
+| `GET /wifi` | nearby network names (view only) |
+| `GET /media/{status,search,trending,discover,providers,title}` | TMDB proxy (`tv/media.js`); the key is read from `tmdb.key` and never sent to the app |
 | `GET /config` | weather location, idle seconds |
 | `GET /cmd/<name>` | `bright-up`, `bright-down`, `bright-zero`, `screen-off`, `eco`, `screensaver`, `launcher`, `wallpaper-next`, `control-center`, `activity` (the launcher reports key presses) |
 
@@ -42,15 +48,28 @@ Idle detection uses these activity signals: the launcher's `/cmd/activity` pings
 foreground-app changes (luna subscription). The screensaver starts only if: idle ≥ `idleSeconds`, screen on, not HDMI/live TV,
 and the media service reports nothing playing.
 
-State files in `/media/developer/aurora/`: `config.json`, `dock.json`, `state.json` (last non-Eco picture mode), `wallpaper/`.
+Requests whose `Origin` is an ordinary website are refused (the daemon runs as root). This is not full authentication: pages with
+a `null` origin and simple requests that send no origin headers still get through.
+
+State files in `/media/developer/aurora/`: `config.json`, `dock.json`, `inputs.json`, `settings.json`, `tmdb.key`, `state.json` (last non-Eco picture mode), `wallpaper/`.
 
 ### `tv/tvctl.sh`
 Called by lginputhook. Hits `/cmd/<name>`; if aurorad is down, falls back to calling luna directly for the simple commands.
 
 ### `app/` — launcher web app (`com.aurora.launcher`)
 Plain HTML/CSS/JS at 1920×1080: three views (home, apps, walls), a control center, spatial focus navigation (every focusable element has
-class `f`; the dock moves by index, everything else by on-screen rectangles). Backdrop blur is used only on `#tabs`, `#dockBar` and `#cc`. If aurorad isn't reachable it falls back to calling luna through `PalmServiceBridge`
+class `f`; the dock moves by index, everything else by on-screen rectangles). Backdrop blur is used only on `#tabs`, `#dockBar`, `#cc`, notification banners and the greeting. If aurorad isn't reachable it falls back to calling luna through `PalmServiceBridge`
 (works on non-rooted TVs, minus the root-only features). Launch params: `{fireworks:true, returnTo:"<appId>"}` or `{controlCenter:true}`.
+
+| File | Contents |
+|---|---|
+| `main.js` | home, apps, wallpapers, HDMI row, control center, focus, keys, the layer stack; exports `window.Aurora` |
+| `features.js` | themes, greeting, notifications, panels, sleep picker, profiles, recent apps, settings |
+| `media.js` | search, content shelf, Cinema Mode |
+| `style.css`, `themes.css` | base styles; pop-up screens and the Glass theme |
+
+Pop-up screens are "layers" (`Aurora.pushLayer`): focus stays inside the top one and BACK closes it. A focusable element may carry
+`el.run` (OK) and `el.hold` (hold OK). The TV's browser is older than desktop Chrome, so check newer CSS before using it.
 
 ### `tv/keybinds.json` — lginputhook bindings
 Format: `{"<uinput_code>": {"action": "exec", "command": "..."} | {"action":"launch","id":"..."} | {"action":"replace","keycode":N} | {"action":"ignore"}}`.

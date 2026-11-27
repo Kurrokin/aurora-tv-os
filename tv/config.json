@@ -7,5 +7,6 @@
   "brightnessToasts": false,
   "bingMarket": "en-US",
   "weather": { "city": "London", "lat": 51.5074, "lon": -0.1278 },
-  "idleIgnoreApps": []
+  "idleIgnoreApps": [],
+  "tmdbRegion": "US"
 }

@@ -150,22 +150,19 @@ body.idle #credit { opacity: .65; }
 .cbtn.focus { background: rgba(255,255,255,.94); transform: scale(1.1); }
 .cbtn.focus svg { filter: invert(1); }
 .ccGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
-.tile.big, .ccGrid .tile {
+.ccGrid .tile {
   display: flex; align-items: center; gap: 10px; padding: 0 12px; height: 86px; border-radius: 22px;
   background: var(--soft); transition: transform .2s var(--ease), background .15s;
 }
-.ccGrid .tile.wide { grid-column: 1 / -1; height: 70px; }
-.ccGrid .tile.big { grid-column: 1 / -1; height: 124px; flex-direction: column; align-items: flex-start; justify-content: center; gap: 4px; padding: 0 24px; position: relative; background: rgba(61,139,255,.55); }
-.bigIcon { position: absolute; right: 24px; top: 36px; }
-.bigIcon svg { width: 52px; height: 52px; }
-.big .tLabel { font-size: 28px; }
+.ccGrid .tile.cinema { grid-row: span 2; height: auto; flex-direction: column; justify-content: center; gap: 14px; }
+.bigIcon svg { width: 66px; height: 66px; display: block; }
 .tIcon { flex: none; width: 42px; height: 42px; border-radius: 50%; background: var(--soft); display: flex; align-items: center; justify-content: center; }
 .tIcon svg { width: 24px; height: 24px; }
 .ccGrid .tile.on .tIcon { background: #3d8bff; }
 .ccGrid .tile > div:last-child { min-width: 0; }
 .tLabel { font-size: 18px; font-weight: 500; white-space: nowrap; }
 .tSub { font-size: 13px; opacity: .68; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ccGrid .tile.focus, .ccGrid .tile.big.focus { background: rgba(255,255,255,.94); color: #10131c; transform: scale(1.03); }
+.ccGrid .tile.focus { background: rgba(255,255,255,.94); color: #10131c; transform: scale(1.03); }
 .ccGrid .tile.focus svg { filter: invert(1); }
 .ccGrid .tile.focus .tIcon { background: rgba(0,0,0,.10); }
 .ccGrid .tile.on.focus .tIcon { background: #3d8bff; }
@@ -178,8 +175,8 @@ body.idle #credit { opacity: .65; }
 .slider.focus svg { filter: invert(1); }
 .slider.focus .track { background: rgba(0,0,0,.16); }
 .slider.focus .fill { background: #2f7cf0; }
-.ccRound { display: flex; justify-content: space-between; margin: 20px 22px 0; }
-#ccHint { margin-top: 18px; text-align: center; font-size: 15px; opacity: .65; height: 20px; }
+.ccRound { display: grid; grid-template-columns: repeat(4, 58px); justify-content: space-between; row-gap: 12px; margin: 16px 22px 0; }
+#ccHint { margin-top: 12px; text-align: center; font-size: 15px; opacity: .65; height: 20px; }
 
 /* ---------- long-press menu ---------- */
 #menu {

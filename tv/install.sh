@@ -5,7 +5,10 @@ SRC=/tmp/aurora-dl
 BASE=/media/developer/aurora
 mkdir -p "$BASE" /var/lib/webosbrew/init.d
 node --check "$SRC/tv/aurorad.js" || { echo "aurorad.js has a syntax error - nothing changed"; exit 1; }
-cp "$SRC/tv/aurorad.js" "$SRC/tv/tvctl.sh" "$SRC/tv/hosts-block.txt" "$BASE/"
+node --check "$SRC/tv/media.js" || { echo "media.js has a syntax error - nothing changed"; exit 1; }
+cp "$SRC/tv/aurorad.js" "$SRC/tv/media.js" "$SRC/tv/tvctl.sh" "$SRC/tv/hosts-block.txt" "$BASE/"
+# Your own TMDB key for search and Cinema Mode (optional, never committed)
+if [ -f "$SRC/tv/tmdb.key" ]; then tr -d '\r\n' < "$SRC/tv/tmdb.key" > "$BASE/tmdb.key"; chmod 600 "$BASE/tmdb.key"; fi
 # Copied only, never run from here: debloating is a separate, manual step
 cp "$SRC/tv/debloat.sh" "$SRC/tv/debloat.conf" "$BASE/"
 [ -f "$BASE/config.json" ] && cp "$BASE/config.json" "$BASE/config.json.bak"
