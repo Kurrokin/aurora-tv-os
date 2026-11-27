@@ -43,9 +43,9 @@ If a listed ID does nothing on your remote, look it up the same way.
 * Screen-off stays off even when YouTube or another app tries to wake the screen. Press any button to turn the screen back on.
 
 ## 3. Screensaver
-`aurorad` starts LG's fireworks screensaver (`com.webos.app.screensaver`) after **15 s** without remote input.
-It never starts while video is playing. If LG's screensaver can't be launched, Aurora shows its own fireworks.
-To change this, set `"idleSeconds"` or `"screensaver": "aurora"` in `/media/developer/aurora/config.json`, then restart the TV.
+`aurorad` starts Aurora's fireworks after **15 s** without remote input. It never starts while video is playing, or on HDMI or live TV.
+Any key closes it and returns to the app you were in. To change it, edit `idleSeconds` or `screensaver` (`"aurora"` or `"native"`)
+in `tv/config.json`, then redeploy (deploying overwrites the TV's copy).
 
 ## 4. ACR / HDMI tracking
 * The boot script blocks the LG ad and ACR (Alphonso) hosts in `hosts-block.txt` by bind-mounting `/etc/hosts`.
@@ -57,14 +57,19 @@ To change this, set `"idleSeconds"` or `"screensaver": "aurora"` in `/media/deve
 * Optional: uncomment `snu.lge.com` / `su.lge.com` in `hosts-block.txt` to block firmware updates, which can remove root.
 
 ## Using the launcher
-* ◀ ▶ moves between apps. **OK** opens the app.
-* **Hold OK** (or hold the pointer click) to open a menu: Open, Move, Remove from dock, Add apps…
-  * **Move**: ◀ ▶ moves the app, then OK puts it down.
-  * **Add apps…**: shows every installed app. OK adds or removes it, and BACK closes the list.
-* The wallpaper is Bing's image of the day in UHD. It's checked every 30 min, so it changes daily.
-* Weather uses Open-Meteo for the city in `config.json` (Kanpur by default).
+* The top bar has **Home**, **Apps** and **Wallpapers**, plus the control-center button on the right. Press ▲ from the dock to reach it.
+* **OK** opens an app. **BACK** returns to Home.
+* **Hold OK** (or hold the pointer click) to open a menu.
+  * In the dock: Open, Move, Remove from dock, Add apps…
+  * In Apps: Open, Add to / Remove from dock.
+  * **Add apps…** opens the Apps view, where OK adds or removes an app. BACK finishes.
+* **Control center**: picture mode and brightness (◀ ▶), network, Eco, screensaver, wallpaper (OK = next, hold = gallery),
+  screen off, settings, inputs, apps, wallpapers and LG Home.
+* The wallpaper is Bing's image of the day (1080p). It's checked every 30 min. One you pick stays until Bing's next daily image.
+* The clock moves every 2 minutes to protect the OLED panel.
+* Weather uses Open-Meteo for the city in `config.json` (Tel Aviv by default).
 
 ## Troubleshooting
 * Backend log: `ssh root@10.0.0.6 tail -f /tmp/aurorad.log`
 * Test a button action: `ssh root@10.0.0.6 /media/developer/aurora/tvctl.sh eco`
-* After changing `app/`, run `./build.sh` in Git Bash, then `.\deploy.ps1`.
+* After changing `app/`, run `sh build.sh` in Git Bash, then `.\deploy.ps1`.

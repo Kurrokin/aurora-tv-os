@@ -4,17 +4,28 @@
 
   var API = 'http://127.0.0.1:7777';
   var K = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, OK: 13, BACK: 461, ESC: 27, BKSP: 8 };
-  var PITCH = 155, START_X = 44, EDGE = 44, VIEW_W = 1920;
-  var LONG_MS = 550, PICK_COLS = 8;
+  var LONG_MS = 550;
+  var CLOCK_MOVE_MS = 2 * 60 * 1000;
+  var PICTURE_MODES = ['standard', 'eco', 'cinema', 'filmMaker', 'game', 'sports', 'vivid'];
+  var MODE_NAMES = { standard: 'Standard', eco: 'Eco', cinema: 'Cinema', filmMaker: 'Filmmaker', game: 'Game Optimizer', sports: 'Sports', vivid: 'Vivid' };
 
   var S = {
-    apps: {}, all: [], dock: [], focus: 0,
-    mode: 'dock',            // dock | menu | move | picker | fireworks
-    menuItems: [], menuSel: 0, pickSel: 0,
-    okDown: false, longTimer: 0, mouseTimer: 0, dockOffset: 0
+    apps: {}, all: [], dock: [],
+    view: 'home',            // home | apps | walls
+    cc: false,               // control center open
+    mode: 'nav',             // nav | menu | move | fireworks
+    picking: false,          // apps view: OK adds/removes dock apps
+    focus: null,             // focused element
+    lastDock: '',            // id of the last focused dock app
+    returnTo: '',            // app to go back to when the screensaver closes
+    menuItems: [], menuSel: 0, menuAppId: '',
+    okDown: false, hold: null, mouseHold: null, swallowClick: false,
+    dockOffset: 0,
+    pic: { backlight: NaN, pictureMode: '' },
+    walls: { current: '', list: [] }
   };
-  var tiles = {};
   var $ = function (id) { return document.getElementById(id); };
+  var all = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
 
   /* ------------------------------------------------------------ helpers */
   function api(path, body) {
@@ -97,7 +108,7 @@
   function directWallpaper() {
     var today = new Date().toISOString().slice(0, 10), c = load('bing', null);
     if (c && c.day === today) return Promise.resolve(c);
-    return fetch('https://www.bing.com/HPImageArchive.aspx?format=js&idx=0&n=1&mkt=en-IN')
+    return fetch('https://www.bing.com/HPImageArchive.aspx?format=js&idx=0&n=1&mkt=en-US')
       .then(function (r) { return r.json(); })
       .then(function (j) {
         var img = j.images[0];
@@ -106,7 +117,7 @@
       })
       .catch(function () {
         // Bing's JSON has no CORS header; this mirror redirects straight to today's Bing image
-        return { day: today, url: 'https://bing.biturl.top/?resolution=UHD&format=image&index=0&mkt=en-IN&d=' + today, copyright: '' };
+        return { day: today, url: 'https://bing.biturl.top/?resolution=UHD&format=image&index=0&mkt=en-US&d=' + today, copyright: '' };
       });
   }
 
@@ -119,11 +130,37 @@
     if (d.getMinutes() !== lastMin) {
       lastMin = d.getMinutes();
       var h = d.getHours(), h12 = h % 12 || 12;
-      $('hm').textContent = h12 + ':' + (d.getMinutes() < 10 ? '0' : '') + d.getMinutes();
-      $('ampm').textContent = h < 12 ? 'AM' : 'PM';
+      var hm = h12 + ':' + (d.getMinutes() < 10 ? '0' : '') + d.getMinutes(), ap = h < 12 ? 'AM' : 'PM';
+      $('hm').textContent = hm;
+      $('ampm').textContent = ap;
+      $('tTime').textContent = hm + ' ' + ap;
+      $('ccTime').textContent = hm;
       $('date').textContent = DAYS[d.getDay()] + ', ' + d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + d.getFullYear();
     }
     setTimeout(tick, 1000 - (Date.now() % 1000) + 5);
+  }
+
+  /* The clock block changes place every 2 minutes (OLED burn-in protection).
+     [x, y] are fractions of the free area between the top bar and the dock. */
+  var SPOTS = [[0, 0], [1, 1], [0.5, 0], [0, 1], [1, 0], [0.5, 1]];
+  var AREA = { left: 64, top: 130, right: 1856, bottom: 780 };
+  var spot = -1;
+  function placeClock(animate) {
+    var next = Math.floor(Date.now() / CLOCK_MOVE_MS) % SPOTS.length;
+    if (next === spot) return;
+    spot = next;
+    var c = $('clock');
+    var move = function () {
+      var p = SPOTS[spot];
+      var x = AREA.left + p[0] * (AREA.right - AREA.left - c.offsetWidth);
+      var y = AREA.top + p[1] * (AREA.bottom - AREA.top - c.offsetHeight);
+      c.style.transform = 'translate(' + Math.round(x) + 'px,' + Math.round(y) + 'px)';
+      c.dataset.align = p[0] === 0 ? 'left' : p[0] === 1 ? 'right' : 'center';
+      c.classList.remove('moving');
+    };
+    if (!animate) return move();
+    c.classList.add('moving');      // fade out, jump while invisible, fade in
+    setTimeout(move, 700);
   }
 
   /* ------------------------------------------------------------ weather */
@@ -150,7 +187,7 @@
     if (code >= 95) return ['Thunderstorm', 'storm'];
     return ['', 'cloud'];
   }
-  var weatherCfg = load('weatherCfg', { city: 'Kanpur', lat: 26.4499, lon: 80.3319 });
+  var weatherCfg = load('weatherCfg', { city: 'Tel Aviv', lat: 32.0853, lon: 34.7818 });
   function showWeather(w) {
     if (!w) return;
     $('wIcon').innerHTML = ICONS[w.icon] || '';
@@ -172,6 +209,23 @@
     }).catch(function () {});
   }
 
+  /* ------------------------------------------------------------ control-center icons */
+  var UI = {
+    sliders: SVG('<path d="M4 8h9M17 8h3M4 16h3M11 16h9"/><circle cx="15" cy="8" r="2"/><circle cx="9" cy="16" r="2"/>'),
+    picture: SVG('<rect x="3" y="5" width="18" height="12" rx="2"/><path d="M9 20.5h6"/>'),
+    wifi: SVG('<path d="M3 9.5a13 13 0 0 1 18 0M6.2 13a8.4 8.4 0 0 1 11.6 0M9.4 16.4a3.8 3.8 0 0 1 5.2 0"/><path d="M12 19.5h.01"/>'),
+    leaf: SVG('<path d="M5 19C5 10 10 5 20 5c0 10-5 14-12 13M5 19c2-5 5-7 9-9"/>'),
+    spark: SVG('<path d="M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/>'),
+    image: SVG('<rect x="3" y="4.5" width="18" height="15" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M4 17.5l5-5 4 4 3-3 4 4"/>'),
+    sun: ICONS.sun,
+    screenOff: SVG('<path d="M12 3v8M7 6.5a8 8 0 1 0 10 0"/>'),
+    settings: SVG('<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>'),
+    input: SVG('<path d="M10 4h8a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-8M3 12h11M10.5 8l4 4-4 4"/>'),
+    apps: SVG('<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/>'),
+    walls: SVG('<rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M4 17.5l6-6 4 4 2.5-2.5 3.5 3.5"/>'),
+    home: SVG('<path d="M4 11l8-7 8 7M6.5 9.5V20h11V9.5"/>')
+  };
+
   /* ------------------------------------------------------------ wallpaper */
   var wpFront = 'wpA', wpCurrent = load('wpUrl', '');
   function setWallpaper(url, instant) {
@@ -190,7 +244,7 @@
     img.src = url;
   }
   function updateWallpaper() {
-    api('/wallpaper').then(function (j) {
+    return api('/wallpaper').then(function (j) {
       if (!j.url) throw new Error('none');
       setWallpaper(API + j.url);
       $('credit').textContent = j.copyright || '';
@@ -200,95 +254,348 @@
       });
     }).catch(function () {});
   }
+  var wpBusy = false;
+  function changeWallpaper(body) {
+    if (wpBusy) return;
+    wpBusy = true; toast('Changing wallpaper…');
+    api('/wallpaper', body).then(function (r) {
+      if (!r || !r.ok) throw new Error('failed');
+      toast(r.title || 'Wallpaper changed');
+      S.walls.current = r.id; paintWallCurrent();
+      return updateWallpaper();
+    }).catch(function () { toast('Could not change the wallpaper'); })
+      .then(function () { wpBusy = false; });
+  }
+  function paintWallCurrent() {
+    all('#wallGrid .wall').forEach(function (el) { el.classList.toggle('in', el.dataset.wall === S.walls.current); });
+  }
+  function renderWalls() {
+    var g = $('wallGrid');
+    var had = S.focus && g.contains(S.focus) ? S.focus.dataset.wall : null;
+    g.innerHTML = '';
+    if (!S.walls.list.length) {
+      var p = document.createElement('p'); p.className = 'empty';
+      p.textContent = 'No wallpapers yet. The gallery needs the Aurora backend.';
+      g.appendChild(p); return;
+    }
+    S.walls.list.forEach(function (w) {
+      var el = document.createElement('div'); el.className = 'wall f'; el.dataset.wall = w.id;
+      var th = document.createElement('div'); th.className = 'thumb';
+      var img = document.createElement('img'); img.src = w.thumb; img.alt = ''; th.appendChild(img);
+      var c = document.createElement('div'); c.className = 'check'; c.textContent = '✓';
+      var l = document.createElement('div'); l.className = 'label'; l.textContent = w.title || w.copyright || w.id;
+      el.appendChild(th); el.appendChild(c); el.appendChild(l); g.appendChild(el);
+      if (had === w.id) setFocus(el);
+    });
+    paintWallCurrent();
+  }
+  function loadWalls() {
+    return api('/wallpapers').then(function (j) {
+      S.walls = { current: j.current || '', list: j.list || [] };
+    }).catch(function () { S.walls = { current: '', list: [] }; }).then(function () {
+      renderWalls();
+      if (S.view === 'walls' && !S.cc && (!S.focus || !S.focus.isConnected || S.focus.dataset.view === 'walls')) focusFirstInView();
+    });
+  }
 
-  /* ------------------------------------------------------------ dock */
+  /* ------------------------------------------------------------ tiles */
+  function letterFace(face, title) {
+    var s = document.createElement('span'); s.className = 'letter'; s.textContent = (title || '?').charAt(0);
+    face.appendChild(s);
+  }
   function makeTile(id) {
     var a = S.apps[id] || { id: id, title: id };
-    var t = document.createElement('div');
-    t.className = 'tile';
+    var t = document.createElement('div'); t.className = 'tile f'; t.dataset.app = id;
     var face = document.createElement('div'); face.className = 'face';
     if (a.color) face.style.background = a.color;
     var src = iconURL(a);
     if (src) {
       var img = document.createElement('img'); img.src = src; img.alt = '';
-      img.onerror = function () { img.remove(); face.innerHTML = '<span class="letter">' + (a.title || '?').charAt(0) + '</span>'; };
+      img.onerror = function () { img.remove(); letterFace(face, a.title); };
       face.appendChild(img);
-    } else face.innerHTML = '<span class="letter">' + (a.title || '?').charAt(0) + '</span>';
+    } else letterFace(face, a.title);
+    var check = document.createElement('div'); check.className = 'check'; check.textContent = '✓';
     var label = document.createElement('div'); label.className = 'label'; label.textContent = a.title;
-    t.appendChild(face); t.appendChild(label);
-
-    t.addEventListener('mouseenter', function () {
-      if (S.mode !== 'dock') return;
-      var i = S.dock.indexOf(id); if (i >= 0 && i !== S.focus) { S.focus = i; layout(); }
-    });
-    t.addEventListener('mousedown', function (e) {
-      if (S.mode !== 'dock' || e.button !== 0) return;
-      clearTimeout(S.mouseTimer);
-      S.mouseTimer = setTimeout(function () { S.mouseTimer = 0; openMenu(); }, LONG_MS);
-    });
-    t.addEventListener('mouseup', function () {
-      if (S.mode !== 'dock' || !S.mouseTimer) return;
-      clearTimeout(S.mouseTimer); S.mouseTimer = 0; launchFocused();
-    });
-    t.addEventListener('mouseleave', function () { clearTimeout(S.mouseTimer); S.mouseTimer = 0; });
+    t.appendChild(face); t.appendChild(check); t.appendChild(label);
     return t;
   }
+  function titleOf(id) { return (S.apps[id] || {}).title || id; }
+  function dockTile(id) { return all('#dock .tile').filter(function (t) { return t.dataset.app === id; })[0]; }
 
   function renderDock() {
-    var dock = $('dock');
-    Object.keys(tiles).forEach(function (id) {
-      if (S.dock.indexOf(id) < 0) { tiles[id].remove(); delete tiles[id]; }
-    });
+    var dock = $('dock'), have = {};
+    var focusedId = S.focus && dock.contains(S.focus) ? S.focus.dataset.app : null;
+    all('.tile', dock).forEach(function (t) { have[t.dataset.app] = t; });
+    Object.keys(have).forEach(function (id) { if (S.dock.indexOf(id) < 0) have[id].remove(); });
     S.dock.forEach(function (id, i) {
-      if (!tiles[id]) {
-        var t = makeTile(id);
-        t.classList.add('enter');
-        t.style.transform = 'translateX(' + (START_X + i * PITCH) + 'px) translateY(30px)';
-        dock.appendChild(t); tiles[id] = t;
-        void t.offsetWidth; // reflow so the entrance animates
-        t.classList.remove('enter');
+      var t = have[id] || makeTile(id);
+      if (dock.children[i] !== t) dock.insertBefore(t, dock.children[i] || null);
+    });
+    var add = $('dockAdd');
+    if (!S.dock.length) {
+      if (!add) {
+        add = document.createElement('div'); add.id = 'dockAdd'; add.className = 'f'; add.textContent = '+ Add apps';
+        dock.appendChild(add);
       }
-    });
-    if (S.focus >= S.dock.length) S.focus = Math.max(0, S.dock.length - 1);
-    layout();
-    if (!S.dock.length) hint('Your dock is empty · press OK to add apps');
-    else if (S.mode === 'dock') hint('');
+    } else if (add) add.remove();
+    if (focusedId && dockTile(focusedId)) setFocus(dockTile(focusedId));
+    else if (S.view === 'home' && !S.cc && (!S.focus || !S.focus.isConnected)) focusDock();
+    scrollDock();
   }
-
-  function layout() {
-    S.dock.forEach(function (id, i) {
-      var t = tiles[id]; if (!t) return;
-      t.style.transform = 'translateX(' + (START_X + i * PITCH) + 'px)';
-      t.classList.toggle('focus', i === S.focus && S.mode !== 'picker');
-    });
-    var x = START_X + S.focus * PITCH;
-    var off = S.dockOffset;
-    if (x + off < EDGE + 20) off = EDGE + 20 - x;
-    if (x + off + PITCH > VIEW_W - EDGE) off = VIEW_W - EDGE - PITCH - x;
-    S.dockOffset = Math.min(0, off);
-    $('dock').style.transform = 'translateX(' + S.dockOffset + 'px)';
+  function scrollDock() {
+    var dock = $('dock'), bar = $('dockBar'), t = S.focus && dock.contains(S.focus) ? S.focus : null;
+    var view = bar.clientWidth, width = dock.scrollWidth, off = S.dockOffset;
+    if (t) {
+      if (t.offsetLeft + off < 24) off = 24 - t.offsetLeft;
+      if (t.offsetLeft + t.offsetWidth + off > view - 24) off = view - 24 - t.offsetWidth - t.offsetLeft;
+    }
+    S.dockOffset = Math.max(Math.min(0, view - width), Math.min(0, off));
+    dock.style.transform = 'translateX(' + S.dockOffset + 'px)';
   }
-
+  function renderAppGrid() {
+    var g = $('appGrid');
+    var had = S.focus && g.contains(S.focus) ? S.focus.dataset.app : null;
+    g.innerHTML = '';
+    S.all.forEach(function (a) {
+      var t = makeTile(a.id);
+      t.classList.toggle('in', S.dock.indexOf(a.id) >= 0);
+      g.appendChild(t);
+      if (had === a.id) setFocus(t);
+    });
+  }
+  function paintAppGrid() {
+    all('#appGrid .tile').forEach(function (t) { t.classList.toggle('in', S.dock.indexOf(t.dataset.app) >= 0); });
+  }
   function saveDock() {
     store('dock', S.dock);
     if (!direct) api('/dock', { dock: S.dock }).catch(function () {});
   }
+  function toggleDock(id) {
+    var i = S.dock.indexOf(id);
+    if (i >= 0) S.dock.splice(i, 1); else S.dock.push(id);
+    saveDock(); renderDock(); paintAppGrid();
+    toast((i >= 0 ? 'Removed ' : 'Added ') + titleOf(id));
+  }
 
-  function launch(id) {
+  /* ------------------------------------------------------------ launching */
+  // resolves true when webOS accepted the launch
+  function tryLaunch(id, params) {
     var viaLuna = function () {
-      return luna('luna://com.webos.applicationManager/launch', { id: id }).then(function (r) {
-        if (r.returnValue === false) toast('Could not open ' + ((S.apps[id] || {}).title || id));
-      });
+      return luna('luna://com.webos.applicationManager/launch', { id: id, params: params || {} })
+        .then(function (r) { return r.returnValue !== false; });
     };
     if (direct) return viaLuna();
-    api('/launch', { id: id }).catch(viaLuna);
+    return api('/launch', { id: id, params: params }).then(function (r) { return !!r && r.returnValue !== false; }, viaLuna);
   }
-  function launchFocused() {
-    var id = S.dock[S.focus]; if (!id) return openPicker();
-    var face = tiles[id].querySelector('.face');
-    face.animate && face.animate([{ transform: 'scale(1.17)' }, { transform: 'scale(1.06)' }, { transform: 'scale(1.17)' }],
+  function launchFirst(ids, name) {
+    tryLaunch(ids[0]).then(function (ok) {
+      if (ok) return;
+      if (ids.length > 1) return launchFirst(ids.slice(1), name);
+      toast('Could not open ' + name);
+    });
+  }
+  function launch(id) { launchFirst([id], titleOf(id)); }
+  function pulse(el) {
+    var face = el && el.querySelector('.face');
+    if (face && face.animate) face.animate([{ transform: 'scale(1)' }, { transform: 'scale(.92)' }, { transform: 'scale(1)' }],
       { duration: 260, easing: 'ease-out' });
-    launch(id);
+  }
+
+  /* ------------------------------------------------------------ focus */
+  function setFocus(el) {
+    if (S.focus && S.focus !== el) S.focus.classList.remove('focus');
+    S.focus = el || null;
+    if (!el) return;
+    el.classList.add('focus');
+    var inDock = $('dock').contains(el);
+    if (inDock && el.dataset.app) S.lastDock = el.dataset.app;
+    $('focusTitle').textContent = inDock && el.dataset.app ? titleOf(el.dataset.app) : '';
+    if (inDock) scrollDock();
+    var wrap = el.closest('.gridWrap');
+    if (wrap) {                                   // keep the focused grid item on screen
+      var top = el.offsetTop, bottom = top + el.offsetHeight;
+      if (top - 24 < wrap.scrollTop) wrap.scrollTop = Math.max(0, top - 24);
+      else if (bottom + 24 > wrap.scrollTop + wrap.clientHeight) wrap.scrollTop = bottom + 24 - wrap.clientHeight;
+    }
+    if (el.closest('#cc')) ccHint(el.dataset.act);
+  }
+  function focusDock() { setFocus(dockTile(S.lastDock) || $('dock').firstElementChild); }
+  function activeTab() { return document.querySelector('#tabs .tab[data-view="' + S.view + '"]'); }
+  function viewEl() { return $(S.view === 'home' ? 'viewHome' : S.view === 'apps' ? 'viewApps' : 'viewWalls'); }
+  function focusFirstInView() {
+    if (S.view === 'home') return focusDock();
+    setFocus(viewEl().querySelector('.f') || activeTab());
+  }
+  // nearest focusable element in a direction, judged by on-screen rectangles
+  function nearest(from, list, dir) {
+    var a = from.getBoundingClientRect(), best = null, bestScore = Infinity;
+    var horiz = dir === 'left' || dir === 'right', sign = dir === 'left' || dir === 'up' ? -1 : 1;
+    list.forEach(function (el) {
+      if (el === from) return;
+      var b = el.getBoundingClientRect();
+      var main = sign * (horiz ? (b.left + b.right - a.left - a.right) : (b.top + b.bottom - a.top - a.bottom)) / 2;
+      // must start beyond the current element's edge in that direction
+      var beyond = dir === 'left' ? b.right <= a.left + 4 : dir === 'right' ? b.left >= a.right - 4 :
+        dir === 'up' ? b.bottom <= a.top + 4 : b.top >= a.bottom - 4;
+      if (!beyond || main <= 0) return;
+      var gap = horiz ? Math.max(0, b.top - a.bottom, a.top - b.bottom) : Math.max(0, b.left - a.right, a.left - b.right);
+      var centers = Math.abs(horiz ? (b.top + b.bottom - a.top - a.bottom) : (b.left + b.right - a.left - a.right)) / 2;
+      var score = main + gap * 3 + centers * 0.3;
+      if (!horiz) score += b.left * 0.05;             // two equally good rows below/above: take the left one
+      if (score < bestScore) { bestScore = score; best = el; }
+    });
+    return best;
+  }
+  function navigate(dir) {
+    var f = S.focus;
+    if (!f || !f.isConnected) return S.cc ? setFocus($('cc').querySelector('.f')) : focusFirstInView();
+    var target = null;
+    if (S.cc) target = nearest(f, all('#cc .f'), dir);
+    else if ($('dock').contains(f)) {
+      if (dir === 'left') target = f.previousElementSibling;
+      else if (dir === 'right') target = f.nextElementSibling;
+      else if (dir === 'up') target = activeTab();
+    } else if (f.closest('#top')) {
+      if (dir === 'down') return focusFirstInView();
+      target = nearest(f, all('#top .f'), dir);
+    } else {
+      target = nearest(f, all('.f', viewEl()), dir);
+      if (!target && dir === 'up') target = activeTab();
+    }
+    if (target) setFocus(target);
+  }
+
+  /* ------------------------------------------------------------ views */
+  function showView(v, keepFocus) {
+    S.view = v;
+    if (v !== 'apps' && S.picking) { S.picking = false; hint(''); }
+    $('viewHome').classList.toggle('hidden', v !== 'home');
+    $('viewApps').classList.toggle('hidden', v !== 'apps');
+    $('viewWalls').classList.toggle('hidden', v !== 'walls');
+    document.body.dataset.view = v;
+    all('#tabs .tab').forEach(function (t) { t.classList.toggle('on', t.dataset.view === v); });
+    if (v === 'apps') { $('viewApps').querySelector('.gridWrap').scrollTop = 0; renderAppGrid(); }
+    if (v === 'walls') { renderWalls(); loadWalls(); }
+    if (v === 'home') scrollDock();
+    if (!keepFocus) focusFirstInView();
+  }
+  function startPicking() {
+    showView('apps');
+    S.picking = true;
+    hint('OK adds or removes an app  ·  BACK when done');
+  }
+  function goBack() {
+    if (S.view !== 'home') return showView('home');
+    focusDock();
+  }
+
+  /* ------------------------------------------------------------ control center */
+  var CC_HINTS = {
+    pictureMode: '◀ ▶ changes the picture mode', brightness: '◀ ▶ changes the brightness',
+    wallpaper: 'OK next wallpaper · hold for the gallery', screenOff: 'Screen off', settings: 'Settings',
+    wifi: 'Open settings', eco: 'Eco picture mode on / off', screensaver: 'Start the fireworks now',
+    input: 'Inputs', apps: 'All apps', walls: 'Wallpapers', home: 'LG Home'
+  };
+  function ccHint(act) { $('ccHint').textContent = CC_HINTS[act] || ''; }
+  var ccReturn = null;
+  function openCC() {
+    if (S.cc) return;
+    hint(''); ccReturn = S.focus;
+    S.cc = true; $('cc').classList.remove('hidden');
+    setFocus($('cc').querySelector('[data-act="pictureMode"]'));
+    refreshStatus(); refreshPicture();
+  }
+  function closeCC() {
+    if (!S.cc) return;
+    S.cc = false; $('cc').classList.add('hidden');
+    if (ccReturn && ccReturn.isConnected) setFocus(ccReturn); else focusFirstInView();
+    if (S.picking) hint('OK adds or removes an app  ·  BACK when done');
+  }
+  function paintPicture() {
+    var m = S.pic.pictureMode, b = S.pic.backlight;
+    $('ccMode').textContent = m ? (MODE_NAMES[m] || m) : 'Picture';
+    $('ccEco').textContent = m === 'eco' ? 'On' : 'Off';
+    document.querySelector('#cc [data-act="eco"]').classList.toggle('on', m === 'eco');
+    $('ccBrightFill').style.transform = 'scaleX(' + (isNaN(b) ? 0 : b / 100) + ')';
+    $('ccBrightVal').textContent = isNaN(b) ? '--' : b;
+  }
+  var picSeq = 0;             // replies that are older than the latest change are ignored
+  function applyPicture(seq, p) {
+    if (seq !== picSeq || !p) return;
+    S.pic = { backlight: parseInt(p.backlight, 10), pictureMode: p.pictureMode || '' };
+    paintPicture();
+  }
+  function refreshPicture() {
+    var seq = ++picSeq;
+    return api('/picture').then(function (p) { applyPicture(seq, p); }).catch(function () {});
+  }
+  var modeT = 0, brightT = 0;
+  function cycleMode(d) {
+    var i = PICTURE_MODES.indexOf(S.pic.pictureMode);
+    i = i < 0 ? 0 : (i + d + PICTURE_MODES.length) % PICTURE_MODES.length;
+    S.pic.pictureMode = PICTURE_MODES[i]; picSeq++; paintPicture();
+    clearTimeout(modeT);      // wait until the user stops pressing before switching the panel
+    modeT = setTimeout(function () {
+      var seq = ++picSeq, want = S.pic.pictureMode;
+      api('/picture', { pictureMode: want }).then(function (p) {
+        if (seq === picSeq && p && p.pictureMode !== want) toast('The TV did not accept ' + (MODE_NAMES[want] || want));
+        applyPicture(seq, p);
+      }).catch(needBackend);
+    }, 450);
+  }
+  function setBrightness(v) {
+    if (isNaN(v)) return;
+    S.pic.backlight = Math.max(0, Math.min(100, Math.round(v))); picSeq++; paintPicture();
+    clearTimeout(brightT);
+    brightT = setTimeout(function () {
+      var seq = ++picSeq;
+      api('/picture', { backlight: S.pic.backlight }).then(function (p) { applyPicture(seq, p); }).catch(needBackend);
+    }, 150);
+  }
+  function needBackend() { toast('This needs the Aurora backend'); }
+  function cmd(name) { return api('/cmd/' + name).catch(needBackend); }
+  function refreshStatus() {
+    api('/status').then(function (s) {
+      var on = s.wired || (s.wifi && s.wifi.on);
+      $('ccNet').textContent = s.wired ? 'Wired' : s.wifi && s.wifi.on ? (s.wifi.ssid || 'Wi-Fi') : 'Offline';
+      document.querySelector('#cc [data-act="wifi"]').classList.toggle('on', !!on);
+      if (s.screensaverSeconds) $('ccSs').textContent = 'after ' + s.screensaverSeconds + ' s';
+    }).catch(function () { $('ccNet').textContent = 'Unknown'; });
+  }
+  var ACTIONS = {
+    screenOff: function () { closeCC(); cmd('screen-off'); },
+    settings: function () { closeCC(); launchFirst(['com.palm.app.settings'], 'Settings'); },
+    wifi: function () { closeCC(); launchFirst(['com.palm.app.settings'], 'Settings'); },
+    eco: function () { picSeq++; cmd('eco').then(refreshPicture); },
+    screensaver: function () { closeCC(); startFireworks(''); },
+    wallpaper: function () { changeWallpaper({ next: true }); },
+    pictureMode: function () { cycleMode(1); },
+    brightness: function () {},
+    input: function () { closeCC(); launchFirst(['com.webos.app.inputcommon', 'com.webos.app.homeconnect'], 'Inputs'); },
+    apps: function () { closeCC(); showView('apps'); },
+    walls: function () { closeCC(); showView('walls'); },
+    home: function () { closeCC(); launchFirst(['com.webos.app.home'], 'LG Home'); }
+  };
+
+  /* ------------------------------------------------------------ actions: tap and hold */
+  function activate(el) {
+    if (!el) return;
+    if (el.classList.contains('tab')) return showView(el.dataset.view, true);
+    if (el.id === 'qsBtn') return openCC();
+    if (el.id === 'dockAdd') return startPicking();
+    if (el.dataset.act) return ACTIONS[el.dataset.act]();
+    if (el.dataset.wall) return changeWallpaper({ id: el.dataset.wall });
+    if (el.dataset.app) {
+      if (S.picking && el.closest('#appGrid')) return toggleDock(el.dataset.app);
+      pulse(el); launch(el.dataset.app);
+    }
+  }
+  // what holding OK (or the pointer button) does on this element, or null
+  function holdAction(el) {
+    if (!el) return null;
+    if (el.dataset.app && !(S.picking && el.closest('#appGrid'))) return function () { openMenu(el); };
+    if (el.dataset.act === 'wallpaper') return function () { ACTIONS.walls(); };
+    return null;
   }
 
   /* ------------------------------------------------------------ menu */
@@ -298,106 +605,82 @@
     remove: SVG('<path d="M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13"/>'),
     add: SVG('<path d="M12 5v14M5 12h14"/>')
   };
-  function openMenu() {
-    var id = S.dock[S.focus]; if (!id) return openPicker();
-    var a = S.apps[id] || { title: id };
-    S.menuItems = [
-      { k: 'open', t: 'Open' },
-      { k: 'move', t: 'Move' },
-      { k: 'remove', t: 'Remove from dock' },
-      { k: 'add', t: 'Add apps…' }
-    ];
-    S.menuSel = 0; S.mode = 'menu';
+  function openMenu(el) {
+    var id = el.dataset.app, inDock = $('dock').contains(el), docked = S.dock.indexOf(id) >= 0;
+    setFocus(el);
+    S.menuAppId = id; S.menuSel = 0; S.mode = 'menu';
+    S.menuItems = inDock
+      ? [{ k: 'open', t: 'Open' }, { k: 'move', t: 'Move' }, { k: 'remove', t: 'Remove from dock' }, { k: 'add', t: 'Add apps…' }]
+      : [{ k: 'open', t: 'Open' }, docked ? { k: 'remove', t: 'Remove from dock' } : { k: 'dockadd', t: 'Add to dock' }];
     var m = $('menu');
-    m.innerHTML = '<div class="mtitle">' + escapeHTML(a.title) + '</div>' + S.menuItems.map(function (it, i) {
-      return '<div class="mi" data-i="' + i + '">' + MI[it.k] + '<span>' + it.t + '</span></div>';
-    }).join('');
-    Array.prototype.forEach.call(m.querySelectorAll('.mi'), function (el) {
-      el.addEventListener('mouseenter', function () { S.menuSel = +el.dataset.i; paintMenu(); });
-      el.addEventListener('click', function () { S.menuSel = +el.dataset.i; menuPick(); });
+    m.innerHTML = '';
+    var title = document.createElement('div'); title.className = 'mtitle'; title.textContent = titleOf(id); m.appendChild(title);
+    S.menuItems.forEach(function (it, i) {
+      var row = document.createElement('div'); row.className = 'mi'; row.dataset.i = i;
+      row.innerHTML = MI[it.k === 'dockadd' ? 'add' : it.k] + '<span>' + it.t + '</span>';
+      m.appendChild(row);
     });
-    var x = START_X + S.focus * PITCH + S.dockOffset + 66 - 150;
-    m.style.left = Math.max(30, Math.min(VIEW_W - 330, x)) + 'px';
     paintMenu();
+    var r = el.getBoundingClientRect(), w = m.offsetWidth, h = m.offsetHeight;
+    m.style.left = Math.round(Math.max(24, Math.min(1920 - w - 24, r.left + r.width / 2 - w / 2))) + 'px';
+    var y = r.top - h - 24; if (y < 24) y = Math.min(1080 - h - 24, r.bottom + 12);
+    m.style.top = Math.round(y) + 'px';
     m.classList.remove('hidden');
   }
-  function paintMenu() {
-    Array.prototype.forEach.call($('menu').querySelectorAll('.mi'), function (el, i) { el.classList.toggle('sel', i === S.menuSel); });
-  }
-  function closeMenu() { $('menu').classList.add('hidden'); S.mode = 'dock'; }
+  function paintMenu() { all('#menu .mi').forEach(function (el, i) { el.classList.toggle('sel', i === S.menuSel); }); }
+  function closeMenu() { $('menu').classList.add('hidden'); if (S.mode === 'menu') S.mode = 'nav'; }
   function menuPick() {
-    var k = S.menuItems[S.menuSel].k, id = S.dock[S.focus];
+    var k = S.menuItems[S.menuSel].k, id = S.menuAppId;
     closeMenu();
-    if (k === 'open') launchFocused();
+    if (k === 'open') { pulse(S.focus); launch(id); }
     else if (k === 'move') {
-      S.mode = 'move'; tiles[id].classList.add('moving');
+      S.mode = 'move'; dockTile(id).classList.add('moving');
       hint('◀ ▶  move   ·   OK  place');
     } else if (k === 'remove') {
-      var title = (S.apps[id] || {}).title || id;
-      S.dock.splice(S.focus, 1); saveDock(); renderDock(); toast('Removed ' + title);
-    } else if (k === 'add') openPicker();
+      var i = S.dock.indexOf(id), neighbour = S.dock[i + 1] || S.dock[i - 1] || '';
+      if (S.focus && $('dock').contains(S.focus)) { S.lastDock = neighbour; S.focus = null; }
+      toggleDock(id);
+    } else if (k === 'dockadd') toggleDock(id);
+    else if (k === 'add') startPicking();
   }
-  function escapeHTML(s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
 
   function moveBy(d) {
-    var i = S.focus, j = i + d;
-    if (j < 0 || j >= S.dock.length) return;
-    var tmp = S.dock[i]; S.dock[i] = S.dock[j]; S.dock[j] = tmp;
-    S.focus = j; layout();
+    var i = S.dock.indexOf(S.menuAppId), j = i + d;
+    if (i < 0 || j < 0 || j >= S.dock.length) return;
+    S.dock.splice(j, 0, S.dock.splice(i, 1)[0]);
+    renderDock();
   }
   function endMove() {
-    var id = S.dock[S.focus]; if (tiles[id]) tiles[id].classList.remove('moving');
-    S.mode = 'dock'; hint(''); saveDock();
-  }
-
-  /* ------------------------------------------------------------ picker */
-  function openPicker() {
-    S.mode = 'picker'; S.pickSel = 0; hint('');
-    var g = $('pickerGrid'); g.innerHTML = '';
-    S.all.forEach(function (a, i) {
-      var el = document.createElement('div'); el.className = 'pi'; el.dataset.i = i;
-      var src = iconURL(a);
-      el.innerHTML = '<div class="face"' + (a.color ? ' style="background:' + escapeHTML(a.color) + '"' : '') + '>' +
-        (src ? '<img src="' + src + '" alt="">' : '<span class="letter">' + escapeHTML(a.title.charAt(0)) + '</span>') +
-        '</div><div class="check">✓</div><div class="label">' + escapeHTML(a.title) + '</div>';
-      el.addEventListener('mouseenter', function () { S.pickSel = i; paintPicker(); });
-      el.addEventListener('click', function () { S.pickSel = i; togglePick(); });
-      g.appendChild(el);
-    });
-    paintPicker();
-    $('picker').classList.remove('hidden');
-    layout();
-  }
-  function paintPicker() {
-    var els = $('pickerGrid').children;
-    for (var i = 0; i < els.length; i++) {
-      els[i].classList.toggle('sel', i === S.pickSel);
-      els[i].classList.toggle('in', S.dock.indexOf(S.all[i].id) >= 0);
-    }
-    var sel = els[S.pickSel];
-    if (sel) {
-      var g = $('pickerGrid'), top = sel.offsetTop - g.offsetTop;
-      if (top < g.scrollTop + 10) g.scrollTop = top - 20;
-      else if (top + 190 > g.scrollTop + g.clientHeight) g.scrollTop = top + 190 - g.clientHeight;
-    }
-  }
-  function togglePick() {
-    var a = S.all[S.pickSel]; if (!a) return;
-    var i = S.dock.indexOf(a.id);
-    if (i >= 0) S.dock.splice(i, 1); else S.dock.push(a.id);
-    paintPicker();
-  }
-  function closePicker() {
-    $('picker').classList.add('hidden'); S.mode = 'dock';
-    saveDock(); renderDock();
+    var t = dockTile(S.menuAppId); if (t) t.classList.remove('moving');
+    S.mode = 'nav'; hint(''); saveDock();
   }
 
   /* ------------------------------------------------------------ fireworks */
-  function startFireworks() { S.mode = 'fireworks'; closeOverlays(); window.Fireworks.start(); }
-  function stopFireworks() { window.Fireworks.stop(); if (S.mode === 'fireworks') S.mode = 'dock'; }
+  function startFireworks(returnTo) {
+    closeOverlays();
+    S.mode = 'fireworks';
+    S.returnTo = returnTo || '';
+    window.Fireworks.start();
+  }
+  function stopFireworks() {
+    window.Fireworks.stop();
+    if (S.mode === 'fireworks') S.mode = 'nav';
+    S.returnTo = '';
+  }
+  // the user pressed something: close the screensaver and go back to where they were
+  function dismissFireworks() {
+    var back = S.returnTo;
+    stopFireworks();
+    if (back && back !== SELF && back !== 'com.webos.app.home') launch(back);
+  }
+  function cancelHold() {
+    if (S.hold) { clearTimeout(S.hold.timer); S.hold = null; }
+    if (S.mouseHold) { clearTimeout(S.mouseHold.timer); S.mouseHold = null; }
+  }
   function closeOverlays() {
-    $('menu').classList.add('hidden'); $('picker').classList.add('hidden'); hint('');
-    Object.keys(tiles).forEach(function (id) { tiles[id].classList.remove('moving'); });
+    cancelHold();
+    if (S.mode === 'move') endMove();
+    closeMenu(); closeCC();
   }
 
   /* ------------------------------------------------------------ input */
@@ -406,71 +689,114 @@
     document.body.classList.remove('idle');
     clearTimeout(idleT); idleT = setTimeout(function () { document.body.classList.add('idle'); }, 20000);
   }
+  var DIRS = {}; DIRS[K.LEFT] = 'left'; DIRS[K.UP] = 'up'; DIRS[K.RIGHT] = 'right'; DIRS[K.DOWN] = 'down';
 
   document.addEventListener('keydown', function (e) {
     poke();
     var k = e.keyCode;
-    if (S.mode === 'fireworks') { e.preventDefault(); stopFireworks(); S.okDown = k === K.OK; return; }
-    if (k === K.OK) {
+    if (S.mode === 'fireworks') {
       e.preventDefault();
-      if (S.okDown) return;              // auto-repeat while held
-      S.okDown = true;
-      if (S.mode === 'dock') {
-        clearTimeout(S.longTimer);
-        S.longTimer = setTimeout(function () { S.longTimer = 0; openMenu(); }, LONG_MS);
-      } else if (S.mode === 'menu') menuPick();
-      else if (S.mode === 'move') endMove();
-      else if (S.mode === 'picker') togglePick();
+      S.okDown = k === K.OK;           // so the matching keyup / auto-repeat does nothing
+      dismissFireworks();
       return;
     }
-    var back = k === K.BACK || k === K.ESC || k === K.BKSP;
-    if (back) e.preventDefault();
-    switch (S.mode) {
-      case 'dock':
-        if (k === K.LEFT && S.focus > 0) { S.focus--; layout(); }
-        else if (k === K.RIGHT && S.focus < S.dock.length - 1) { S.focus++; layout(); }
-        break;
-      case 'menu':
-        if (k === K.UP) { S.menuSel = (S.menuSel + S.menuItems.length - 1) % S.menuItems.length; paintMenu(); }
-        else if (k === K.DOWN) { S.menuSel = (S.menuSel + 1) % S.menuItems.length; paintMenu(); }
-        else if (back || k === K.LEFT || k === K.RIGHT) closeMenu();
-        break;
-      case 'move':
-        if (k === K.LEFT) moveBy(-1);
-        else if (k === K.RIGHT) moveBy(1);
-        else if (back) endMove();
-        break;
-      case 'picker':
-        var n = S.all.length, p = S.pickSel;
-        if (k === K.LEFT) p = Math.max(0, p - 1);
-        else if (k === K.RIGHT) p = Math.min(n - 1, p + 1);
-        else if (k === K.UP) p = p - PICK_COLS >= 0 ? p - PICK_COLS : p;
-        else if (k === K.DOWN) p = Math.min(n - 1, p + PICK_COLS);
-        else if (back) return closePicker();
-        if (p !== S.pickSel) { S.pickSel = p; paintPicker(); }
-        break;
+    var back = k === K.BACK || k === K.ESC || k === K.BKSP, dir = DIRS[k];
+    if (back || dir || k === K.OK) e.preventDefault();
+    if (k === K.OK) {
+      if (S.okDown) return;            // auto-repeat while held
+      S.okDown = true;
+      if (S.mode === 'menu') return menuPick();
+      if (S.mode === 'move') return endMove();
+      var el = S.focus, held = holdAction(el);
+      if (!held) return activate(el);
+      var h = S.hold = { el: el, timer: 0 };
+      h.timer = setTimeout(function () { S.hold = null; held(); }, LONG_MS);
+      return;
     }
+    if (S.hold) cancelHold();
+    if (S.mode === 'menu') {
+      var n = S.menuItems.length;
+      if (k === K.UP) { S.menuSel = (S.menuSel + n - 1) % n; paintMenu(); }
+      else if (k === K.DOWN) { S.menuSel = (S.menuSel + 1) % n; paintMenu(); }
+      else if (back || k === K.LEFT || k === K.RIGHT) closeMenu();
+      return;
+    }
+    if (S.mode === 'move') {
+      if (k === K.LEFT) moveBy(-1);
+      else if (k === K.RIGHT) moveBy(1);
+      else if (back) endMove();
+      return;
+    }
+    if (back) return S.cc ? closeCC() : goBack();
+    if (!dir) return;
+    if (S.cc && (dir === 'left' || dir === 'right') && S.focus) {
+      var d = dir === 'left' ? -1 : 1;
+      if (S.focus.dataset.act === 'pictureMode') return cycleMode(d);
+      if (S.focus.dataset.act === 'brightness') return setBrightness(S.pic.backlight + d * 5);
+    }
+    navigate(dir);
   });
   document.addEventListener('keyup', function (e) {
     if (e.keyCode !== K.OK) return;
     S.okDown = false;
-    if (S.mode === 'dock' && S.longTimer) { clearTimeout(S.longTimer); S.longTimer = 0; launchFocused(); }
+    var h = S.hold; if (!h) return;
+    clearTimeout(h.timer); S.hold = null;
+    if (h.el === S.focus) activate(h.el);
   });
-  document.addEventListener('mousemove', poke);
+
+  function focusable(t) { return t && t.closest ? t.closest('.f') : null; }
+  var mouseX = -1, mouseY = -1;
+  document.addEventListener('mousemove', function (e) {
+    poke();
+    // ignore "moves" caused by content scrolling under a resting pointer
+    if (e.clientX === mouseX && e.clientY === mouseY) return;
+    mouseX = e.clientX; mouseY = e.clientY;
+    if (S.mode === 'fireworks' || S.mode === 'move') return;
+    var row = e.target.closest && e.target.closest('#menu .mi');
+    if (S.mode === 'menu') { if (row) { S.menuSel = +row.dataset.i; paintMenu(); } return; }
+    var el = focusable(e.target);
+    if (el && el !== S.focus && (!S.cc || el.closest('#cc'))) setFocus(el);
+  });
   document.addEventListener('mousedown', function (e) {
     poke();
-    if (S.mode === 'fireworks') { stopFireworks(); return; }
-    if (S.mode === 'menu' && !$('menu').contains(e.target)) closeMenu();
+    S.swallowClick = false;
+    if (S.mode === 'fireworks') { S.swallowClick = true; dismissFireworks(); return; }
+    if (e.button !== 0) return;
+    if (S.mode === 'menu') { if (!$('menu').contains(e.target)) { closeMenu(); S.swallowClick = true; } return; }
+    if (S.mode === 'move') { endMove(); S.swallowClick = true; return; }
+    if (S.cc && !$('cc').contains(e.target)) { closeCC(); S.swallowClick = true; return; }
+    var el = focusable(e.target), held = holdAction(el);
+    if (!held) return;
+    var h = S.mouseHold = { el: el, timer: 0 };
+    h.timer = setTimeout(function () { S.mouseHold = null; S.swallowClick = true; held(); }, LONG_MS);
+  });
+  document.addEventListener('mouseup', function () {
+    if (S.mouseHold) { clearTimeout(S.mouseHold.timer); S.mouseHold = null; }
+  });
+  document.addEventListener('click', function (e) {
+    if (S.swallowClick) { S.swallowClick = false; return; }
+    if (S.mode === 'menu') {
+      var row = e.target.closest('#menu .mi');
+      if (row) { S.menuSel = +row.dataset.i; menuPick(); }
+      return;
+    }
+    if (S.mode !== 'nav') return;
+    var el = focusable(e.target); if (!el) return;
+    setFocus(el);
+    if (el.dataset.act === 'brightness') {
+      var r = el.querySelector('.track').getBoundingClientRect();
+      if (e.clientX >= r.left - 10 && e.clientX <= r.right + 10) setBrightness((e.clientX - r.left) / r.width * 100);
+      return;
+    }
+    activate(el);
   });
   document.addEventListener('wheel', function (e) {
     poke();
-    if (S.mode === 'dock') {
-      if (e.deltaY > 0 && S.focus < S.dock.length - 1) S.focus++;
-      else if (e.deltaY < 0 && S.focus > 0) S.focus--;
-      layout();
-    } else if (S.mode === 'picker') {
-      $('pickerGrid').scrollTop += e.deltaY;
-    }
+    if (S.mode === 'fireworks') return dismissFireworks();
+    if (S.mode !== 'nav' || S.cc) return;
+    if (S.view === 'home') {
+      if ($('dock').contains(S.focus)) navigate(e.deltaY > 0 ? 'right' : 'left'); else focusDock();
+    } else viewEl().querySelector('.gridWrap').scrollTop += e.deltaY;
   }, { passive: true });
 
   /* ------------------------------------------------------------ data */
@@ -487,18 +813,31 @@
         });
       });
   }
+  var drawnApps = '';
+  function indexApps(list) {
+    S.all = list; S.apps = {};
+    S.all.forEach(function (a) { S.apps[a.id] = a; });
+  }
+  function redrawApps() {
+    var sig = JSON.stringify(S.all);
+    if (sig !== drawnApps) {         // rebuild tiles only when icons/titles changed (keeps it smooth)
+      drawnApps = sig;
+      if (S.focus && $('dock').contains(S.focus)) S.focus = null;
+      $('dock').innerHTML = '';
+      renderDock();
+      if (S.view === 'apps') renderAppGrid();
+      if (!S.focus || !S.focus.isConnected) focusFirstInView();
+    } else { renderDock(); paintAppGrid(); }
+  }
   function refresh() {
     return fetchAll().then(function (r) {
-      var changed = JSON.stringify(r[0].apps || []) !== JSON.stringify(S.all);
-      S.all = r[0].apps || [];
-      S.apps = {}; S.all.forEach(function (a) { S.apps[a.id] = a; });
+      if (S.mode === 'move' || S.mode === 'menu') return;   // don't change the dock under the user's hands
+      indexApps(r[0].apps || []);
       // keep dock entries for installed apps only
       S.dock = (r[1].dock || []).filter(function (id) { return S.apps[id]; });
       store('apps', S.all); store('dock', S.dock);
       if (r[2] && r[2].weather) { weatherCfg = r[2].weather; store('weatherCfg', weatherCfg); }
-      // rebuild tiles only when icons/titles changed (keeps it smooth)
-      if (changed) Object.keys(tiles).forEach(function (id) { tiles[id].remove(); delete tiles[id]; });
-      if (S.mode !== 'picker') renderDock();
+      redrawApps();
     }).catch(function (e) {
       toast('Could not read installed apps: ' + (e && e.message || 'unknown'));
       setTimeout(refresh, 10000);
@@ -509,27 +848,43 @@
     try { return JSON.parse((window.PalmSystem && window.PalmSystem.launchParams) || '{}') || {}; } catch (e) { return {}; }
   }
   function handleParams(p) {
-    if (p && p.fireworks) startFireworks(); else stopFireworks();
+    if (p && p.fireworks) startFireworks(p.returnTo); else stopFireworks();
   }
   document.addEventListener('webOSRelaunch', function (e) {
     try { window.PalmSystem && window.PalmSystem.activate(); } catch (x) {}
-    handleParams((e && e.detail) || launchParams());
+    var d = e && e.detail;
+    handleParams(d && Object.keys(d).length ? d : launchParams());
   });
   document.addEventListener('visibilitychange', function () {
-    if (document.hidden) return;
-    closeOverlays(); if (S.mode !== 'fireworks') S.mode = 'dock';
+    S.okDown = false;
+    if (document.hidden) {            // another app took over: forget the screensaver and its returnTo
+      cancelHold();
+      if (S.mode === 'fireworks') stopFireworks();
+      return;
+    }
+    if (S.mode !== 'fireworks') closeOverlays();
+    placeClock(false);
     refresh(); updateWallpaper();
   });
 
   /* ------------------------------------------------------------ boot */
-  S.all = load('apps', []);
-  S.all.forEach(function (a) { S.apps[a.id] = a; });
+  all('[data-icon]').forEach(function (el) { el.innerHTML = UI[el.dataset.icon] || ''; });
+  $('qsBtn').innerHTML = UI.sliders;
+  document.querySelector('#cc .bigIcon').innerHTML = UI.picture;
+  ['screenOff', 'settings', 'input', 'apps', 'walls', 'home'].forEach(function (a) {
+    document.querySelector('#cc .cbtn[data-act="' + a + '"]').innerHTML = UI[a];
+  });
+  indexApps(load('apps', []));
   S.dock = load('dock', []);
+  document.body.dataset.view = 'home';
+  all('#tabs .tab')[0].classList.add('on');
   if (wpCurrent) setWallpaper(wpCurrent, true);
   showWeather(load('weather', null));
   if (!load('weather', null)) $('weather').classList.add('hide');
   tick(); poke();
-  renderDock();
+  placeClock(false);
+  setInterval(function () { placeClock(true); }, 5000);
+  redrawApps();
   refresh().then(updateWeather);
   updateWallpaper();
   setInterval(updateWallpaper, 30 * 60 * 1000);

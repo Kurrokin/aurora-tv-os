@@ -7,7 +7,7 @@
  Aurora launcher (web app) ◄──── HTTP API ────► aurorad.js (Node, root) ──► luna-send ──► webOS services
    app/index.html, main.js                         │  /apps /icon /dock /launch             settingsservice (picture)
    - clock, weather (Open-Meteo)                   │  /wallpaper(s) /picture /status         tvpower (screen off, state)
-   - dock, long-press menu                         │  /cmd/*                                 applicationManager (apps)
+   - dock, views, control center                   │  /cmd/*                                 applicationManager (apps)
    - fireworks screensaver (fireworks.js)          │                                         media (is video playing?)
                                                    ├─ idle watcher ─► launches Aurora {fireworks, returnTo}
                                                    ├─ screen-off latch (re-off if an app wakes the panel)
@@ -47,7 +47,8 @@ State files in `/media/developer/aurora/`: `config.json`, `dock.json`, `state.js
 Called by lginputhook. Hits `/cmd/<name>`; if aurorad is down, falls back to calling luna directly for the simple commands.
 
 ### `app/` — launcher web app (`com.aurora.launcher`)
-Plain HTML/CSS/JS at 1920×1080. If aurorad isn't reachable it falls back to calling luna through `PalmServiceBridge`
+Plain HTML/CSS/JS at 1920×1080: three views (home, apps, walls), a control center, spatial focus navigation (every focusable element has
+class `f`; the dock moves by index, everything else by on-screen rectangles). Backdrop blur is used only on `#tabs`, `#dockBar` and `#cc`. If aurorad isn't reachable it falls back to calling luna through `PalmServiceBridge`
 (works on non-rooted TVs, minus the root-only features). Launch params: `{fireworks:true, returnTo:"<appId>"}`.
 
 ### `tv/keybinds.json` — lginputhook bindings

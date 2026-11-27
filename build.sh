@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds dist/com.aurora.launcher_1.0.0_all.ipk from app/ (needs tar + ar; Git Bash/MSYS/Linux)
+# Builds dist/com.aurora.launcher_<version>_all.ipk from app/ (needs tar + ar; Git Bash/MSYS/Linux)
 set -e
 cd "$(dirname "$0")"
 ID=com.aurora.launcher
@@ -26,7 +26,7 @@ printf '2.0\n' > "$W/debian-binary"
 (cd "$W/data" && tar --owner=0 --group=0 --numeric-owner -czf ../data.tar.gz .)
 (cd "$W/control" && tar --owner=0 --group=0 --numeric-owner -czf ../control.tar.gz .)
 OUT="dist/${ID}_${VER}_all.ipk"
-rm -f "$OUT"
+rm -f dist/*.ipk   # install.sh takes the first .ipk it finds, so keep only this one
 (cd "$W" && ar rc out.ipk debian-binary control.tar.gz data.tar.gz)
 mv "$W/out.ipk" "$OUT"
 rm -rf "$W"

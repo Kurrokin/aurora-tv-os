@@ -1,6 +1,6 @@
 # Handoff: Aurora TV OS
 
-_Last updated: 2026-11-26_
+_Last updated: 2026-11-27_
 
 This file tells whoever picks this up next (a person or an AI session) where things stand.
 For what to do next, see [TASKS.md](TASKS.md). For how the parts fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
@@ -33,21 +33,33 @@ All of this was checked on the real TV on 2026-11-26.
 
 Button IDs were read from the hook log (`/tmp/lginput-hook-lginput2.log`, lines like `uinput_code=1043`).
 
-## In progress (code changed in this repo, NOT yet deployed to the TV)
+## Ready to deploy (in this repo, NOT yet on the TV)
 
-The user's second round of requests. Backend parts are written; the UI rewrite is half done.
+The UI rewrite is finished (app version 1.1.0). It was tested only in desktop headless Chromium (1920x1080), with the real
+`aurorad.js` running against a fake `luna-send`. **Nothing from round 2 has been checked on the TV.**
 
 | Request | State |
 |---|---|
-| Screensaver opened on screen switches and ignored the remote (**high priority**) | **Backend done, not deployed.** Cause: LG's `com.webos.app.screensaver` launched over luna does not close on keys. Fix: default `screensaver: "aurora"` (own fireworks) launched with `returnTo` = the app that was on screen; idle timer now also resets on foreground-app changes (luna subscription) and on lginputhook log growth. **Still needed:** `app/main.js` must handle `returnTo` (relaunch that app on any key). |
-| No toast when changing brightness from the remote | **Done, not deployed** (`brightnessToasts: false`). |
-| Eco button pressed again → back to the previous picture mode | **Done, not deployed** (`toggleEco`, remembered in `state.json`). |
-| Weather location → Tel Aviv | **Done, not deployed** (`tv/config.json`; `install.sh` now overwrites the TV's config and keeps `config.json.bak`). |
-| Everything smaller + clock moves every 2 minutes | **Not started** (goes into the UI rewrite). |
-| Look like the user's reference video (control center sliding in from the right, frosted pill tabs, frosted app bar) | **Half done**: new markup is in `app/index.next.html`; `style.css` and `main.js` are still the old v1 design. |
-| Control-center wallpaper button (OK = next, hold = gallery of recent Bing images) | **Backend done** (`GET /wallpapers`, `POST /wallpaper {id}|{next:true}`); UI not done. |
+| Screensaver opened on screen switches and ignored the remote (**high priority**) | Backend + UI done. Any key, click or wheel closes the fireworks and relaunches `returnTo` (not for Aurora or LG Home). |
+| No toast when changing brightness from the remote | Done (`brightnessToasts: false`). |
+| Eco button pressed again → back to the previous picture mode | Done (`toggleEco`, remembered in `state.json`). |
+| Weather location → Tel Aviv | Done (`tv/config.json` and the launcher's built-in default). |
+| Everything smaller + clock moves every 2 minutes | Done. The clock cycles through 6 spots. |
+| New look from the reference video | Done: pill tabs, frosted dock, Apps and Wallpapers views, control center. Compare with the video on the real TV. |
+| Control-center wallpaper button (OK = next, hold = gallery) | Done. |
 | Debloat unimportant apps, with backups | **Not started.** Needs the user to approve a list first (see TASKS.md). |
 | Header with movie/TV search that plays from watched.cx | **Declined.** watched.cx streams current movies, shows and live TV for free with no account, i.e. unlicensed content; we won't build scraping/playback for it. Legit alternative offered: search that hands off to Jellyfin (the user has it) or to the official app. Waiting on the user. |
+
+### Check on the TV after deploying
+
+1. Idle 15 s in an app (not playing video) → fireworks. Press OK or an arrow → back in that app.
+2. Control center picture modes: the IDs in `PICTURE_MODES` (`app/main.js`) are assumptions. A toast appears if the reported mode
+   doesn't match. HDR / Dolby Vision content uses different mode IDs.
+3. Inputs button: tries `com.webos.app.inputcommon`, then `com.webos.app.homeconnect` (neither ID verified).
+   `homeconnect` is also on the debloat candidate list.
+4. Settings / Network (`com.palm.app.settings`) and LG Home (`com.webos.app.home`) buttons.
+5. Scrolling smoothness with the three blurred surfaces (tabs, dock, control center).
+6. Real app icons in the 16:9 tiles (tests used letter placeholders).
 
 The reference video is on the user's Desktop (`m2-res_1080p.mp4`, 78 s, not in this repo). Key frames: a frosted pill tab bar
 centered at the top with a time pill + avatar on the right; a frosted bottom bar of wide app tiles; a right-side control center

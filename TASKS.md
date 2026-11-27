@@ -20,21 +20,16 @@ Status: ✅ done and verified on the TV · 🟡 done in code, not deployed or no
 
 - 🟡 **[HIGH]** Screensaver popping up when switching screens and ignoring the remote
   - ✅ backend: own fireworks + `returnTo`, idle reset on app switch, lginputhook log as activity signal
-  - ⬜ `app/main.js`: on any key during fireworks, relaunch `returnTo` (unless it's Aurora/home)
-  - ⬜ deploy + verify: idle 15 s in the launcher → fireworks; press any key → back where you were
+  - 🟡 `app/main.js`: any key / click / wheel during fireworks relaunches `returnTo`
+  - ⬜ deploy + verify: idle 15 s in another app → fireworks; press any key → back where you were
 - 🟡 No brightness toast from the remote buttons
 - 🟡 Eco button toggles back to the last non-Eco picture mode
 - 🟡 Weather in Tel Aviv
-- ⬜ Make everything smaller; move the clock block to a new spot every 2 minutes (OLED burn-in protection)
-- 🔨 New look from the reference video
-  - ✅ markup: `app/index.next.html` (pill tabs Home / Apps / Wallpapers, time pill, control-center button, frosted dock bar)
-  - ⬜ `style.css` for the new layout (frosted glass on max 3 large elements for GPU cost; wide 16:9 app tiles)
-  - ⬜ `main.js`: spatial (rect-based) focus navigation across the top bar, dock, grids and control center; long-press OK framework
-  - ⬜ Control center (right side): picture-mode big tile (◀ ▶ cycles), network tile (`/status`), Eco tile, screensaver tile,
-    wallpaper tile (OK = next, hold = gallery), brightness slider, round buttons (screen off, settings, inputs, apps, wallpapers, LG home)
-  - ⬜ Apps view (grid of all apps) and Wallpapers view (Bing gallery from `GET /wallpapers`)
-  - ⬜ Smoothness: no infinite wallpaper animation, 1080p wallpaper (backend already serves it), transforms only
-  - ⬜ Replace `index.html` with `index.next.html` when done
+- 🟡 Everything smaller; clock moves every 2 minutes
+- 🟡 New look from the reference video (v1.1.0; tested in desktop Chromium only)
+  - ✅ markup, styles, spatial focus navigation, long-press OK, control center, Apps and Wallpapers views
+  - ✅ `index.next.html` is now `index.html`
+  - ⬜ deploy, then run the TV checklist in HANDOFF.md
 - 🟡 Wallpaper swap backend (`POST /wallpaper`, `GET /wallpapers`)
 - ⬜ **Debloat** — waiting for the user to approve the list. Plan:
   - User apps (can be uninstalled; back up the app folder to `/media/developer/aurora/backup/<id>.tar.gz` first):
