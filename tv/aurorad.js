@@ -84,7 +84,7 @@ function toast(msg, important) {
 /* ------------------------------------------------------------ launcher settings (theme, profiles, DND...) */
 const SETTINGS_FILE = path.join(BASE, 'settings.json');
 const SETTING_TYPES = { theme: 'string', intro: 'boolean', notifications: 'boolean', dnd: 'boolean', profiles: 'object', activeProfile: 'string',
-  fwSpeed: 'string' };
+  fwSpeed: 'string', ccOrder: 'object' };
 const settings = readJSON(SETTINGS_FILE, {});
 function saveSettings(change) {
   Object.keys(SETTING_TYPES).forEach(function (k) {
@@ -146,28 +146,64 @@ const STATE_FILE = path.join(BASE, 'state.json');
 const state = readJSON(STATE_FILE, {});
 function saveState() { try { writeJSON(STATE_FILE, state); } catch (e) {} }
 
+/* Picture modes have one name per kind of picture: SDR "eco" / "cinema" / "normal" (Standard), HDR "hdrEco" / "hdrCinema"
+ * / "hdrStandard", Dolby Vision "dolbyHdrCinema"... (Dolby Vision has no Eco). The launcher and the buttons speak in base
+ * names (eco, cinema, standard...); these turn them into the name for the picture on screen now. */
+function rangePrefix(dim) {
+  const d = String((dim && dim.dynamicRange) || '').toLowerCase();
+  if (d.indexOf('dolby') === 0) return 'dolbyHdr';
+  if (d.indexOf('hdr') === 0 || d.indexOf('hlg') === 0) return 'hdr';
+  return '';
+}
+function baseMode(raw) {
+  raw = String(raw || '');
+  let b = raw.replace(/^dolbyHdr|^hdr/, '');
+  if (b !== raw) b = b.charAt(0).toLowerCase() + b.slice(1);
+  return b === 'normal' ? 'standard' : b;
+}
+function rawMode(base, prefix) {
+  if (!prefix) return base === 'standard' ? 'normal' : base;
+  return prefix + base.charAt(0).toUpperCase() + base.slice(1);
+}
+let validModes = null;                  // the picture-mode names this TV accepts (read once)
+async function knownModes() {
+  if (validModes) return validModes;
+  const r = await luna('luna://com.webos.settingsservice/getSystemSettingDesc', { category: 'picture', keys: ['pictureMode'] });
+  const v = r && r.results && r.results[0] && r.results[0].values;
+  const list = (v && (v.arrayExt || v.array)) || [];
+  const names = list.map(function (x) { return typeof x === 'string' ? x : x && x.active !== false && x.value; }).filter(Boolean);
+  if (names.length) validModes = names;
+  return names;
+}
 async function getPicture() {
   const r = await luna('luna://com.webos.settingsservice/getSystemSettings',
     { category: 'picture', keys: ['backlight', 'pictureMode'] });
   const s = (r && r.settings) || {};
-  return { backlight: parseInt(s.backlight, 10), pictureMode: s.pictureMode || '' };
+  const prefix = rangePrefix(r && r.dimension);
+  return { backlight: parseInt(s.backlight, 10), pictureMode: baseMode(s.pictureMode), raw: s.pictureMode || '',
+    range: prefix === 'dolbyHdr' ? 'dolby' : prefix || 'sdr' };
 }
+// `mode` is a base name (eco, cinema...); returns {returnValue:false} without changing anything if this picture lacks it
 async function setPictureMode(mode, quiet) {
+  const pic = await getPicture();
+  const prefix = pic.range === 'dolby' ? 'dolbyHdr' : pic.range === 'hdr' ? 'hdr' : '';
+  const raw = rawMode(baseMode(mode), prefix);
+  const known = await knownModes();
+  if (known.length && known.indexOf(raw) < 0) {
+    log('picture mode', mode, 'is not available for', pic.range, 'pictures');
+    if (!quiet) toast('No ' + mode + ' mode for this picture', true);
+    return { returnValue: false, errorText: 'not available' };
+  }
   const r = await luna('luna://com.webos.settingsservice/setSystemSettings',
-    { category: 'picture', settings: { pictureMode: mode } });
+    { category: 'picture', settings: { pictureMode: raw } });
   brightCache = null; // backlight changes with the mode
-  if (!quiet) toast('Picture mode: ' + mode);
+  log('picture mode', pic.raw, '->', raw, r.returnValue === false ? 'refused: ' + r.errorText : '');
+  if (!quiet) toast('Picture mode: ' + mode.charAt(0).toUpperCase() + mode.slice(1));
   return r;
 }
-// Eco button: first press -> eco (remembering the current mode), second press -> back to that mode
-async function toggleEco() {
-  const cur = (await getPicture()).pictureMode;
-  if (cur === 'eco') {
-    const back = state.lastNonEcoMode || 'standard';
-    return setPictureMode(back);
-  }
-  if (cur) { state.lastNonEcoMode = cur; saveState(); }
-  return setPictureMode('eco');
+// Eco button (LG Channels): Eco, and pressed again, Cinema. Remote shortcuts never show a pop-up (the user asked for none).
+function toggleEco() {
+  return getPicture().then(function (pic) { return setPictureMode(pic.pictureMode === 'eco' ? 'cinema' : 'eco', true); });
 }
 
 /* ---------------------------------------------------------- screen off */
@@ -197,8 +233,13 @@ setInterval(async function () {
 }, 2000);
 
 /* ---------------------------------------------------------- launching */
+/* Aurora handles relaunches itself, and webOS can hand a running app its previous launch parameters again when the next
+ * launch has none (Home pressed after the fireworks had been started over HDMI used to start them again). Every launch of
+ * Aurora carries the time it was made (_t): Aurora acts on each one once, and ignores old ones. */
 function launch(id, params) {
-  return luna('luna://com.webos.applicationManager/launch', { id: id, params: params || {} });
+  params = Object.assign({}, params || {});
+  if (isLauncher(id)) params._t = Date.now();
+  return luna('luna://com.webos.applicationManager/launch', { id: id, params: params });
 }
 
 /* Aurora runs under two ids: its own, and LG Home's while it has taken Home's place (tv/home.js). */
@@ -206,6 +247,8 @@ const HOME_ID = 'com.webos.app.home';
 let homeTaken = false;                  // set by the home takeover once sam runs Aurora as Home
 function launcherId() { return homeTaken ? HOME_ID : cfg.launcherId; }
 function isLauncher(id) { return id === cfg.launcherId || (homeTaken && id === HOME_ID); }
+// Apps that show something live: Aurora never jumps in front of these by itself (boot launch, deploys)
+const LIVE_APPS = /^com\.webos\.app\.(hdmi|livetv|externalinput|tvpassthrough|camera|screensaver)/;
 
 let ssActive = false;                   // the idle watcher started it and nothing has been pressed since
 let fwShowing = false, fwShownAt = 0;   // Aurora's fireworks are on screen (the launcher reports it too)
@@ -322,7 +365,7 @@ function onHookLine(line) {
       if (!backDown) return;
       log('BACK held -> recent apps');
       if (fwShowing) fwShowing = false;
-      launch(launcherId(), { recents: true });
+      launch(launcherId(), { recents: true, recent: recent });
     }, cfg.recentsHoldMs);
   } else if (state === 0) {
     backDown = false;
@@ -388,6 +431,9 @@ let idleBusy = false, mediaWarned = false;
 setInterval(async function () {
   if (idleBusy || ssActive || screenOffLatch) return;
   if (Date.now() - lastInput < cfg.idleSeconds * 1000) return;
+  // HDMI inputs, live TV and camera show live content the media service doesn't report as "playing" (checked first:
+  // sitting on an HDMI input then costs nothing every 2 s)
+  if (fgApp && (LIVE_APPS.test(fgApp) || fgApp === cfg.nativeScreensaverId || cfg.idleIgnoreApps.indexOf(fgApp) >= 0)) return;
   idleBusy = true;
   try {
     const p = await luna('luna://com.webos.service.tvpower/power/getPowerState', {}, 3000);
@@ -395,8 +441,7 @@ setInterval(async function () {
     let fgId = fgApp;
     if (!fgId) fgId = (await luna('luna://com.webos.applicationManager/getForegroundAppInfo', {}, 3000)).appId || '';
     if (fgId === cfg.nativeScreensaverId || cfg.idleIgnoreApps.indexOf(fgId) >= 0) return;
-    // HDMI inputs, live TV and camera show live content the media service doesn't report as "playing"
-    if (/^com\.webos\.app\.(hdmi|livetv|externalinput|tvpassthrough|camera|screensaver)/.test(fgId)) return;
+    if (LIVE_APPS.test(fgId)) return;
     const m = await luna('luna://com.webos.media/getForegroundAppInfo', {}, 3000);
     if (!m.returnValue) {
       // Can't tell whether video is playing -> never interrupt
@@ -575,19 +620,31 @@ async function useWallpaper(item, pinned) {
   return { ok: true, id: item.id, title: item.title };
 }
 
+/* Bing's daily image: checked every 10 minutes (one small JSON request; the picture is downloaded only when Bing has a new
+ * one), and again 1, 2, 4... minutes after a failure, so a TV that starts before its network still gets today's image. */
+let wpBusy = false, wpFails = 0, wpRetry = 0;
 async function updateWallpaper() {
+  if (wpBusy) return;
+  wpBusy = true;
+  clearTimeout(wpRetry);
   try {
     wpList = await fetchBingList();
     writeJSON(path.join(WP_DIR, 'list.json'), wpList);
     if (!wpList.length) return;
     const newest = wpList[0];
     const onScreenOk = wpMeta && fs.existsSync(wpMeta.file);
+    wpFails = 0;
     // A picked wallpaper stays until Bing publishes a new daily image
     if (onScreenOk && wpMeta.pinned && wpMeta.latest === newest.id) return;
     if (onScreenOk && !wpMeta.pinned && wpMeta.date === newest.id) return;
     await useWallpaper(newest, false);
   } catch (e) {
-    log('wallpaper update failed:', e.message);
+    wpFails++;
+    const wait = Math.min(10, Math.pow(2, wpFails - 1)) * 60000;
+    log('wallpaper update failed:', e.message, '- retrying in', wait / 60000, 'min');
+    wpRetry = setTimeout(updateWallpaper, wait);
+  } finally {
+    wpBusy = false;
   }
 }
 function nextWallpaper() {
@@ -597,7 +654,7 @@ function nextWallpaper() {
 }
 fs.mkdirSync(WP_DIR, { recursive: true });
 updateWallpaper();
-setInterval(updateWallpaper, 30 * 60 * 1000); // cheap check; downloads only when Bing's date changes
+setInterval(updateWallpaper, 10 * 60 * 1000);
 
 /* ---------------------------------------------------------- movie / show info */
 const media = require('./media')({ base: BASE, get: get, region: cfg.tmdbRegion, apiBase: process.env.AURORA_TMDB_API });
@@ -646,13 +703,16 @@ const COMMANDS = {
       return setBacklight(0);
     });
   },
+  // Disney+ button
   'screen-off': screenOff,
+  // LG Channels button: Eco, pressed again Cinema
   'eco': toggleEco,
-  // Movies and Disney+ buttons: start the fireworks, or close them if they are on screen
+  // Movies button: start the fireworks, or close them if they are on screen
   'screensaver': toggleScreensaver,
   'screensaver-start': function () { return startScreensaver(fgApp); },
-  'launcher': function () { return launch(launcherId(), {}); },
-  'recents': function () { return launch(launcherId(), { recents: true }); },
+  // Home button: Aurora's Home tab, wherever you are (also closes the fireworks without going back to the app behind them)
+  'launcher': function () { fwShowing = false; ssActive = false; return launch(launcherId(), { home: true }); },
+  'recents': function () { return launch(launcherId(), { recents: true, recent: recent }); },
   // For a remote button: Aurora's control center when Aurora is in front, otherwise the TV settings
   'control-center': function () {
     return isLauncher(fgApp) ? launch(launcherId(), { controlCenter: true }) : launch('com.palm.app.settings', {});
@@ -767,6 +827,19 @@ const server = http.createServer(async function (req, res) {
       return send(res, 200, saveSettings(b));
     }
     if (u.pathname === '/settings') return send(res, 200, settings);
+    // Recently opened: the × above an app stops it and takes it off the list (an HDMI input is only taken off the list)
+    if (u.pathname === '/recent/close' && req.method === 'POST') {
+      const b = await readBody(req);
+      if (!b || typeof b.id !== 'string' || !/^[\w.-]+$/.test(b.id)) return send(res, 400, { error: 'expected {id}' });
+      recent = recent.filter(function (x) { return x !== b.id; }); state.recent = recent; saveState();
+      let r = { returnValue: true, skipped: true };
+      if (!isLauncher(b.id) && b.id !== cfg.launcherId && b.id !== HOME_ID && !INPUT_ID.test(b.id)) {
+        r = await luna('luna://com.webos.applicationManager/closeByAppId', { id: b.id }, 5000);
+        if (!r.returnValue) r = await luna('luna://com.palm.webappmanager/killApp', { appId: b.id }, 5000);
+      }
+      log('recent: closed', b.id, r.skipped ? '(list only)' : r.returnValue ? '' : 'could not stop it: ' + r.errorText);
+      return send(res, 200, { ok: true, stopped: !r.skipped && !!r.returnValue, recent: recent });
+    }
     if (u.pathname === '/recent') return send(res, 200, { recent: recent });
     if (u.pathname === '/volume' && req.method === 'POST') {
       const b = await readBody(req) || {};
@@ -790,6 +863,14 @@ const server = http.createServer(async function (req, res) {
       return send(res, 200, { ok: true, showing: fwShowing });
     }
     if (u.pathname === '/home') return send(res, 200, { taken: homeTaken, enabled: !!cfg.homeTakeover, launcherId: launcherId() });
+    // Plex posters, fetched once (through the server, or the poster site) and kept on the TV
+    if (u.pathname === '/plex/img') {
+      if (!plex) return send(res, 503, { error: 'plex module not running' });
+      let file;
+      try { file = await plex.image(Object.fromEntries(u.searchParams)); }
+      catch (e) { return send(res, e.status && e.status < 500 ? e.status : 502, { error: String(e.message) }); }
+      return sendFile(res, file);
+    }
     if (u.pathname.indexOf('/plex/') === 0) {
       if (!plex) return send(res, 503, { error: 'plex module not running' });
       const b = req.method === 'POST' ? (await readBody(req) || {}) : null;
@@ -815,7 +896,8 @@ const server = http.createServer(async function (req, res) {
       if (m[1] !== 'activity') log('cmd', m[1]);
       // Every remote button closes the fireworks, including those the hook keeps for itself (it delivers them only to us).
       // The button that just opened them is ignored for a moment, and the screensaver buttons decide for themselves.
-      if (fwShowing && m[1] !== 'activity' && m[1].indexOf('screensaver') !== 0 && m[1] !== 'recents' && Date.now() - fwShownAt > 800) {
+      if (fwShowing && m[1] !== 'activity' && m[1].indexOf('screensaver') !== 0 && m[1] !== 'recents' && m[1] !== 'launcher' &&
+          Date.now() - fwShownAt > 800) {
         await stopScreensaver();
       }
       return send(res, 200, (await fn()) || { ok: true });
@@ -829,6 +911,11 @@ const server = http.createServer(async function (req, res) {
 server.listen(cfg.port, '127.0.0.1', function () { log('listening on 127.0.0.1:' + cfg.port, 'evsize=' + EVSIZE); });
 
 if (cfg.launchLauncherOnBoot && process.argv.indexOf('--boot') >= 0) {
-  // give the system UI time to come up, then show Aurora (as Home, once the takeover has taken)
-  setTimeout(function () { launch(launcherId(), {}); }, 25000);
+  // give the system UI time to come up, then show Aurora (as Home, once the takeover has taken). Not over an HDMI input or
+  // an app: the TV may have gone back to the last input by itself, and a deploy also starts aurorad with --boot.
+  setTimeout(async function () {
+    const fg = fgApp || (await luna('luna://com.webos.applicationManager/getForegroundAppInfo', {}, 3000)).appId || '';
+    if (fg && !isLauncher(fg) && fg !== HOME_ID) { log('boot: ' + fg + ' is in front, not opening Aurora'); return; }
+    launch(launcherId(), { home: true });
+  }, 25000);
 }

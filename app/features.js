@@ -261,7 +261,7 @@
     var p = listPanel('Screensaver'), L;
     var speeds = window.Fireworks.SPEEDS, cur = cfg.fwSpeed || 'slow';
     Object.keys(speeds).forEach(function (name) {
-      var r = row(speeds[name].label + ' fireworks', name === cur ? '✓' : '', function () {
+      var r = row(speeds[name].label, name === cur ? '✓' : '', function () {
         save({ fwSpeed: name });
         A.popLayer(L); A.closeCC(); A.startFireworks('');      // show the new speed right away; any button closes it
       });
@@ -269,7 +269,7 @@
       p.list.appendChild(r);
     });
     p.list.appendChild(row('Start now', '›', function () { A.popLayer(L); A.closeCC(); A.startFireworks(''); }));
-    p.box.appendChild(el('p', 'help', 'Starts after 15 s without a button press. The Movies and Disney+ buttons start and stop it.'));
+    p.box.appendChild(el('p', 'help', 'Starts after 15 s without a button press. The Movies button starts and stops it.'));
     L = A.pushLayer({ el: p.box, first: '.current' });
   };
   hooks.screensaverPanel = screensaverPanel;
@@ -420,18 +420,45 @@
   /* ------------------------------------------------------------ recently opened apps */
   // Opened by holding BACK in any app (the backend sees the long press) or from the control center.
   // Classic: a dark full screen. Glass: a frosted card floating over the wallpaper, like the control center.
-  var recents = function () {
+  // The list comes with the launch from the backend (hold BACK) or from the copy kept here, so the screen opens at once
+  // instead of after a round trip; the copy is refreshed whenever Aurora comes back to the front.
+  var recentIds = A.load('recent', []);
+  function fetchRecent() {
+    return A.api('/recent').then(function (r) {
+      if (Array.isArray(r.recent)) { recentIds = r.recent; A.store('recent', recentIds); }
+      return recentIds;
+    });
+  }
+  var recents = function (list) {
     if (A.topLayer() || S.mode !== 'nav') return;
     A.closeCC();
-    A.api('/recent').then(function (r) {
+    if (Array.isArray(list)) { recentIds = list; A.store('recent', list); }
+    var ready = Array.isArray(list) || recentIds.length ? Promise.resolve(recentIds) : fetchRecent();
+    ready.then(function (got) {
       if (A.topLayer()) return;
-      var ids = (r.recent || []).filter(function (id) { return S.apps[id] || A.inputById(id); }).slice(0, 7);
+      var ids = (got || []).filter(function (id) { return S.apps[id] || A.inputById(id); }).slice(0, 7);
       var glass = S.theme === 'glass';
       var box = el('div', 'full recents ' + (glass ? 'recentsGlass' : 'recentsClassic')), L;
       var card = glass ? el('div', 'recentsCard glass glassbg') : box;
       if (glass) box.appendChild(card);
       card.appendChild(el('h2', '', 'Recently opened'));
-      var strip = el('div', 'strip hscroll');
+      var strip = el('div', 'strip hscroll'), help = el('p', 'help', '');
+      function empty() {
+        help.textContent = 'Nothing open. Apps you open appear here.';
+        strip.appendChild(button('btn', 'Back', function () { A.popLayer(L); }));
+        if (A.topLayer() === L) A.setFocus(strip.querySelector('.f'));
+      }
+      // Each app: a close button (×) above it, then the app. Closing stops the app on the TV (an HDMI input is only taken
+      // off the list) and the row closes up.
+      function closeApp(id, col) {
+        var cols = Array.prototype.slice.call(strip.children), i = cols.indexOf(col);
+        var next = cols[i + 1] || cols[i - 1];
+        A.api('/recent/close', { id: id }).catch(function () {});
+        recentIds = recentIds.filter(function (x) { return x !== id; }); A.store('recent', recentIds);
+        if (next) A.setFocus(next.querySelector('.rclose'));
+        col.classList.add('gone');
+        setTimeout(function () { col.remove(); if (!strip.children.length && A.topLayer() === L) empty(); }, 230);
+      }
       ids.forEach(function (id) {
         var input = A.inputById(id), tile;
         if (input) {
@@ -440,16 +467,19 @@
           tile.appendChild(el('div', 'label', A.inputName(input)));
         } else tile = A.makeTile(id);
         delete tile.dataset.app;
-        tile.run = function () { A.popLayer(L); A.launch(id); };
-        strip.appendChild(tile);
+        // a quick fade to black, then the app: no glimpse of the home screen in between
+        tile.run = function () { A.blackout(function () { A.popLayer(L); A.launch(id); }); };
+        var col = el('div', 'rcol');
+        var x = button('rclose', undefined, function () { closeApp(id, col); });
+        x.innerHTML = A.SVG('<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>');
+        col.appendChild(x); col.appendChild(tile);
+        strip.appendChild(col);
       });
-      if (!ids.length) {
-        card.appendChild(el('p', 'help', 'Nothing yet. Apps you open appear here.'));
-        strip.appendChild(button('btn', 'Close', function () { A.popLayer(L); }));
-      }
       card.appendChild(strip);
-      card.appendChild(el('p', 'help', 'OK opens · BACK closes · hold BACK in any app to come here'));
-      L = A.pushLayer({ el: box });
+      help.textContent = 'OK opens · ▲ to the × closes an app · BACK goes back · hold BACK in any app to come here';
+      card.appendChild(help);
+      L = A.pushLayer({ el: box, first: '.tile' });
+      if (!ids.length) empty();
       A.placeGlass();
     }).catch(A.needBackend);
   };
@@ -496,8 +526,12 @@
     openRecents: recents,
     aurora: settingsScreen,
     dnd: function () { setDnd(!cfg.dnd); },
-    ccOpen: function () { paintDnd(); paintAvatars(); }
+    ccOpen: function () { paintDnd(); paintAvatars(); },
+    visible: (function (prev) { return function () { if (prev) prev(); fetchRecent().catch(function () {}); }; })(hooks.visible),
+    // your order for the control center (main.js: hold OK > Move)
+    ccOrder: function (order) { save({ ccOrder: order }); }
   });
+  fetchRecent().catch(function () {});
   hooks.picturePanel = picturePanel;
 
   /* ------------------------------------------------------------ "hello" greeting */
@@ -523,12 +557,14 @@
   /* ------------------------------------------------------------ boot */
   $('timePill').run = function () { A.openCC(); };
   applyTheme(cfg.theme);
+  A.applyCcOrder(cfg.ccOrder);
   paintAvatars(); paintDnd();
   startIntro();
   A.api('/settings').then(function (remote) {
     Object.keys(remote || {}).forEach(function (k) { if (!(k in dirty)) cfg[k] = remote[k]; });
     A.store('settings', cfg);
     applyTheme(cfg.theme); paintAvatars(); paintDnd();
+    if (S.mode !== 'ccmove') A.applyCcOrder(cfg.ccOrder);
     if (!cfg.intro) endIntro();
   }).catch(function () {});
 })();

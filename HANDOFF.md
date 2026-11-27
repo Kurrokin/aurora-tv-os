@@ -1,6 +1,6 @@
 # Handoff: Aurora TV OS
 
-_Last updated: 2026-11-27_
+_Last updated: 2026-11-27 (round 7)_
 
 This file tells whoever picks this up next (a person or an AI session) where things stand.
 For what to do next, see [TASKS.md](TASKS.md). For how the parts fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
@@ -16,6 +16,27 @@ For what to do next, see [TASKS.md](TASKS.md). For how the parts fit together, s
 | Root SSH | port 22, **key login only from the dev PC**: `~/.ssh/aurora_tv_ed25519` (password `alpine` is still the default) |
 | Dev PC | Windows 11, PowerShell 5.1. **`cmd.exe` returns no output on this PC** and console password prompts do not take keyboard input, so the scripts avoid both |
 | Remote | LG Magic Remote (MR2x series) |
+
+## Round 7 (2026-11-27, v1.5.0): read this first
+
+Deployed (backend 1.5.0 + app 1.5.0) while the user watched HDMI 3; nothing on screen changed. Details and status per item in
+TASKS.md "Round 7". The essentials:
+
+* **Buttons now**: Channel ▲/▼ brightness ±5 · Alexa brightness 0/restore · Disney+ (1042) screen off · LG Channels (1043) Eco ↔ Cinema ·
+  Movies (1083) fireworks on/off · Home (773) Aurora's Home tab · Channel List (787) and Guide (362) ignored (one of them is "left of 0").
+  Key names come from LG's `/etc/webos-profile/common/profile_keymap.json` on the TV; read it before guessing a code.
+* **Launch parameters carry `_t`** (aurorad `launch()`): the launcher handles a launch once and ignores old ones. webOS replays the
+  previous parameters on a relaunch without any; that caused the fireworks after HDMI → Home.
+* **Deploying no longer pulls the user off what they watch**: `install.sh` closes the Aurora pages in the background and reopens Aurora
+  only if it was in front; aurorad's boot launch skips when an input/app is in front.
+* **Plex goes through Plex's relay** because the TV (Wi-Fi) cannot reach the server PC 10.0.0.4 (ARP fails from the TV, works from the
+  wired dev PC). Network fix for the user: router client isolation off, or Ethernet. Aurora picks the LAN up by itself.
+* **Testing the launcher on the PC against the real TV backend**: `ssh -L 7777:127.0.0.1:7777 root@10.0.0.6 -N`, serve `app/` on
+  `http://127.0.0.1:<port>` (use 127.0.0.1, not localhost: aurorad refuses image requests from other sites), open it at 1920x1080.
+  Careful: launching apps, closing recents or starting fireworks there acts on the TV. After faking fireworks, `POST /screensaver
+  {"showing":false}` or the next remote press opens Aurora on the TV.
+* New test: `node test/plex.test.js` (file-name parsing, posters). There is no Node on the dev PC: copy `tv/` and `test/` to the TV
+  and run them there (`node --check` every file too).
 
 ## What is deployed and verified on the TV
 

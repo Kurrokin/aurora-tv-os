@@ -55,6 +55,24 @@ sleep 1
 sh /var/lib/webosbrew/init.d/aurora                                               # start fresh
 sleep 4
 curl -s -m 5 http://127.0.0.1:7777/config >/dev/null && echo "aurorad is running." || { echo "aurorad not responding, log:"; tail -n 20 /tmp/aurorad.log; }
-luna-send -n 1 luna://com.webos.applicationManager/launch '{"id":"com.aurora.launcher"}' >/dev/null
+
+# Aurora's copy in LG Home's place is refreshed by aurorad a few seconds after it starts (tv/home.js). Wait for that, then
+# close the running Aurora pages so the next Home press loads the new version. Nothing jumps in front of the user: if an
+# input or another app is on screen, the pages are closed in the background and the screen does not change.
+i=0
+while [ $i -lt 25 ]; do curl -s -m 2 http://127.0.0.1:7777/home | grep -q '"taken":true' && break; sleep 1; i=$((i+1)); done
+FG=$(luna-send -n 1 -w 3000 luna://com.webos.applicationManager/getForegroundAppInfo '{}' 2>/dev/null </dev/null | sed -n 's/.*"appId":"\([^"]*\)".*/\1/p')
+luna-send -n 1 -w 3000 luna://com.palm.webappmanager/killApp '{"appId":"com.aurora.launcher"}' >/dev/null 2>&1 </dev/null
+if curl -s -m 2 http://127.0.0.1:7777/home | grep -q '"taken":true'; then
+  luna-send -n 1 -w 3000 luna://com.palm.webappmanager/killApp '{"appId":"com.webos.app.home"}' >/dev/null 2>&1 </dev/null
+fi
+case "$FG" in
+  ""|com.aurora.launcher|com.webos.app.home)
+    sleep 1
+    curl -s -m 5 http://127.0.0.1:7777/cmd/launcher >/dev/null
+    echo "Aurora reopened with the new version." ;;
+  *)
+    echo "$FG is on screen: left alone. The new Aurora opens with the next Home press." ;;
+esac
 rm -rf "$SRC"
 echo "Done."
