@@ -2,6 +2,27 @@
 
 Status: ✅ done and verified on the TV · 🟡 done in code, not deployed or not verified · 🔨 in progress · ⬜ not started · ⛔ declined
 
+## Open: next round (added 2026-11-27, not started; the user said not to start them yet)
+
+- ⬜ **Fix: the screensaver starts while a film or YouTube is playing.** While watching, the TV switches to the launcher and then the
+  fireworks start, even though the video is playing (same in YouTube). aurorad's idle watcher asks `com.webos.media/getForegroundAppInfo`
+  whether something plays; that apparently says no for these players, or the call fails. Find out what those apps report (check the
+  media service and `/tmp/aurorad.log` while one plays), and never start the screensaver while any media pipeline is playing.
+- ⬜ **Fix: the Settings button is choppy and flickers for a few seconds** when pressed anywhere but the launcher (the control-center
+  overlay `com.aurora.cc` starting over an app). Likely the cost of starting a second full copy of the launcher page (all of
+  main.js/features.js/media.js/plex.js, app list, settings) every time: make the overlay page light (only the control center), keep it
+  running in the background instead of starting it each time, or show it at once without the slide.
+- ⬜ **Add: a larger tile in quick settings to swap the picture mode quickly** (for example the current mode with ◀ ▶ to step through
+  the modes, or a row of mode buttons), in addition to the Picture mode round button.
+- ⬜ **Add: in the Picture mode list of quick settings, an entry that opens the TV's advanced settings for the current picture mode**
+  (LG's picture settings screen; find the launch id/params that open it on the current mode).
+- ⬜ **Fix (repo): remote remapping must be optional and applied only when asked.** Today `deploy.ps1`/`install.sh` always write
+  `tv/keybinds.json` to `/home/root/.config/lginputhook/keybinds.json`, so anyone deploying this repo gets the button changes. Make the
+  bindings an option (off by default for a fresh install, for example a `remoteButtons` switch or a separate command), keep the user's
+  current bindings on their TV, and document how to turn them on.
+- ⬜ **Add: a harsh critic** (an agent like the Ultra Emerald critics, scoring 0-10, nothing below 9.5 passes) that goes over every
+  screen and every feature of the app and backend, and lists what needs polish and what is missing. Then work through its list.
+
 ## Round 1 (original request)
 
 - ✅ Channel ▲/▼ → brightness ±5
