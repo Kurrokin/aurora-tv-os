@@ -1,0 +1,53 @@
+'use strict';
+const assert = require('assert');
+const path = require('path').posix;
+const create = require('../tv/services');
+
+function setup() {
+  const files = {
+    '/bin/systemctl': '',
+    '/lib/systemd/system/uploadd.service': '',
+    '/lib/systemd/system/rdxd.service': ''
+  };
+  const fs = {
+    existsSync: function (name) { return name in files; },
+    readFileSync: function (name) {
+      if (!(name in files)) throw new Error('missing');
+      return files[name];
+    },
+    writeFileSync: function (name, value) { files[name] = value; },
+    mkdirSync: function () {},
+    readdirSync: function () { return []; },
+    symlinkSync: function (target, name) { files[name] = target; },
+    unlinkSync: function (name) { delete files[name]; }
+  };
+  const services = create({
+    fs: fs, path: path, base: '/data', killWaitMs: 0,
+    run: async function () { return null; }, log: function () {}
+  });
+  return { files: files, fs: fs, services: services };
+}
+
+(async function () {
+  const s = setup();
+  const results = await Promise.all([s.services.set('uploadd', false), s.services.set('rdxd', false)]);
+  assert.ok(results.every(function (r) { return r.ok; }));
+  assert.deepStrictEqual(JSON.parse(s.files['/data/services-disabled.json']), ['uploadd', 'rdxd']);
+  console.log('ok concurrent service choices both persist');
+
+  await Promise.all([s.services.apply(), s.services.set('uploadd', true)]);
+  assert.deepStrictEqual(JSON.parse(s.files['/data/services-disabled.json']), ['rdxd']);
+  assert.ok(!('/run/systemd/transient/uploadd.service' in s.files));
+  console.log('ok background enforcement completes before a queued release');
+
+  const broken = setup();
+  broken.fs.writeFileSync = function () { throw new Error('read-only filesystem'); };
+  const failure = await broken.services.set('uploadd', false);
+  assert.strictEqual(failure.ok, false);
+  assert.match(failure.error, /could not save/);
+  broken.fs.writeFileSync = function (name, value) { broken.files[name] = value; };
+  const retried = await broken.services.set('rdxd', false);
+  assert.strictEqual(retried.ok, true);
+  assert.deepStrictEqual(JSON.parse(broken.files['/data/services-disabled.json']), ['rdxd']);
+  console.log('ok persistence failure is reported and subsequent choices still work');
+})().catch(function (error) { console.error(error); process.exitCode = 1; });

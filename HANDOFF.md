@@ -1,25 +1,32 @@
 # Handoff: Aurora TV OS
 
-_Last updated: 2026-11-27 (v1.6.1 local build, v1.6.0 on the TV and on GitHub `main`)_
+_Last updated: 2026-11-27 (v1.7.0 deployed and pushed to GitHub main)_
 
 This file tells whoever picks this up next (a person or an AI session) where things stand.
-**Read [RULES.md](RULES.md) first.** For what to do next, see [TASKS.md](TASKS.md) ("Open: next round" at the top). For how the parts
+**Read [RULES.md](RULES.md) first.** For current status, see [TASKS.md](TASKS.md). For how the parts
 fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [README.md](README.md).
 
 ## Where things stand (latest first)
 
-* **v1.6.1 is built locally.** Selecting **TV** in the header opens Watched in LG Web Browser. Desktop Chrome verified remote and
-  pointer activation using read-only startup data from the TV backend and a stub for launches. Read-only checks confirmed the LG C4
-  has the browser installed and can reach the site over HTTPS. Playback on the TV is unverified.
+* **v1.7.0 is deployed.** The six requested engineering tasks are implemented. Automatic fireworks are limited to idle Aurora with
+  successful media and pipeline checks. The overlay loads two scripts and skips launcher background startup. Quick settings adds a
+  picture-mode tile and LG Advanced Settings shortcut. Remapping is opt-in. The critic's fixes and scores are in docs/REVIEW.md.
+* **TV observations** confirmed Home, Apps, Wallpapers, PC posters, the transparent overlay over HDMI 3, picture cycling and LG's
+  Advanced Settings panel. The TV header opened Watched's TV interface in LG Web Browser. Plex video started with readyState 4.
+  Plex playback advanced past 27 seconds without fireworks. The firmware reports playState:"playing", which the guard now handles.
+  Cold launch into PC also passed after launch parameters were deferred until all feature scripts load. HDMI 3 was restored.
+  The later check with a temporary 15-second timeout was interrupted by foreground-app changes and remote input.
+  The user's original idleSeconds:0 (Never) was restored. A full uninterrupted idle-timeout check and Watched playback remain unverified.
+* **User decisions** for this round approved screen-changing tests and declined the historical debloat plan. Keep installed apps.
+  A personal TMDB key is absent. Search/Cinema live data depend on configuring it. Direct Plex LAN access depends on the home network.
+* **Verification** includes all JavaScript syntax checks on the TV's Node v20.12.2 and 55 passing test assertions. Desktop checks
+  covered remote/pointer launch, picture controls, overlay startup, delayed library replies, episode retry and Privacy focus.
 * **v1.6.0 (rounds 9-10)** is deployed and pushed. New since round 7: BACK takeover (short = BACK sent on release, hold = Recently
   opened; webOS's long-BACK action can no longer fire), LG's clock screensaver off, fireworks without trails, the control center as an
   overlay app `com.aurora.cc` over any app (Settings button), many launcher settings (weather place, profiles on/off, screensaver time,
   quick-settings buttons and app shortcuts, PC library order and names, restart the TV), 4K-only wallpapers, Plex shown as "PC",
   24-hour clock, Sync PC and Game Optimizer buttons, blue held = Game Optimizer. Details: TASKS.md rounds 8-10.
-* **Not yet seen or pressed on the TV by the user**: the control-center overlay over HDMI (registered as overlay + transparent, never
-  looked at), Restart the TV, Game Optimizer, the new settings screens. They were checked in a browser against the TV's backend.
-* **Open work** for the next round is listed at the top of TASKS.md (screensaver starting during films/YouTube, the choppy overlay,
-  a picture-mode tile, picture advanced settings, opt-in remote remapping, a harsh-critic review).
+* **Historical checklists** below retain earlier observations. They are superseded by this release summary.
 * **Plex is slow** because the TV (Wi-Fi) cannot reach the server PC 10.0.0.4 on the LAN (router client isolation likely). Network fix,
   not code.
 * The user watches HDMI 3 while asking for changes: deploys leave the screen alone; never launch or inject anything on the TV without

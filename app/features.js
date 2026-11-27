@@ -29,7 +29,7 @@
   function save(change) {
     Object.assign(cfg, change); Object.assign(dirty, change);
     A.store('settings', cfg);
-    A.api('/settings', change).catch(function () {});
+    return A.api('/settings', change).then(function () { return true; }, function () { A.needBackend(); return false; });
   }
   A.cfg = cfg;
 
@@ -41,7 +41,7 @@
     S.theme = name;
     document.body.dataset.theme = name;
     $('timePill').classList.toggle('f', name === 'glass');     // Classic has its own control-center button
-    if (!changed) return;
+    if (!changed || A.overlay) return;
     S.dockOffset = 0;
     if (!S.cc && !A.topLayer()) A.showView(S.view);
     // tile sizes differ between themes: reposition after layout
@@ -247,26 +247,33 @@
 
   hooks.picture = function (mode) {
     var eco = document.querySelector('#cc [data-act="eco"]');
-    eco.classList.toggle('on', mode === 'eco');
+    if (eco) eco.classList.toggle('on', mode === 'eco');
   };
   var picturePanel = function () {
     var p = listPanel('Picture mode'), L;
-    A.MODES.forEach(function (m) {
+    (S.pic.modes || A.MODES).forEach(function (m) {
       var r = row(A.MODE_NAMES[m] || m, m === S.pic.pictureMode ? '✓' : '', function () { A.popLayer(L); A.setMode(m); });
       if (m === S.pic.pictureMode) r.classList.add('current');
       p.list.appendChild(r);
     });
+    p.list.appendChild(row('Advanced picture settings', '›', function () {
+      A.closeLayers();
+      A.tryLaunch('com.palm.app.settings', { target: 'AddOptions' })
+        .then(function (ok) { if (!ok) A.toast('Could not open picture settings'); });
+    }));
     L = A.pushLayer({ el: p.box, first: '.current' });
   };
 
   /* ------------------------------------------------------------ screensaver: how fast the fireworks go */
   var screensaverPanel = function () {
     var p = listPanel('Screensaver'), L;
-    var speeds = window.Fireworks.SPEEDS, cur = cfg.fwSpeed || 'slow';
+    var speeds = window.Fireworks ? window.Fireworks.SPEEDS : { calm: { label: 'Calm, one at a time' }, slow: { label: 'One at a time' }, normal: { label: 'Normal' }, lively: { label: 'Lively' } }, cur = cfg.fwSpeed || 'slow';
     Object.keys(speeds).forEach(function (name) {
       var r = row(speeds[name].label, name === cur ? '✓' : '', function () {
-        save({ fwSpeed: name });
-        A.popLayer(L); A.closeCC(); A.startFireworks('');      // show the new speed right away; any button closes it
+        save({ fwSpeed: name }).then(function (ok) {
+          if (!ok || A.topLayer() !== L) return;
+          A.popLayer(L); A.startFireworks('');
+        });
       });
       if (name === cur) r.classList.add('current');
       p.list.appendChild(r);
@@ -513,7 +520,7 @@
     }, n.ms || 6000);
   }
   A.notify = notify;
-  setInterval(nextNote, 4000);
+  if (!A.overlay) setInterval(nextNote, 4000);
 
   var lastWeather = A.load('lastWeatherNote', {}), weatherShown = false;
   hooks.weather = function (w) {
@@ -698,7 +705,7 @@
     // your order for the control center (main.js: hold OK > Move)
     ccOrder: function (order) { save({ ccOrder: order }); }
   });
-  fetchRecent().catch(function () {});
+  if (!A.overlay) fetchRecent().catch(function () {});
   hooks.picturePanel = picturePanel;
 
   /* ------------------------------------------------------------ "hello" greeting */
@@ -726,7 +733,7 @@
   applyTheme(cfg.theme);
   applyCc(); applyProfiles();
   paintAvatars(); paintDnd();
-  startIntro();
+  if (!A.overlay) startIntro();
   A.api('/settings').then(function (remote) {
     Object.keys(remote || {}).forEach(function (k) { if (!(k in dirty)) cfg[k] = remote[k]; });
     A.store('settings', cfg);

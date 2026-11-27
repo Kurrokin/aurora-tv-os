@@ -17,6 +17,7 @@ const https = require('https');
 const fs = require('fs');
 const path = require('path');
 const cp = require('child_process');
+const mediaIdle = require('./idle');
 
 const BASE = process.env.AURORA_BASE || '/media/developer/aurora';
 const CFG_FILE = path.join(BASE, 'config.json');
@@ -68,7 +69,7 @@ function luna(uri, params, timeoutMs) {
       { timeout: (timeoutMs || 5000) + 2000, maxBuffer: 8 * 1024 * 1024 },
       function (err, stdout) {
         const out = String(stdout || '');
-        const i = out.indexOf('{');
+        const i = out.search(/[\[{]/);
         if (i < 0) return resolve({ returnValue: false, errorText: err ? String(err.message) : 'no output' });
         try { resolve(JSON.parse(out.slice(i))); }
         catch (e) { resolve({ returnValue: false, errorText: 'bad json' }); }
@@ -193,8 +194,12 @@ async function getPicture() {
     { category: 'picture', keys: ['backlight', 'pictureMode'] });
   const s = (r && r.settings) || {};
   const prefix = rangePrefix(r && r.dimension);
+  const known = await knownModes();
+  const modes = ['standard', 'eco', 'cinema', 'filmMaker', 'game', 'sports', 'vivid'].filter(function (mode) {
+    return !known.length || known.indexOf(rawMode(mode, prefix)) >= 0;
+  });
   return { backlight: parseInt(s.backlight, 10), pictureMode: baseMode(s.pictureMode), raw: s.pictureMode || '',
-    range: prefix === 'dolbyHdr' ? 'dolby' : prefix || 'sdr' };
+    range: prefix === 'dolbyHdr' ? 'dolby' : prefix || 'sdr', modes: modes };
 }
 // `mode` is a base name (eco, cinema...); returns {returnValue:false} without changing anything if this picture lacks it
 async function setPictureMode(mode, quiet) {
@@ -437,7 +442,7 @@ function onHookLine(line) {
   const state = +m[1], code = +m[2];
   if (state === 1) noteActivity();
   if (code === BLUE_CODE) return blueKey(state);
-  if (code !== BACK_CODE) return;
+  if (code !== BACK_CODE || !backTaken()) return;
   if (state === 1) backPress(); else if (state === 0) backRelease();
 }
 /* Blue button held 600 ms: Game Optimizer on / off. A short press stays the blue button (the hook passes it on as usual). */
@@ -446,6 +451,8 @@ let blueTimer = 0;
 function blueKey(state) {
   clearTimeout(blueTimer); blueTimer = 0;
   if (state !== 1) return;
+  const bindings = readJSON(KEYBINDS, {});
+  if (!Object.keys(bindings).some(function (key) { return /aurora\/tvctl\.sh/.test(bindings[key].command || ''); })) return;
   blueTimer = setTimeout(function () { blueTimer = 0; log('blue held -> Game Optimizer'); toggleGame(); }, 600);
 }
 // The log is watched (inotify: a press is seen at once, which a short BACK now waits for) and also read every 100 ms
@@ -521,7 +528,7 @@ subscribe('luna://com.webos.applicationManager/getForegroundAppInfo', {}, functi
   if (fgApp === cfg.nativeScreensaverId && cfg.screensaver === 'aurora') {
     log('LG screensaver opened over', prev || '?', '-> fireworks instead');
     luna('luna://com.webos.applicationManager/closeByAppId', { id: cfg.nativeScreensaverId });
-    startScreensaver(prev);
+    if (isLauncher(prev)) automaticScreensaver(prev).catch(function (e) { log('idle error', e.message); });
     return;
   }
   noteRecent(fgApp);
@@ -547,32 +554,32 @@ async function lgScreensaver() {
 setTimeout(function () { lgScreensaver().catch(function () {}); }, 8000);
 setInterval(function () { lgScreensaver().catch(function () {}); }, 30 * 60000);
 
-let idleBusy = false, mediaWarned = false;
+let idleBusy = false;
+async function automaticScreensaver(expectedApp) {
+  // Aurora owns its own idle screen. Streaming apps and browsers manage theirs.
+  if (!isLauncher(expectedApp)) return;
+  const p = await luna('luna://com.webos.service.tvpower/power/getPowerState', {}, 3000);
+  if (p.returnValue !== true || p.state !== 'Active') return;
+  const results = await Promise.all([
+    luna('luna://com.webos.media/getForegroundAppInfo', {}, 3000),
+    luna('luna://com.webos.media/getActivePipelines', {}, 3000)
+  ]);
+  if (!mediaIdle(results[0], results[1])) return;
+  const current = await luna('luna://com.webos.applicationManager/getForegroundAppInfo', {}, 3000);
+  if (current.returnValue !== true || current.appId !== expectedApp) return;
+  if (screenOffLatch || !idleSecs() || Date.now() - lastInput < idleSecs() * 1000) return;
+  log('idle ' + idleSecs() + 's in ' + expectedApp + ' -> screensaver');
+  await startScreensaver(expectedApp);
+}
 setInterval(async function () {
   if (idleBusy || ssActive || screenOffLatch) return;
   if (!idleSecs() || Date.now() - lastInput < idleSecs() * 1000) return;   // 0 = never
   // HDMI inputs, live TV and camera show live content the media service doesn't report as "playing" (checked first:
   // sitting on an HDMI input then costs nothing every 2 s)
-  if (fgApp && (LIVE_APPS.test(fgApp) || fgApp === cfg.nativeScreensaverId || cfg.idleIgnoreApps.indexOf(fgApp) >= 0)) return;
+  if (!isLauncher(fgApp) || cfg.idleIgnoreApps.indexOf(fgApp) >= 0) return;
   idleBusy = true;
   try {
-    const p = await luna('luna://com.webos.service.tvpower/power/getPowerState', {}, 3000);
-    if (p.state && p.state !== 'Active') return;
-    let fgId = fgApp;
-    if (!fgId) fgId = (await luna('luna://com.webos.applicationManager/getForegroundAppInfo', {}, 3000)).appId || '';
-    if (fgId === cfg.nativeScreensaverId || cfg.idleIgnoreApps.indexOf(fgId) >= 0) return;
-    if (LIVE_APPS.test(fgId)) return;
-    const m = await luna('luna://com.webos.media/getForegroundAppInfo', {}, 3000);
-    if (!m.returnValue) {
-      // Can't tell whether video is playing -> never interrupt
-      if (!mediaWarned) { log('media state unavailable, screensaver disabled:', m.errorText); mediaWarned = true; }
-      return;
-    }
-    const playing = (m.foregroundAppInfo || []).some(function (x) { return x.playing; });
-    if (playing) return;
-    if (Date.now() - lastInput < idleSecs() * 1000) return; // a key arrived while we were checking
-    log('idle ' + idleSecs() + 's in ' + fgId + ' -> screensaver');
-    await startScreensaver(fgId);
+    await automaticScreensaver(fgApp);
   } catch (e) {
     log('idle error', e && e.message);
   } finally {

@@ -10,7 +10,9 @@ node --check "$SRC/tv/privacy.js" || { echo "privacy.js has a syntax error - not
 node --check "$SRC/tv/services.js" || { echo "services.js has a syntax error - nothing changed"; exit 1; }
 node --check "$SRC/tv/plex.js" || { echo "plex.js has a syntax error - nothing changed"; exit 1; }
 node --check "$SRC/tv/home.js" || { echo "home.js has a syntax error - nothing changed"; exit 1; }
+node --check "$SRC/tv/idle.js" || { echo "idle.js has a syntax error - nothing changed"; exit 1; }
 cp "$SRC/tv/aurorad.js" "$SRC/tv/media.js" "$SRC/tv/tvctl.sh" "$SRC/tv/hosts-block.txt" "$SRC/tv/plex.js" "$SRC/tv/home.js" "$BASE/"
+cp "$SRC/tv/idle.js" "$BASE/"
 # Privacy: ad & telemetry blocker, privacy switches, background services (ported from Glasshouse, MIT)
 cp "$SRC/tv/privacy.js" "$SRC/tv/services.js" "$SRC/tv/privacyctl.sh" "$BASE/"
 chmod +x "$BASE/privacyctl.sh"
@@ -31,8 +33,13 @@ chmod +x "$BASE/tvctl.sh" "$BASE/debloat.sh"
 mkdir -p "$BASE/logos"
 for f in "$SRC"/tv/logos/*.png; do [ -f "$f" ] && cp "$f" "$BASE/logos/"; done
 # Remote button bindings for lginputhook (it reloads the file on change)
-mkdir -p /home/root/.config/lginputhook
-cp "$SRC/tv/keybinds.json" /home/root/.config/lginputhook/keybinds.json
+if [ "${AURORA_REMOTE_BUTTONS:-0}" = 1 ]; then
+  mkdir -p /home/root/.config/lginputhook
+  if [ -f /home/root/.config/lginputhook/keybinds.json ] && [ ! -f "$BASE/keybinds-before-aurora.json" ]; then
+    cp /home/root/.config/lginputhook/keybinds.json "$BASE/keybinds-before-aurora.json"
+  fi
+  cp "$SRC/tv/keybinds.json" /home/root/.config/lginputhook/keybinds.json
+fi
 cp "$SRC/tv/init.d/aurora" /var/lib/webosbrew/init.d/aurora
 chmod +x /var/lib/webosbrew/init.d/aurora
 
@@ -40,14 +47,22 @@ chmod +x /var/lib/webosbrew/init.d/aurora
 for IPK in "$SRC"/dist/*.ipk; do
   APPID=$(basename "$IPK" | sed 's/_.*//')
   echo "Installing $APPID ..."
-  # Keep listening until the installer says "installed" (about 26 status messages): closing the subscription early abandons the install.
+  # Keep the subscription alive through "installed", then close it explicitly.
   cp "$IPK" /tmp/aurora.ipk
   rm -f /tmp/aurora-install.log
-  timeout 180 luna-send -i luna://com.webos.appInstallService/dev/install "{\"id\":\"$APPID\",\"ipkUrl\":\"/tmp/aurora.ipk\",\"subscribe\":true}" 2>&1 </dev/null \
-    | while read -r line; do echo "$line" >> /tmp/aurora-install.log; case "$line" in *'"installed"'*|*failed*|*errorText*) break ;; esac; done
+  luna-send -i luna://com.webos.appInstallService/dev/install "{\"id\":\"$APPID\",\"ipkUrl\":\"/tmp/aurora.ipk\",\"subscribe\":true}" > /tmp/aurora-install.log 2>&1 </dev/null &
+  INSTALL_PID=$!
+  WAITED=0
+  while kill -0 "$INSTALL_PID" 2>/dev/null && [ "$WAITED" -lt 180 ]; do
+    grep -Eq '"installed"|failed|errorText' /tmp/aurora-install.log 2>/dev/null && break
+    sleep 1
+    WAITED=$((WAITED + 1))
+  done
+  kill "$INSTALL_PID" 2>/dev/null || true
+  wait "$INSTALL_PID" 2>/dev/null || true
   rm -f /tmp/aurora.ipk
   if grep -q '"installed"' /tmp/aurora-install.log 2>/dev/null; then echo "$APPID installed."
-  else echo "$APPID install failed:"; tail -n 5 /tmp/aurora-install.log; fi
+  else echo "$APPID install failed:"; tail -n 5 /tmp/aurora-install.log; exit 1; fi
   rm -f /tmp/aurora-install.log
   luna-send -n 1 -w 3000 luna://com.palm.webappmanager/killApp "{\"appId\":\"$APPID\"}" >/dev/null 2>&1 </dev/null
 done

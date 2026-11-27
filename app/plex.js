@@ -8,6 +8,7 @@
   var view = $('viewPlex');
   // current: the open library (a section key, or 'ondeck' for Continue); null until the libraries are known
   var P = { status: null, sections: [], current: null, items: [], total: 0, loading: false, linkTimer: 0, loadedAt: 0 };
+  var libraryRequest = 0;
 
   // Plex answers can take a while over Plex's relay (and the first poster lookups): wait up to 25 s, not the usual 8
   function api(path, body) { return A.api('/plex/' + path, body, 25000); }
@@ -109,54 +110,72 @@
     return t;
   }
   function openSection(key) {
+    var request = ++libraryRequest;
     P.current = key; P.items = []; P.total = 0; P.loading = true;
     render();
     var focusPill = function () { var p = view.querySelector('.plexBar [data-section="' + key + '"]'); if (p && S.view === 'plex' && !A.topLayer()) A.setFocus(p); };
     focusPill();
     var req = key === 'ondeck' ? api('ondeck') : api('items?section=' + encodeURIComponent(key) + '&start=0&size=60');
     req.then(function (r) {
-      if (P.current !== key) return;
+      if (request !== libraryRequest) return;
       P.items = r.items || []; P.total = r.total || P.items.length; P.loading = false;
       var hadFocusInView = S.focus && view.contains(S.focus);
       render();
       if (hadFocusInView || !S.focus || !S.focus.isConnected) focusPill();
-    }).catch(failed);
+    }).catch(function (e) { if (request === libraryRequest) failed(e, request); });
   }
   function more() {
     if (P.loading) return;
     P.loading = true;
-    var key = P.current;
+    var key = P.current, request = libraryRequest;
     api('items?section=' + encodeURIComponent(key) + '&start=' + P.items.length + '&size=60').then(function (r) {
+      if (request !== libraryRequest) return;
       P.loading = false;
-      if (P.current !== key) return;
       var grid = view.querySelector('.posters');
-      (r.items || []).forEach(function (it) { P.items.push(it); grid.appendChild(poster(it)); });
-    }).catch(function () { P.loading = false; });
+      if (!grid) return;
+      var items = r.items || [];
+      // A server can return fewer items after a library scan. Stop paging when it is exhausted.
+      if (!items.length) P.total = P.items.length;
+      items.forEach(function (it) { P.items.push(it); grid.appendChild(poster(it)); });
+    }).catch(function () { if (request === libraryRequest) P.loading = false; });
   }
   // Every failure ends on a screen with a way forward; nothing stays on "Loading…"
-  function failed(e) {
+  function failed(e, request) {
+    if (request !== libraryRequest) return;
     P.loading = false;
     A.api('/plex/status').then(function (s) {
+      if (request !== libraryRequest) return;
       P.status = s;
       if (!s.linked) { showLink(); focusInView(); return; }
       message('PC', 'The PC did not answer in time. Is it switched on?', [['Try again', loadSections, true], ['Unlink', unlink]]);
       var note = relayNote(); if (note) view.appendChild(note);
       focusInView();
-    }).catch(function () { message('PC', 'The PC library needs the Aurora backend.', [['Try again', enter, true]]); focusInView(); });
+    }).catch(function () {
+      if (request !== libraryRequest) return;
+      message('PC', 'The PC library needs the Aurora backend.', [['Try again', enter, true]]); focusInView();
+    });
   }
-  function unlink() { api('unlink', {}).then(function () { P.status = null; P.sections = []; P.current = null; showLink(); focusInView(); }); }
+  function unlink() {
+    ++libraryRequest;
+    api('unlink', {}).then(function () {
+      P.status = null; P.sections = []; P.current = null; P.loading = false;
+      showLink(); focusInView();
+    }).catch(function () { A.toast('Could not unlink the PC'); });
+  }
   var sectionsBusy = false;
   function loadSections() {
     if (sectionsBusy) return;
     sectionsBusy = true;
+    var request = ++libraryRequest;
     message('PC', 'Loading your library…', []);
     api('sections').then(function (r) {
       sectionsBusy = false;
+      if (request !== libraryRequest) return;
       P.sections = r.sections || []; P.loadedAt = Date.now();
       var known = P.current === 'ondeck' || P.sections.some(function (s) { return s.key === P.current; });
       // first visit: the first library (a torrent library when there is one), not Continue
       openSection(known ? P.current : ordered()[0].key);
-    }).catch(function (e) { sectionsBusy = false; failed(e); });
+    }).catch(function (e) { sectionsBusy = false; failed(e, request); });
   }
   function enter() {
     if (P.sections.length && Date.now() - P.loadedAt < 10 * 60000) {
@@ -184,19 +203,31 @@
     wrap.appendChild(list); box.appendChild(wrap);
     list.appendChild(el('div', 'empty', 'Loading…'));
     L = A.pushLayer({ el: box });
-    api('episodes?show=' + show.key).then(function (r) {
+    function loadEpisodes() {
       list.innerHTML = '';
-      var items = r.items || [];
-      items.forEach(function (ep, i) {
-        var row = button('row ep', undefined, function () { play(ep.key); });
-        row.appendChild(el('span', 'rLabel', 'S' + ep.season + ' E' + ep.episode + '  ·  ' + ep.title));
-        row.appendChild(el('span', 'rValue', ep.watched ? '✓ watched' : ep.offset ? Math.round(ep.offset / 60000) + ' min in' : Math.round((ep.duration || 0) / 60000) + ' min'));
-        if (i === r.next) row.classList.add('current');
-        list.appendChild(row);
+      list.appendChild(el('div', 'empty', 'Loading…'));
+      api('episodes?show=' + show.key).then(function (r) {
+        if (!box.isConnected) return;
+        list.innerHTML = '';
+        var items = r.items || [];
+        items.forEach(function (ep, i) {
+          var row = button('row ep', undefined, function () { play(ep.key); });
+          row.appendChild(el('span', 'rLabel', 'S' + ep.season + ' E' + ep.episode + '  ·  ' + ep.title));
+          row.appendChild(el('span', 'rValue', ep.watched ? '✓ watched' : ep.offset ? Math.round(ep.offset / 60000) + ' min in' : Math.round((ep.duration || 0) / 60000) + ' min'));
+          if (i === r.next) row.classList.add('current');
+          list.appendChild(row);
+        });
+        if (!items.length) list.appendChild(el('div', 'empty', 'No episodes.'));
+        if (A.topLayer() === L) A.setFocus(list.querySelector('.current') || list.querySelector('.f'));
+      }).catch(function () {
+        if (!box.isConnected) return;
+        list.innerHTML = '';
+        list.appendChild(el('div', 'empty', 'Could not load the episodes.'));
+        list.appendChild(button('btn', 'Try again', loadEpisodes));
+        if (A.topLayer() === L) A.setFocus(list.querySelector('.f'));
       });
-      if (!items.length) list.appendChild(el('div', 'empty', 'No episodes.'));
-      if (A.topLayer() === L) A.setFocus(list.querySelector('.current') || list.querySelector('.f'));
-    }).catch(function () { list.innerHTML = ''; list.appendChild(el('div', 'empty', 'Could not load the episodes.')); });
+    }
+    loadEpisodes();
   }
 
   /* ------------------------------------------------------------ player */
@@ -205,11 +236,21 @@
     var h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = s % 60;
     return (h ? h + ':' + (m < 10 ? '0' : '') : '') + m + ':' + (x < 10 ? '0' : '') + x;
   }
+  var pendingPlay = false;
   function play(key) {
+    if (pendingPlay) return;
+    pendingPlay = true;
+    var sourceLayer = A.topLayer(), sourceView = S.view;
     api('play?key=' + key).then(function (info) {
+      pendingPlay = false;
+      if (S.view !== sourceView || A.topLayer() !== sourceLayer) return;
+      if (sourceLayer && !sourceLayer.el.isConnected) return;
       if (info.relay) A.toast('Through a relay: converted to 720p so it plays smoothly');
       player(info);
-    }).catch(function () { A.toast('Could not start playback'); });
+    }).catch(function () {
+      pendingPlay = false;
+      if (S.view === sourceView && A.topLayer() === sourceLayer) A.toast('Could not start playback');
+    });
   }
   function player(info) {
     var box = el('div', 'full plexPlayer'), L;
@@ -257,7 +298,7 @@
     video.addEventListener('pause', paint);
     video.addEventListener('timeupdate', function () { if (!ui.classList.contains('hide')) paint(); });
     video.addEventListener('error', function () { if (mode === 'direct') fallback('error ' + (video.error && video.error.code)); else { A.toast('The PC could not play this'); close(); } });
-    video.addEventListener('ended', function () { report('stopped', duration); close(); });
+    video.addEventListener('ended', function () { close(duration); });
 
     function paint() {
       var t = now();
@@ -280,11 +321,11 @@
       lastReport = Date.now();
       api('progress', { key: info.key, state: st, time: Math.round((at !== undefined ? at : now()) * 1000), duration: info.duration || 0 }).catch(function () {});
     }
-    function close() {
+    function close(at) {
       if (closed) return;
       closed = true;
       clearTimeout(hideT); clearTimeout(watchdog); clearInterval(reportT);
-      if (started) report('stopped');
+      if (started) report('stopped', at);
       try { video.pause(); video.removeAttribute('src'); video.load(); } catch (e) { /* gone */ }
       if (L && S.layers.indexOf(L) >= 0) A.popLayer(L);
       if (P.current === 'ondeck' && S.view === 'plex') setTimeout(function () { openSection('ondeck'); }, 300);
