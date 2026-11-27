@@ -2,3 +2,4 @@ dist/
 *.ipk
 *.tar
 tools/askpass.exe
+tv/tmdb.key

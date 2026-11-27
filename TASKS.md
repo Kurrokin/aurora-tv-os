@@ -42,6 +42,19 @@ Status: ✅ done and verified on the TV · 🟡 done in code, not deployed or no
     `sportsteamsettings`, `homeconnect`. "Food-delivery overlays" are **not** in the list: their app IDs aren't known.
 - ⛔ Movie/TV search header playing from watched.cx (unlicensed streaming). Offered instead: search that opens Jellyfin / official apps.
 
+## Round 3 (2026-11-27)
+
+All 🟡: tested in desktop headless Chromium against a fake TV and a fake TMDB, **not on the TV**.
+
+- 🟡 HDMI shortcuts above the app bar (PS5 / PC / streamer icons, hold OK to change or hide)
+- 🟡 Themes: Classic and Glass (from the reference video)
+- 🟡 “hello” greeting, new control center, Wi-Fi list, volume and picture panels
+- 🟡 Sleep time picker, Do Not Disturb, notification banners
+- 🟡 Profiles, recent apps (hold BACK), Aurora settings
+- 🟡 Search, content shelf and Cinema Mode (need the user's TMDB key: `tv/TMDB_KEY.txt`)
+- 🟡 Backend refuses requests from ordinary websites
+- ⬜ deploy and run the TV checklist in HANDOFF.md (items 8-13 are new)
+
 ## Ideas / later
 
 - 🟡 Control center from a remote button: `tvctl.sh control-center` works in tests. **Not bound** to a button yet, because the
@@ -55,4 +68,5 @@ Status: ✅ done and verified on the TV · 🟡 done in code, not deployed or no
 2. Press LIST, LG Channels and Movies to confirm those bindings
 3. Turn off **Live Plus** in the TV menu
 4. Approve the debloat list
-5. Decide whether to add search that opens Jellyfin / official apps
+5. Create a TMDB key if you want search and Cinema Mode
+6. Say which device is on which HDMI port if the icons are wrong (or change them with hold OK)

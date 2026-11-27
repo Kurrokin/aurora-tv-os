@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <title>Aurora</title>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="themes.css">
 </head>
 <body>
   <div id="bg"><div class="wp" id="wpA"></div><div class="wp" id="wpB"></div></div>
@@ -17,7 +18,7 @@
       <div class="tab f" data-view="walls">Wallpapers</div>
     </nav>
     <div id="topRight">
-      <div id="timePill" class="glass pill"><span id="tTime">--:--</span></div>
+      <div id="timePill" class="glass pill"><span id="tTime">--:--</span><span id="pillAvatar" class="avatar"></span></div>
       <div id="qsBtn" class="glass round f" title="Control center"></div>
     </div>
   </header>
@@ -52,17 +53,16 @@
     <div class="ccHead">
       <div id="ccTime">--:--</div>
       <div class="ccHeadBtns">
-        <div class="cbtn f" data-act="screenOff" title="Screen off"></div>
-        <div class="cbtn f" data-act="settings" title="Settings"></div>
+        <div class="cbtn f" data-act="screenOff" data-icon="screenOff"></div>
+        <div class="cbtn f avatar" data-act="profile" id="ccAvatar"></div>
       </div>
     </div>
     <div class="ccGrid">
-      <div class="tile big f" data-act="pictureMode"><div class="bigIcon"></div><div class="tLabel" id="ccMode">Picture</div><div class="tSub">◀ ▶ change</div></div>
-      <div class="tile f" data-act="wifi"><div class="tIcon" data-icon="wifi"></div><div><div class="tLabel">Network</div><div class="tSub" id="ccNet">…</div></div></div>
-      <div class="tile f" data-act="eco"><div class="tIcon" data-icon="leaf"></div><div><div class="tLabel">Eco</div><div class="tSub" id="ccEco">Off</div></div></div>
-      <div class="tile f" data-act="screensaver"><div class="tIcon" data-icon="spark"></div><div><div class="tLabel">Screensaver</div><div class="tSub" id="ccSs">after 15 s</div></div></div>
-      <div class="tile f" data-act="wallpaper"><div class="tIcon" data-icon="image"></div><div><div class="tLabel">Wallpaper</div><div class="tSub">Hold: gallery</div></div></div>
-      <div class="tile wide f" data-act="sleep"><div class="tIcon" data-icon="moon"></div><div><div class="tLabel">Sleep timer</div><div class="tSub" id="ccSleep">Off</div></div></div>
+      <div class="tile cinema f" data-act="cinema"><div class="bigIcon" data-icon="cinema"></div><div class="tLabel">Cinema</div></div>
+      <div class="tile f" data-act="wifi"><div class="tIcon" data-icon="wifi"></div><div><div class="tLabel">Wi-Fi</div><div class="tSub" id="ccNet">…</div></div></div>
+      <div class="tile f" data-act="dnd"><div class="tIcon" data-icon="moon"></div><div><div class="tLabel">Do Not Disturb</div><div class="tSub" id="ccDnd">Off</div></div></div>
+      <div class="tile f" data-act="bluetooth"><div class="tIcon" data-icon="bluetooth"></div><div><div class="tLabel">Bluetooth</div><div class="tSub" id="ccBt">TV settings</div></div></div>
+      <div class="tile f" data-act="sleep"><div class="tIcon" data-icon="recent"></div><div><div class="tLabel">Sleep</div><div class="tSub" id="ccSleep">Off</div></div></div>
     </div>
     <div class="slider f" data-act="brightness">
       <div class="tIcon" data-icon="sun"></div>
@@ -70,14 +70,24 @@
       <div class="val" id="ccBrightVal">--</div>
     </div>
     <div class="ccRound">
-      <div class="cbtn f" data-act="input" title="Inputs"></div>
-      <div class="cbtn f" data-act="apps" title="Apps"></div>
-      <div class="cbtn f" data-act="walls" title="Wallpapers"></div>
-      <div class="cbtn f" data-act="home" title="LG Home"></div>
+      <div class="cbtn f" data-act="search" data-icon="search"></div>
+      <div class="cbtn f" data-act="input" data-icon="input"></div>
+      <div class="cbtn f" data-act="picture" data-icon="picture"></div>
+      <div class="cbtn f" data-act="apps" data-icon="apps"></div>
+      <div class="cbtn f" data-act="wallpaper" data-icon="image"></div>
+      <div class="cbtn f" data-act="volume" data-icon="volume"></div>
+      <div class="cbtn f" data-act="screensaver" data-icon="spark"></div>
+      <div class="cbtn f" data-act="eco" data-icon="leaf"></div>
+      <div class="cbtn f" data-act="recent" data-icon="recent"></div>
+      <div class="cbtn f" data-act="settings" data-icon="settings"></div>
+      <div class="cbtn f" data-act="home" data-icon="home"></div>
+      <div class="cbtn f" data-act="aurora" data-icon="aurora"></div>
     </div>
     <div id="ccHint"></div>
   </aside>
 
+  <div id="layers"></div>
+  <div id="notes"></div>
   <div id="menu" class="glass hidden"></div>
   <div id="hint" class="hidden"></div>
   <div id="toast" class="hidden"></div>
@@ -85,5 +95,7 @@
 
   <script src="fireworks.js"></script>
   <script src="main.js"></script>
+  <script src="features.js"></script>
+  <script src="media.js"></script>
 </body>
 </html>

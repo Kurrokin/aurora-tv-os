@@ -35,7 +35,7 @@ Button IDs were read from the hook log (`/tmp/lginput-hook-lginput2.log`, lines 
 
 ## Ready to deploy (in this repo, NOT yet on the TV)
 
-The UI rewrite is finished (app version 1.1.0). It was tested only in desktop headless Chromium (1920x1080), with the real
+The app is at version 1.2.0: UI rewrite, HDMI shortcuts, two themes and the features from the reference video. It was tested only in desktop headless Chromium (1920x1080), with the real
 `aurorad.js` running against a fake `luna-send`. **Nothing from round 2 has been checked on the TV.**
 
 | Request | State |
@@ -45,7 +45,8 @@ The UI rewrite is finished (app version 1.1.0). It was tested only in desktop he
 | Eco button pressed again → back to the previous picture mode | Done (`toggleEco`, remembered in `state.json`). |
 | Weather location → Tel Aviv | Done (`tv/config.json` and the launcher's built-in default). |
 | Everything smaller + clock moves every 2 minutes | Done. The clock cycles through 6 spots. |
-| New look from the reference video | Done: pill tabs, frosted dock, Apps and Wallpapers views, control center. Compare with the video on the real TV. |
+| HDMI shortcuts above the app bar | Done (PS5, PC, streamer icons; own drawings, replaceable with `tv/logos/*.png`). |
+| Layouts and features from the reference video, in English | Done as two themes (Classic, Glass) plus features. Own icons and styling; none of the creator's assets or name. See the differences below. |
 | Control-center wallpaper button (OK = next, hold = gallery) | Done. |
 | Debloat unimportant apps, with backups | **Script written, never run on the TV.** Needs the user to approve the list (see below). |
 | Sleep timer tile (idea list) | Done. |
@@ -64,7 +65,23 @@ The UI rewrite is finished (app version 1.1.0). It was tested only in desktop he
 6. Real app icons in the 16:9 tiles (tests used letter placeholders).
 7. Sleep timer: set 15 min and check that the TV powers off. The power-off calls are unverified; if both fail, only the screen
    turns off (see `/tmp/aurorad.log`).
-8. The reference video has not been compared with the new design.
+8. **Hold BACK** shows recent apps, and a short BACK still goes back. This depends on webOS sending a key-up for BACK (unverified).
+   If a short press opens recent apps, report it.
+9. The app still talks to the backend (aurorad now refuses website origins; the packaged app should send none or `file://`).
+10. Volume panel (`com.webos.audio`), Wi-Fi list (`wifi/findnetworks`) and recent apps: calls are unverified on webOS.
+11. Glass theme and greeting: smoothness (blur), and emoji avatars (the TV font may lack them; letters always work).
+12. With a TMDB key: posters load, search typing works with the remote, **Trailer** opens the video in YouTube
+    (`contentTarget` deep link is unverified), provider names match your installed apps.
+13. A sleep timer longer than 4 hours (the limit is now 24 h; the timer is lost if the TV or backend restarts).
+
+### Differences from the reference video
+
+* No "Continue watching" or personal shelves: Aurora has no access to what you watch inside other apps.
+* The video's TV settings screen isn't copied. **Aurora settings** covers the launcher; **TV settings** opens LG's.
+* Bluetooth opens TV settings (no device list). The Wi-Fi list is view only. No voice search or cast button.
+* Notifications cover weather, forecast wind and newly installed apps, not app updates.
+* **Open <app>** starts the official app, not necessarily on the chosen title.
+* If you ever share this project publicly, check TMDB's current terms (they also cover use of their logo) and JustWatch attribution.
 
 ### Debloat (only after the user approves)
 
@@ -81,9 +98,7 @@ The UI rewrite is finished (app version 1.1.0). It was tested only in desktop he
 * If something breaks after a reboot: `touch /media/developer/aurora/debloat.off` and reboot.
 * `homeconnect` is hidden by the list, and the Inputs button may use it as its fallback.
 
-The reference video is on the user's Desktop (`m2-res_1080p.mp4`, 78 s, not in this repo). Key frames: a frosted pill tab bar
-centered at the top with a time pill + avatar on the right; a frosted bottom bar of wide app tiles; a right-side control center
-with a big "picture mode" tile, Wi-Fi / Do-not-disturb / Bluetooth / Sleep tiles and rows of round icon buttons; frosted weather cards.
+The reference video isn't in this repo. The Glass theme was built from frames of it and has not been compared on the real TV.
 
 ## How to work on it
 
@@ -94,8 +109,10 @@ with a big "picture mode" tile, Wi-Fi / Do-not-disturb / Bluetooth / Sleep tiles
 .\tools\tvrun.ps1 -Script .\some-check.sh
 ```
 
-Build the IPK with `./build.sh` in Git Bash (needs `tar` + `ar`). `install.sh` runs `node --check` on `aurorad.js`
+Build the IPK with `./build.sh` in Git Bash (needs `tar` + `ar`). `install.sh` runs `node --check` on `aurorad.js` and `media.js`
 before replacing anything.
+
+For search and Cinema Mode, the user creates `tv/tmdb.key` (see `tv/TMDB_KEY.txt`) before deploying.
 
 ## Gotchas learned the hard way
 

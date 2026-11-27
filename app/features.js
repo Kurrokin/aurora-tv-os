@@ -1,0 +1,507 @@
+/* Aurora features: themes, greeting, notifications, control-center panels, sleep picker, profiles, recent apps, settings */
+(function () {
+  'use strict';
+  var A = window.Aurora, S = A.S, K = A.K, hooks = A.hooks;
+  var $ = function (id) { return document.getElementById(id); };
+
+  function el(tag, cls, text) {
+    var e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+  // a focusable button inside a pop-up screen
+  function button(cls, text, run, hold) {
+    var b = el('div', cls + ' f', text);
+    b.run = run;
+    if (hold) b.hold = hold;
+    return b;
+  }
+  A.el = el; A.button = button;
+
+  /* ------------------------------------------------------------ settings */
+  var DEFAULTS = { theme: 'classic', intro: true, notifications: true, dnd: false, profiles: null, activeProfile: 'p1' };
+  var cfg = Object.assign({}, DEFAULTS, A.load('settings', {}));
+  var dirty = {};              // changed here before the backend answered: don't overwrite
+  function save(change) {
+    Object.assign(cfg, change); Object.assign(dirty, change);
+    A.store('settings', cfg);
+    A.api('/settings', change).catch(function () {});
+  }
+  A.cfg = cfg;
+
+  /* ------------------------------------------------------------ themes */
+  var THEMES = { classic: 'Classic', glass: 'Glass' };
+  function applyTheme(name) {
+    if (!THEMES[name]) name = 'classic';
+    var changed = S.theme !== name;
+    S.theme = name;
+    document.body.dataset.theme = name;
+    $('timePill').classList.toggle('f', name === 'glass');     // Classic has its own control-center button
+    if (!changed) return;
+    S.dockOffset = 0;
+    if (!S.cc && !A.topLayer()) A.showView(S.view);
+    // tile sizes differ between themes: reposition after layout
+    requestAnimationFrame(A.scrollDock);
+  }
+  function setTheme(name) { applyTheme(name); save({ theme: name }); rememberInProfile(); }
+
+  /* ------------------------------------------------------------ profiles */
+  var COLORS = ['#4a7dff', '#ff8a3d', '#ff7aa8', '#2bb7a3', '#8d6bff', '#f2b632'];
+  var FACES = ['', '🦊', '🐱', '🐼', '🦄', '🐻', '🐯', '🐶', '🐸'];     // '' = first letter of the name
+  function profiles() {
+    var p = cfg.profiles;
+    if (!p || !p.list || !p.list.length) p = { list: [{ id: 'p1', name: 'Me', color: COLORS[0], face: '' }] };
+    return p;
+  }
+  function activeProfile() {
+    var list = profiles().list;
+    return list.filter(function (x) { return x.id === cfg.activeProfile; })[0] || list[0];
+  }
+  function saveProfiles(p, active) {
+    save(active ? { profiles: p, activeProfile: active } : { profiles: p });
+    paintAvatars();
+  }
+  function paintAvatar(node, p) {
+    node.style.background = p.color;
+    node.textContent = p.face || (p.name || '?').charAt(0).toUpperCase();
+  }
+  function paintAvatars() {
+    var p = activeProfile();
+    paintAvatar($('ccAvatar'), p);
+    paintAvatar($('pillAvatar'), p);
+  }
+  // keep the active profile's dock and theme up to date
+  function rememberInProfile() {
+    var p = profiles(), a = activeProfile();
+    p.list.forEach(function (x) { if (x.id === a.id) { x.dock = S.dock.slice(); x.theme = S.theme; } });
+    saveProfiles(p);
+  }
+  function switchProfile(id) {
+    rememberInProfile();
+    var p = profiles(), next = p.list.filter(function (x) { return x.id === id; })[0];
+    if (!next) return;
+    saveProfiles(p, id);
+    if (next.dock) {
+      S.dock = next.dock.filter(function (a) { return S.apps[a]; });
+      S.lastDock = ''; A.saveDock(); A.renderDock();
+    }
+    applyTheme(next.theme || S.theme);
+    A.toast('Profile: ' + next.name);
+  }
+
+  function profilePanel() {
+    var box = el('div', 'panel');
+    var L;
+    function draw() {
+      box.innerHTML = '';
+      box.appendChild(el('h3', '', 'Switch profile'));
+      var grid = el('div', 'avatars');
+      profiles().list.forEach(function (p) {
+        var item = button('person', undefined, function () { A.popLayer(L); switchProfile(p.id); }, function (node) { personMenu(node, p, draw); });
+        var face = el('div', 'face'); paintAvatar(face, p);
+        item.appendChild(face);
+        item.appendChild(el('div', 'label', p.name + (p.id === activeProfile().id ? ' ✓' : '')));
+        grid.appendChild(item);
+      });
+      if (profiles().list.length < 6) {
+        var add = button('person', undefined, function () {
+          askText('New profile name', '', function (name) {
+            var all = profiles(), id = 'p' + Date.now();
+            all.list.push({ id: id, name: name, color: COLORS[all.list.length % COLORS.length], face: '', dock: S.dock.slice(), theme: S.theme });
+            saveProfiles(all); draw(); A.setFocus(box.querySelector('.f'));
+          });
+        });
+        add.appendChild(el('div', 'face plus', '+'));
+        add.appendChild(el('div', 'label', 'Add profile'));
+        grid.appendChild(add);
+      }
+      box.appendChild(grid);
+      box.appendChild(el('p', 'help', 'OK switches · hold OK to rename, change the picture or delete'));
+    }
+    draw();
+    L = A.pushLayer({ el: box });
+  }
+  function personMenu(node, p, redraw) {
+    function change(fn) {
+      var all = profiles(); fn(all); saveProfiles(all); redraw();
+      var L = A.topLayer(); if (L) A.setFocus(L.el.querySelector('.f'));
+    }
+    function edit(prop, value) { change(function (all) { all.list.forEach(function (x) { if (x.id === p.id) x[prop] = value; }); }); }
+    var items = [
+      { t: 'Change name', icon: A.UI.user, run: function () { askText('Profile name', p.name, function (n) { edit('name', n); }); } },
+      { t: 'Change picture', icon: A.UI.image, run: function () { avatarPicker(p, edit); } }
+    ];
+    if (profiles().list.length > 1 && p.id !== activeProfile().id) items.push({
+      t: 'Delete profile', icon: A.UI.screenOff,
+      run: function () {
+        confirmBox('Delete the profile “' + p.name + '”?', 'Delete', function () {
+          change(function (all) { all.list = all.list.filter(function (x) { return x.id !== p.id; }); });
+        });
+      }
+    });
+    A.showMenu(node, p.name, items);
+  }
+  function avatarPicker(p, edit) {
+    var box = el('div', 'dialog'), L;
+    box.appendChild(el('h3', '', 'Picture for ' + p.name));
+    function row(values, prop) {
+      var r = el('div', 'swatches');
+      values.forEach(function (v) {
+        var s = button('swatch', undefined, function () { A.popLayer(L); edit(prop, v); });
+        paintAvatar(s, { name: p.name, color: prop === 'color' ? v : p.color, face: prop === 'face' ? v : p.face });
+        r.appendChild(s);
+      });
+      box.appendChild(r);
+    }
+    row(FACES, 'face'); row(COLORS, 'color');
+    L = A.pushLayer({ el: wrapDialog(box) });
+  }
+  function wrapDialog(box) { var w = el('div', 'backdrop'); w.appendChild(box); return w; }
+  function confirmBox(question, yes, run) {
+    var box = el('div', 'dialog small'), L;
+    box.appendChild(el('h3', '', question));
+    var row = el('div', 'buttons');
+    row.appendChild(button('btn', 'Cancel', function () { A.popLayer(L); }));
+    row.appendChild(button('btn', yes, function () { A.popLayer(L); run(); }));
+    box.appendChild(row);
+    L = A.pushLayer({ el: wrapDialog(box) });
+  }
+
+  /* ------------------------------------------------------------ on-screen keyboard (English) */
+  function keyboard(onKey) {
+    var kb = el('div', 'keyboard');
+    ['abcdefghijklm', 'nopqrstuvwxyz', '1234567890'].forEach(function (chars, r) {
+      var row = el('div', 'kbRow');
+      chars.split('').forEach(function (c) { row.appendChild(button('key', c, function () { onKey(c); })); });
+      if (r === 2) {
+        row.appendChild(button('key wide', 'space', function () { onKey(' '); }));
+        row.appendChild(button('key', '⌫', function () { onKey('\b'); }));
+        row.appendChild(button('key wide', 'clear', function () { onKey(null); }));
+      }
+      kb.appendChild(row);
+    });
+    return kb;
+  }
+  A.keyboard = keyboard;
+  function typed(value, c, max) {
+    if (c === null) return '';
+    if (c === '\b') return value.slice(0, -1);
+    return (value + c).slice(0, max);
+  }
+  A.typed = typed;
+  function askText(title, value, done) {
+    var box = el('div', 'dialog'), L, text = value;
+    box.appendChild(el('h3', '', title));
+    var field = el('div', 'field');
+    function paint() { field.textContent = text || ' '; }
+    function type(c) {
+      text = typed(text, c, 16);
+      if (text.length === 1) text = text.toUpperCase();
+      paint();
+    }
+    box.appendChild(field); box.appendChild(keyboard(type));
+    var row = el('div', 'buttons');
+    row.appendChild(button('btn', 'Cancel', function () { A.popLayer(L); }));
+    row.appendChild(button('btn', 'Done', function () {
+      if (!text.trim()) return A.toast('Type a name first');
+      A.popLayer(L); done(text.trim());
+    }));
+    box.appendChild(row); paint();
+    L = A.pushLayer({ el: wrapDialog(box), onChar: type });
+  }
+
+  /* ------------------------------------------------------------ list panels over the control center */
+  function listPanel(title, className) {
+    var box = el('div', 'panel ' + (className || ''));
+    box.appendChild(el('h3', '', title));
+    var list = el('div', 'rows'); box.appendChild(list);
+    return { box: box, list: list };
+  }
+  function row(label, value, run) {
+    var r = button('row', undefined, run);
+    r.appendChild(el('span', 'rLabel', label));
+    r.appendChild(el('span', 'rValue', value || ''));
+    return r;
+  }
+
+  hooks.wifi = function () {
+    var p = listPanel('Wi-Fi'), L;
+    var openSettings = row('Wi-Fi settings', '›', function () { A.closeCC(); A.closeLayers(); A.launchFirst(['com.palm.app.settings'], 'Settings'); });
+    p.list.appendChild(openSettings);
+    var note = el('p', 'help', 'Looking for networks…'); p.box.appendChild(note);
+    L = A.pushLayer({ el: p.box });
+    Promise.all([A.api('/wifi'), A.api('/status')]).then(function (r) {
+      var current = (r[1].wifi || {}).ssid;
+      (r[0].networks || []).forEach(function (n) {
+        p.list.insertBefore(row(n.ssid, n.ssid === current ? 'Connected ✓' : n.secure ? 'Secured' : 'Open',
+          function () { openSettings.run(); }), openSettings);
+      });
+      note.textContent = r[0].networks && r[0].networks.length ? 'To connect, open Wi-Fi settings' : 'No network list from the TV';
+      if (S.focus === openSettings && L.el.isConnected) A.setFocus(p.list.firstElementChild);
+    }).catch(function () { note.textContent = 'The network list needs the Aurora backend'; });
+  };
+
+  hooks.picture = function (mode) {
+    var eco = document.querySelector('#cc [data-act="eco"]');
+    eco.classList.toggle('on', mode === 'eco');
+  };
+  var picturePanel = function () {
+    var p = listPanel('Picture mode'), L;
+    A.MODES.forEach(function (m) {
+      var r = row(A.MODE_NAMES[m] || m, m === S.pic.pictureMode ? '✓' : '', function () { A.popLayer(L); A.setMode(m); });
+      if (m === S.pic.pictureMode) r.classList.add('current');
+      p.list.appendChild(r);
+    });
+    L = A.pushLayer({ el: p.box, first: '.current' });
+  };
+
+  var volumePanel = function () {
+    A.api('/volume').then(function (r) {
+      if (typeof r.volume !== 'number') return A.toast('The TV did not report the volume');
+      var p = listPanel('Volume'), v = r.volume, timer = 0;
+      var s = button('slider', undefined, function () {});
+      var track = el('div', 'track'), fill = el('div', 'fill'), val = el('div', 'val');
+      track.appendChild(fill); s.appendChild(track); s.appendChild(val);
+      function paint() { fill.style.transform = 'scaleX(' + v / 100 + ')'; val.textContent = v; }
+      paint(); p.list.appendChild(s);
+      p.box.appendChild(el('p', 'help', '◀ ▶ changes the volume'));
+      A.pushLayer({ el: p.box, onKey: function (dir) {
+        if (dir !== 'left' && dir !== 'right') return false;
+        v = Math.max(0, Math.min(100, v + (dir === 'left' ? -2 : 2))); paint();
+        clearTimeout(timer); timer = setTimeout(function () { A.api('/volume', { volume: v }).catch(A.needBackend); }, 150);
+        return true;
+      } });
+    }).catch(A.needBackend);
+  };
+
+  /* ------------------------------------------------------------ sleep: pick the time the TV turns off */
+  function two(n) { return (n < 10 ? '0' : '') + n; }
+  function minutesUntil(h, m, now) {
+    var d = new Date(now); d.setHours(h, m, 0, 0);
+    if (d <= now) d.setDate(d.getDate() + 1);
+    return Math.ceil((d - now) / 60000);
+  }
+  function spanText(min) { return min < 60 ? min + ' min' : Math.floor(min / 60) + ' h ' + (min % 60) + ' min'; }
+  var sleepPicker = function () {
+    A.api('/sleep').then(function (cur) {
+      var start = new Date(Date.now() + (cur.minutesLeft || 30) * 60000);
+      var h = start.getHours(), m = Math.ceil(start.getMinutes() / 5) * 5;
+      if (m === 60) { m = 0; h = (h + 1) % 24; }
+      var col = 0, cols = cur.minutesLeft ? 3 : 2, L;
+      var p = listPanel('Turn off at', 'sleepPanel');
+      var wheel = button('wheel', undefined, function () {
+        if (col === 2) return apply(0);
+        apply(minutesUntil(h, m, new Date()));
+      });
+      var hours = el('div', 'wcol'), mins = el('div', 'wcol');
+      var times = el('div', 'wtimes');
+      times.appendChild(hours); times.appendChild(el('div', 'colon', ':')); times.appendChild(mins);
+      var left = el('div', 'wleft'), off = el('div', 'woff', 'Turn off the timer');
+      wheel.appendChild(times); wheel.appendChild(left);
+      if (cur.minutesLeft) wheel.appendChild(off);
+      p.list.appendChild(wheel);
+      p.box.appendChild(el('p', 'help', '▲ ▼ choose · ◀ ▶ hours / minutes · OK starts'));
+      function column(node, value, step, mod, active) {
+        node.innerHTML = '';
+        [-2, -1, 0, 1, 2].forEach(function (i) {
+          node.appendChild(el('div', 'n' + (i === 0 ? ' now' : '') + (Math.abs(i) === 2 ? ' far' : ''), two(((value + i * step) % mod + mod) % mod)));
+        });
+        node.classList.toggle('active', active);
+      }
+      function paint() {
+        column(hours, h, 1, 24, col === 0); column(mins, m, 5, 60, col === 1);
+        off.classList.toggle('active', col === 2);
+        left.textContent = 'Turns off in ' + spanText(minutesUntil(h, m, new Date()));
+      }
+      function apply(minutes) {
+        A.setSleep(minutes).then(function () {
+          A.popLayer(L);
+          A.toast(minutes ? 'The TV turns off in ' + spanText(minutes) : 'Sleep timer off');
+        }).catch(A.needBackend);
+      }
+      paint();
+      L = A.pushLayer({ el: p.box, onKey: function (dir) {
+        if (dir === 'left') col = Math.max(0, col - 1);
+        else if (dir === 'right') col = Math.min(cols - 1, col + 1);
+        else {
+          var d = dir === 'up' ? -1 : 1;
+          if (col === 0) h = (h + d + 24) % 24;
+          else if (col === 1) m = (m + d * 5 + 60) % 60;
+        }
+        paint(); return true;
+      } });
+    }).catch(A.needBackend);
+  };
+
+  /* ------------------------------------------------------------ notifications (glass banners from the left) */
+  var queue = [], showing = null;
+  function allowed() { return cfg.notifications && !cfg.dnd; }
+  function notify(n) {
+    if (!allowed() && !n.force) return;
+    queue.push(n); nextNote();
+  }
+  function nextNote() {
+    if (showing || !queue.length || document.hidden || S.mode === 'fireworks' || A.topLayer()) return;
+    var n = queue.shift();
+    var node = el('div', 'note' + (n.rain ? ' rain' : ''));
+    var ico = el('div', 'nIcon'); if (n.icon) ico.innerHTML = n.icon; if (n.big) ico.textContent = n.big;
+    var txt = el('div', 'nText');
+    txt.appendChild(el('div', 'nTitle', n.title));
+    if (n.sub) txt.appendChild(el('div', 'nSub', n.sub));
+    node.appendChild(ico); node.appendChild(txt);
+    if (n.toggle !== undefined) node.appendChild(el('div', 'switch' + (n.toggle ? ' on' : '')));
+    $('notes').appendChild(node);
+    showing = node;
+    requestAnimationFrame(function () { requestAnimationFrame(function () { node.classList.add('show'); }); });
+    setTimeout(function () {
+      node.classList.remove('show');
+      setTimeout(function () { node.remove(); showing = null; nextNote(); }, 500);
+    }, n.ms || 6000);
+  }
+  A.notify = notify;
+  setInterval(nextNote, 4000);
+
+  var lastWeather = A.load('lastWeatherNote', {}), weatherShown = false;
+  hooks.weather = function (w) {
+    var today = new Date().toDateString();
+    if (!weatherShown || lastWeather.text !== w.text) {
+      if (!allowed()) return;
+      weatherShown = true;
+      notify({ big: w.temp + '°', title: w.text, sub: w.city + ' · max ' + w.max + '° min ' + w.min + '°', rain: /rain|drizzle|shower|thunder/i.test(w.text) });
+      lastWeather.text = w.text;
+    }
+    // from the forecast only: this is not an official weather warning
+    if (w.gusts >= 60 && lastWeather.windDay !== today && allowed()) {
+      lastWeather.windDay = today;
+      notify({ icon: A.ICONS.storm, title: 'Strong wind in today’s forecast', sub: 'Gusts up to ' + w.gusts + ' km/h (forecast, not an official warning)' });
+    }
+    A.store('lastWeatherNote', lastWeather);
+  };
+  hooks.apps = function (list) {
+    var known = A.load('knownApps', null);
+    var ids = list.map(function (a) { return a.id; });
+    if (known && known.length) {
+      var added = list.filter(function (a) { return known.indexOf(a.id) < 0; });
+      added.slice(0, 3).forEach(function (a) { notify({ icon: A.UI.apps, title: a.title + ' was installed', sub: 'Find it in Apps' }); });
+    }
+    if (ids.length) A.store('knownApps', ids);
+  };
+
+  function setDnd(on, quiet) {
+    save({ dnd: !!on }); paintDnd();
+    if (on) queue.length = 0;
+    if (!quiet) A.toast('Do Not Disturb ' + (on ? 'on' : 'off'));
+  }
+  function paintDnd() {
+    $('ccDnd').textContent = cfg.dnd ? 'On' : 'Off';
+    document.querySelector('#cc [data-act="dnd"]').classList.toggle('on', !!cfg.dnd);
+  }
+  A.setDnd = setDnd;
+
+  /* ------------------------------------------------------------ recently opened apps */
+  var recents = function () {
+    if (A.topLayer() || S.mode !== 'nav') return;
+    A.closeCC();
+    A.api('/recent').then(function (r) {
+      var ids = (r.recent || []).filter(function (id) { return S.apps[id] || A.inputById(id); }).slice(0, 7);
+      var box = el('div', 'full recents'), L;
+      box.appendChild(el('h2', '', 'Recently opened apps'));
+      var strip = el('div', 'strip hscroll');
+      ids.forEach(function (id) {
+        var input = A.inputById(id), tile;
+        if (input) {
+          tile = el('div', 'tile f'); var face = el('div', 'face'), ico = el('div', 'inputFace');
+          A.inputIcon(input, ico); face.appendChild(ico); tile.appendChild(face);
+          tile.appendChild(el('div', 'label', A.inputName(input)));
+        } else tile = A.makeTile(id);
+        delete tile.dataset.app;
+        tile.run = function () { A.popLayer(L); A.launch(id); };
+        strip.appendChild(tile);
+      });
+      if (!ids.length) {
+        box.appendChild(el('p', 'help', 'Nothing yet. Apps you open appear here.'));
+        strip.appendChild(button('btn', 'Close', function () { A.popLayer(L); }));
+      }
+      box.appendChild(strip);
+      L = A.pushLayer({ el: box });
+    }).catch(A.needBackend);
+  };
+
+  /* ------------------------------------------------------------ Aurora settings */
+  var settingsScreen = function () {
+    A.closeCC();
+    var box = el('div', 'full settings'), L;
+    box.appendChild(el('h2', '', 'Aurora settings'));
+    var list = el('div', 'rows'); box.appendChild(list);
+    var tmdb = '…';
+    function draw(focusIndex) {
+      list.innerHTML = '';
+      var onOff = function (v) { return v ? 'On' : 'Off'; };
+      [
+        ['Theme', THEMES[S.theme], function () { setTheme(S.theme === 'classic' ? 'glass' : 'classic'); }],
+        ['“hello” greeting at start', onOff(cfg.intro), function () { save({ intro: !cfg.intro }); }],
+        ['Notification banners', onOff(cfg.notifications), function () { save({ notifications: !cfg.notifications }); }],
+        ['Do Not Disturb', onOff(cfg.dnd), function () { setDnd(!cfg.dnd, true); }],
+        ['Profile', activeProfile().name, function () { profilePanel(); }],
+        ['Search & Cinema Mode', tmdb, function () { A.toast('Save your TMDB key as tv/tmdb.key, then deploy'); }],
+        ['TV settings', '›', function () { A.popLayer(L); A.launchFirst(['com.palm.app.settings'], 'Settings'); }]
+      ].forEach(function (d, i) {
+        var r = row(d[0], d[1], function () { d[2](); if (A.topLayer() === L) draw(i); });
+        list.appendChild(r);
+        if (i === focusIndex) A.setFocus(r);
+      });
+    }
+    draw(-1);
+    box.appendChild(el('p', 'credits', 'Movie and show data: TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB. Where-to-watch data: JustWatch.'));
+    L = A.pushLayer({ el: box });
+    A.api('/media/status').then(function (s) {
+      tmdb = s.configured ? 'TMDB key found · ' + s.region : 'TMDB key not set';
+      if (A.topLayer() === L) draw(Array.prototype.indexOf.call(list.children, S.focus));
+    }).catch(function () { tmdb = 'Needs the backend'; });
+  };
+
+  Object.assign(hooks, {
+    profile: profilePanel,
+    sleep: sleepPicker,
+    volume: volumePanel,
+    recent: recents,
+    openRecents: recents,
+    aurora: settingsScreen,
+    dnd: function () { setDnd(!cfg.dnd); },
+    ccOpen: function () { paintDnd(); paintAvatars(); }
+  });
+  hooks.picturePanel = picturePanel;
+
+  /* ------------------------------------------------------------ "hello" greeting */
+  var intro = null;
+  function endIntro() {
+    if (!intro) return false;
+    var node = intro; intro = null;
+    node.classList.add('done');
+    setTimeout(function () { node.remove(); }, 900);
+    return true;
+  }
+  hooks.introKey = endIntro;
+  document.addEventListener('mousedown', endIntro);
+  function startIntro() {
+    var p = A.launchParams();
+    if (!cfg.intro || p.fireworks || p.controlCenter) return;
+    intro = el('div'); intro.id = 'intro';
+    intro.appendChild(el('span', '', 'hello'));
+    document.body.appendChild(intro);
+    setTimeout(endIntro, 2600);
+  }
+
+  /* ------------------------------------------------------------ boot */
+  $('timePill').run = function () { A.openCC(); };
+  applyTheme(cfg.theme);
+  paintAvatars(); paintDnd();
+  startIntro();
+  A.api('/settings').then(function (remote) {
+    Object.keys(remote || {}).forEach(function (k) { if (!(k in dirty)) cfg[k] = remote[k]; });
+    A.store('settings', cfg);
+    applyTheme(cfg.theme); paintAvatars(); paintDnd();
+    if (!cfg.intro) endIntro();
+  }).catch(function () {});
+})();

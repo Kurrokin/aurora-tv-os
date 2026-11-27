@@ -4,6 +4,7 @@
 app/        launcher web app (packaged into dist/*.ipk)
 tv/         runs on the TV as root
   aurorad.js       backend: app list/launch, Bing wallpaper, idle screensaver, screen-off lock, button actions
+  media.js         movie / show info from TMDB (search, Cinema Mode)
   tvctl.sh         button actions, called by lginputhook
   config.json      idle time, screensaver type, weather city, brightness step...
   hosts-block.txt  ACR / tracking domains
@@ -58,18 +59,40 @@ in `tv/config.json`, then redeploy (deploying overwrites the TV's copy).
 * Optional: uncomment `snu.lge.com` / `su.lge.com` in `hosts-block.txt` to block firmware updates, which can remove root.
 
 ## Using the launcher
-* The top bar has **Home**, **Apps** and **Wallpapers**, plus the control-center button on the right. Press ▲ from the dock to reach it.
-* **OK** opens an app. **BACK** returns to Home.
-* **Hold OK** (or hold the pointer click) to open a menu.
-  * In the dock: Open, Move, Remove from dock, Add apps…
-  * In Apps: Open, Add to / Remove from dock.
-  * **Add apps…** opens the Apps view, where OK adds or removes an app. BACK finishes.
-* **Control center**: picture mode and brightness (◀ ▶), network, Eco, screensaver, wallpaper (OK = next, hold = gallery),
-  sleep timer, screen off, settings, inputs, apps, wallpapers and LG Home.
-* `tvctl.sh control-center` can be bound to a remote button. It opens the control center when Aurora is in front, otherwise TV settings.
-* The wallpaper is Bing's image of the day (1080p). It's checked every 30 min. One you pick stays until Bing's next daily image.
-* The clock moves every 2 minutes to protect the OLED panel.
+### Themes
+Pick one in **Aurora settings** (the last round button in the control center).
+* **Classic:** Home / Apps / Wallpapers tabs, moving clock, app dock.
+* **Glass:** based on the reference video. Large app tiles and a time + profile pill. ▼ from the dock opens a six-column app grid.
+  With a TMDB key, ▲ past the HDMI shortcuts opens a shelf of popular titles for the streaming app you were on.
+
+### Basics
+* **OK** opens an app. **BACK** goes back. **Hold BACK** shows recently opened apps.
+* **Hold OK** (or hold the pointer click) opens a menu. In the dock: Open, Move, Remove, Add apps…
+* **HDMI shortcuts** sit above the app bar. Icons are picked from the TV's input names (PS5, PC, streamer).
+  Hold OK on one to change its icon or hide it. You can use your own images: see `tv/logos/README.txt`.
+
+### Control center
+Cinema Mode, Wi-Fi list (view only), Do Not Disturb, Bluetooth (opens TV settings), sleep time picker, brightness, search,
+inputs, picture mode, apps, wallpaper (OK = next, hold = gallery), volume, screensaver, Eco, recent apps, TV settings,
+LG Home, Aurora settings, screen off and profiles.
+
+### Other features
+* **“hello” greeting** at start. Any key skips it; it can be turned off.
+* **Notification banners:** weather, strong wind in the forecast (not an official warning) and newly installed apps.
+  Do Not Disturb silences them.
+* **Profiles:** each has its own name, picture, app dock and theme. They are not locked and are not a parental control.
+* **Cinema Mode:** switches to the Cinema picture mode and Do Not Disturb, asks four questions and suggests titles.
+  Turning it off puts both settings back. “With the kids” and “Family” apply a kid-friendly filter based on TMDB's data.
+  That data is not guaranteed.
+* `tvctl.sh control-center` can be bound to a remote button.
+* The wallpaper is Bing's image of the day. The Classic clock moves every 2 minutes to protect the OLED panel.
 * Weather uses Open-Meteo for the city in `config.json` (Tel Aviv by default).
+
+### Search and Cinema Mode setup
+Both need your own free TMDB key: see `tv/TMDB_KEY.txt`. The key stays on your PC and TV. Set `tmdbRegion` in `config.json`
+(default `IL`). Nothing is streamed by Aurora: **Open Netflix** (and so on) opens the official app, not necessarily on that title.
+
+This product uses the TMDB API but is not endorsed or certified by TMDB. Where-to-watch data comes from JustWatch.
 
 ## Troubleshooting
 * Backend log: `ssh root@10.0.0.6 tail -f /tmp/aurorad.log`

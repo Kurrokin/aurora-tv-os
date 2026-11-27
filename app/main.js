@@ -6,7 +6,6 @@
   var K = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, OK: 13, BACK: 461, ESC: 27, BKSP: 8 };
   var LONG_MS = 550;
   var CLOCK_MOVE_MS = 2 * 60 * 1000;
-  var SLEEP_STEPS = [0, 15, 30, 60, 90, 120];    // minutes
   var PICTURE_MODES = ['standard', 'eco', 'cinema', 'filmMaker', 'game', 'sports', 'vivid'];
   var MODE_NAMES = { standard: 'Standard', eco: 'Eco', cinema: 'Cinema', filmMaker: 'Filmmaker', game: 'Game Optimizer', sports: 'Sports', vivid: 'Vivid' };
 
@@ -24,9 +23,13 @@
     dockOffset: 0,
     pic: { backlight: NaN, pictureMode: '' },
     walls: { current: '', list: [] },
-    inputs: [], logos: {}
+    inputs: [], logos: {},
+    layers: [],              // pop-up screens (panels, search, cinema...), top one has the focus
+    theme: 'classic', backHold: 0
   };
   var $ = function (id) { return document.getElementById(id); };
+  var HOOKS = {};              // filled in by features.js and media.js
+  var hook = function (name, a, b) { return HOOKS[name] ? HOOKS[name](a, b) : undefined; };
   var all = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
 
   /* ------------------------------------------------------------ helpers */
@@ -199,7 +202,7 @@
   function updateWeather() {
     var c = weatherCfg;
     var url = 'https://api.open-meteo.com/v1/forecast?latitude=' + c.lat + '&longitude=' + c.lon +
-      '&current=temperature_2m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=1';
+      '&current=temperature_2m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min,wind_gusts_10m_max&timezone=auto&forecast_days=1';
     fetch(url).then(function (r) { return r.json(); }).then(function (j) {
       var cur = j.current, d = j.daily, x = wx(cur.weather_code, cur.is_day);
       var w = {
@@ -208,6 +211,11 @@
           ' · H ' + Math.round(d.temperature_2m_max[0]) + '° L ' + Math.round(d.temperature_2m_min[0]) + '°'
       };
       store('weather', w); showWeather(w);
+      hook('weather', {
+        city: c.city, temp: Math.round(cur.temperature_2m), text: x[0], icon: x[1],
+        max: Math.round(d.temperature_2m_max[0]), min: Math.round(d.temperature_2m_min[0]),
+        gusts: d.wind_gusts_10m_max ? Math.round(d.wind_gusts_10m_max[0]) : 0
+      });
     }).catch(function () {});
   }
 
@@ -230,6 +238,13 @@
     sun: ICONS.sun,
     moon: ICONS.moon,
     screenOff: SVG('<path d="M12 3v8M7 6.5a8 8 0 1 0 10 0"/>'),
+    cinema: SVG('<circle cx="12" cy="12" r="9"/><path d="M10 8.500l6 3.500-6 3.500z"/>'),
+    bluetooth: SVG('<path d="M7 7.500l10 9-5 4.500V3l5 4.500-10 9"/>'),
+    search: SVG('<circle cx="10.500" cy="10.500" r="6.500"/><path d="M15.500 15.500L21 21"/>'),
+    volume: SVG('<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.500 9a4 4 0 0 1 0 6M19 6.500a8 8 0 0 1 0 11"/>'),
+    recent: SVG('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.500 2"/>'),
+    user: SVG('<circle cx="12" cy="8.500" r="4"/><path d="M4.500 20c1.500-4 4-5.500 7.500-5.500s6 1.500 7.500 5.500"/>'),
+    aurora: SVG('<path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="8" cy="17" r="2"/>'),
     settings: SVG('<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/>'),
     input: SVG('<path d="M10 4h8a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-8M3 12h11M10.5 8l4 4-4 4"/>'),
     apps: SVG('<rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/>'),
@@ -474,6 +489,13 @@
     S.focus = el || null;
     if (!el) return;
     el.classList.add('focus');
+    var strip = el.closest('.hscroll');
+    if (strip) {                                  // keep the focused card inside its horizontal row
+      var left = el.offsetLeft, right = left + el.offsetWidth;
+      if (left - 30 < strip.scrollLeft) strip.scrollLeft = Math.max(0, left - 30);
+      else if (right + 30 > strip.scrollLeft + strip.clientWidth) strip.scrollLeft = right + 30 - strip.clientWidth;
+    }
+    if (el.onFocused) el.onFocused(el);
     var inDock = $('dock').contains(el);
     if (inDock && el.dataset.app) S.lastDock = el.dataset.app;
     $('focusTitle').textContent = inDock && el.dataset.app ? titleOf(el.dataset.app) : '';
@@ -487,7 +509,8 @@
     if (el.closest('#cc')) ccHint(el.dataset.act);
   }
   function focusDock() { setFocus(dockTile(S.lastDock) || $('dock').firstElementChild); }
-  function activeTab() { return document.querySelector('#tabs .tab[data-view="' + S.view + '"]'); }
+  // the element "above" a view: the current tab, or the time + profile pill in the Glass theme
+  function activeTab() { return S.theme === 'glass' ? $('timePill') : document.querySelector('#tabs .tab[data-view="' + S.view + '"]'); }
   function viewEl() { return $(S.view === 'home' ? 'viewHome' : S.view === 'apps' ? 'viewApps' : 'viewWalls'); }
   function focusFirstInView() {
     if (S.view === 'home') return focusDock();
@@ -500,6 +523,7 @@
     list.forEach(function (el) {
       if (el === from) return;
       var b = el.getBoundingClientRect();
+      if (!b.width && !b.height) return;                // not displayed
       var main = sign * (horiz ? (b.left + b.right - a.left - a.right) : (b.top + b.bottom - a.top - a.bottom)) / 2;
       // must start beyond the current element's edge in that direction
       var beyond = dir === 'left' ? b.right <= a.left + 4 : dir === 'right' ? b.left >= a.right - 4 :
@@ -508,34 +532,66 @@
       var gap = horiz ? Math.max(0, b.top - a.bottom, a.top - b.bottom) : Math.max(0, b.left - a.right, a.left - b.right);
       var centers = Math.abs(horiz ? (b.top + b.bottom - a.top - a.bottom) : (b.left + b.right - a.left - a.right)) / 2;
       var score = main + gap * 3 + centers * 0.3;
-      if (!horiz) score += b.left * 0.05;             // two equally good rows below/above: take the left one
+      score += horiz ? b.top * 0.05 : b.left * 0.05;  // two equally good targets: take the upper / left one
       if (score < bestScore) { bestScore = score; best = el; }
     });
     return best;
   }
   function navigate(dir) {
-    var f = S.focus;
-    if (!f || !f.isConnected) return S.cc ? setFocus($('cc').querySelector('.f')) : focusFirstInView();
+    var f = S.focus, L = topLayer();
+    if (!f || !f.isConnected) return L ? setFocus(L.el.querySelector('.f')) : S.cc ? setFocus($('cc').querySelector('.f')) : focusFirstInView();
     var target = null;
-    if (S.cc) target = nearest(f, all('#cc .f'), dir);
+    if (L) target = nearest(f, all('.f', L.el), dir);
+    else if (S.cc) target = nearest(f, all('#cc .f'), dir);
     else if ($('dock').contains(f)) {
       if (dir === 'left') target = f.previousElementSibling;
       else if (dir === 'right') target = f.nextElementSibling;
-      else if (dir === 'up') target = $('hdmiRow').firstElementChild ? nearest(f, all('#hdmiRow .f'), 'up') || $('hdmiRow').firstElementChild : activeTab();
+      else if (dir === 'up') {
+        if ($('hdmiRow').firstElementChild) target = nearest(f, all('#hdmiRow .f'), 'up') || $('hdmiRow').firstElementChild;
+        else if (!hook('upFromHome')) target = activeTab();
+      } else if (dir === 'down' && S.theme === 'glass') return showView('apps');    // slide to the app grid
     } else if ($('hdmiRow').contains(f)) {
       if (dir === 'left') target = f.previousElementSibling;
       else if (dir === 'right') target = f.nextElementSibling;
-      else if (dir === 'up') target = activeTab();
+      else if (dir === 'up') { if (!hook('upFromHome')) target = activeTab(); }
       else return focusDock();
     } else if (f.closest('#top')) {
       if (dir === 'down') return focusFirstInView();
       target = nearest(f, all('#top .f'), dir);
     } else {
       target = nearest(f, all('.f', viewEl()), dir);
-      if (!target && dir === 'up') target = activeTab();
+      if (!target && dir === 'up') {
+        if (S.theme === 'glass' && S.view === 'apps' && !S.picking) return showView('home');
+        target = activeTab();
+      }
     }
     if (target) setFocus(target);
   }
+
+  /* ------------------------------------------------------------ layers (pop-up screens) */
+  function topLayer() { return S.layers[S.layers.length - 1]; }
+  // L = { el, first?: selector, onKey?(dir) -> handled, onBack?() -> handled, onClose?(), onChar?(c) }
+  function pushLayer(L) {
+    closeMenu(); hint('');
+    L.prev = S.focus;
+    S.layers.push(L);
+    $('layers').appendChild(L.el);
+    setFocus((L.first && L.el.querySelector(L.first)) || L.el.querySelector('.f'));
+    return L;
+  }
+  function popLayer(L) {
+    var i = L ? S.layers.indexOf(L) : S.layers.length - 1;
+    if (i < 0) return;
+    var gone = S.layers.splice(i), bottom = gone[0];
+    gone.reverse().forEach(function (x) { x.el.remove(); if (x.onClose) x.onClose(); });
+    var t = topLayer();
+    if (bottom.prev && bottom.prev.isConnected) setFocus(bottom.prev);
+    else if (t) setFocus(t.el.querySelector('.f'));
+    else if (S.cc) setFocus($('cc').querySelector('.f'));
+    else focusFirstInView();
+  }
+  function closeLayers() { if (S.layers.length) popLayer(S.layers[0]); }
+  function reachable(el) { var L = topLayer(); return L ? L.el.contains(el) : (!S.cc || !!el.closest('#cc')); }
 
   /* ------------------------------------------------------------ views */
   function showView(v, keepFocus) {
@@ -563,10 +619,12 @@
 
   /* ------------------------------------------------------------ control center */
   var CC_HINTS = {
-    pictureMode: '◀ ▶ changes the picture mode', brightness: '◀ ▶ changes the brightness',
-    wallpaper: 'OK next wallpaper · hold for the gallery', sleep: 'OK sets when the TV turns off', screenOff: 'Screen off', settings: 'Settings',
-    wifi: 'Open settings', eco: 'Eco picture mode on / off', screensaver: 'Start the fireworks now',
-    input: 'Inputs', apps: 'All apps', walls: 'Wallpapers', home: 'LG Home'
+    cinema: 'Dim the TV and get help picking something', wifi: 'Wi-Fi networks', dnd: 'Silence notifications',
+    bluetooth: 'Open the TV settings', sleep: 'Choose when the TV turns off', brightness: '◀ ▶ changes the brightness',
+    wallpaper: 'OK next wallpaper · hold for the gallery', screenOff: 'Screen off', profile: 'Profiles',
+    search: 'Search movies and shows', input: 'Inputs', picture: 'Picture mode', apps: 'All apps', volume: 'Volume',
+    screensaver: 'Start the fireworks now', eco: 'Eco picture mode on / off', recent: 'Recently opened apps',
+    settings: 'TV settings', home: 'LG Home', aurora: 'Aurora settings: theme and features'
   };
   function ccHint(act) { $('ccHint').textContent = CC_HINTS[act] || ''; }
   var ccReturn = null;
@@ -574,7 +632,8 @@
     if (S.cc) return;
     hint(''); ccReturn = S.focus;
     S.cc = true; $('cc').classList.remove('hidden');
-    setFocus($('cc').querySelector('[data-act="pictureMode"]'));
+    setFocus($('cc').querySelector('[data-act="cinema"]'));
+    hook('ccOpen');
     refreshStatus(); refreshPicture();
   }
   function closeCC() {
@@ -585,8 +644,7 @@
   }
   function paintPicture() {
     var m = S.pic.pictureMode, b = S.pic.backlight;
-    $('ccMode').textContent = m ? (MODE_NAMES[m] || m) : 'Picture';
-    $('ccEco').textContent = m === 'eco' ? 'On' : 'Off';
+    hook('picture', m);
     document.querySelector('#cc [data-act="eco"]').classList.toggle('on', m === 'eco');
     $('ccBrightFill').style.transform = 'scaleX(' + (isNaN(b) ? 0 : b / 100) + ')';
     $('ccBrightVal').textContent = isNaN(b) ? '--' : b;
@@ -601,19 +659,14 @@
     var seq = ++picSeq;
     return api('/picture').then(function (p) { applyPicture(seq, p); }).catch(function () {});
   }
-  var modeT = 0, brightT = 0;
-  function cycleMode(d) {
-    var i = PICTURE_MODES.indexOf(S.pic.pictureMode);
-    i = i < 0 ? 0 : (i + d + PICTURE_MODES.length) % PICTURE_MODES.length;
-    S.pic.pictureMode = PICTURE_MODES[i]; picSeq++; paintPicture();
-    clearTimeout(modeT);      // wait until the user stops pressing before switching the panel
-    modeT = setTimeout(function () {
-      var seq = ++picSeq, want = S.pic.pictureMode;
-      api('/picture', { pictureMode: want }).then(function (p) {
-        if (seq === picSeq && p && p.pictureMode !== want) toast('The TV did not accept ' + (MODE_NAMES[want] || want));
-        applyPicture(seq, p);
-      }).catch(needBackend);
-    }, 450);
+  var brightT = 0;
+  function setMode(want) {
+    var seq = ++picSeq;
+    S.pic.pictureMode = want; paintPicture();
+    return api('/picture', { pictureMode: want }).then(function (p) {
+      if (seq === picSeq && p && p.pictureMode !== want) toast('The TV did not accept ' + (MODE_NAMES[want] || want));
+      applyPicture(seq, p);
+    }).catch(needBackend);
   }
   function setBrightness(v) {
     if (isNaN(v)) return;
@@ -626,51 +679,51 @@
   }
   function needBackend() { toast('This needs the Aurora backend'); }
   function cmd(name) { return api('/cmd/' + name).catch(needBackend); }
-  var sleepStep = 0, sleepSeq = 0;
+  var sleepSeq = 0;
   function paintSleep(left) {
-    $('ccSleep').textContent = left ? 'Off in ' + left + ' min' : 'Off';
+    $('ccSleep').textContent = !left ? 'Off' : left < 60 ? 'Off in ' + left + ' min' : 'Off in ' + Math.floor(left / 60) + ' h ' + (left % 60) + ' min';
     document.querySelector('#cc [data-act="sleep"]').classList.toggle('on', !!left);
   }
-  function cycleSleep() {
-    var prevStep = sleepStep, seq = ++sleepSeq;
-    sleepStep = (sleepStep + 1) % SLEEP_STEPS.length;
-    api('/sleep', { minutes: SLEEP_STEPS[sleepStep] }).then(function (r) {
+  function setSleep(minutes) {
+    sleepSeq++;
+    return api('/sleep', { minutes: minutes }).then(function (r) {
       if (!r || typeof r.minutesLeft !== 'number') throw new Error('old backend');
-      if (seq === sleepSeq) paintSleep(r.minutesLeft);
-    }).catch(function () { sleepStep = prevStep; needBackend(); });
+      paintSleep(r.minutesLeft);
+      return r;
+    });
   }
   function refreshStatus() {
     var seq = sleepSeq;
     api('/status').then(function (s) {
-      if (s.sleep && seq === sleepSeq) {
-        paintSleep(s.sleep.minutesLeft);
-        if (!s.sleep.minutesLeft) sleepStep = 0;
-      }
+      if (s.sleep && seq === sleepSeq) paintSleep(s.sleep.minutesLeft);
       var on = s.wired || (s.wifi && s.wifi.on);
       $('ccNet').textContent = s.wired ? 'Wired' : s.wifi && s.wifi.on ? (s.wifi.ssid || 'Wi-Fi') : 'Offline';
       document.querySelector('#cc [data-act="wifi"]').classList.toggle('on', !!on);
-      if (s.screensaverSeconds) $('ccSs').textContent = 'after ' + s.screensaverSeconds + ' s';
     }).catch(function () { $('ccNet').textContent = 'Unknown'; });
   }
   var ACTIONS = {
     screenOff: function () { closeCC(); cmd('screen-off'); },
     settings: function () { closeCC(); launchFirst(['com.palm.app.settings'], 'Settings'); },
-    wifi: function () { closeCC(); launchFirst(['com.palm.app.settings'], 'Settings'); },
+    bluetooth: function () { closeCC(); launchFirst(['com.palm.app.settings'], 'Settings'); },
     eco: function () { picSeq++; cmd('eco').then(refreshPicture); },
     screensaver: function () { closeCC(); startFireworks(''); },
-    sleep: cycleSleep,
     wallpaper: function () { changeWallpaper({ next: true }); },
-    pictureMode: function () { cycleMode(1); },
     brightness: function () {},
     input: function () { closeCC(); launchFirst(['com.webos.app.inputcommon', 'com.webos.app.homeconnect'], 'Inputs'); },
     apps: function () { closeCC(); showView('apps'); },
     walls: function () { closeCC(); showView('walls'); },
     home: function () { closeCC(); launchFirst(['com.webos.app.home'], 'LG Home'); }
   };
+  // actions provided by the feature files
+  ['cinema', 'wifi', 'dnd', 'sleep', 'profile', 'search', 'volume', 'recent', 'aurora'].forEach(function (name) {
+    ACTIONS[name] = function () { hook(name); };
+  });
+  ACTIONS.picture = function () { hook('picturePanel'); };
 
   /* ------------------------------------------------------------ actions: tap and hold */
   function activate(el) {
     if (!el) return;
+    if (el.run) return el.run(el);
     if (el.classList.contains('tab')) return showView(el.dataset.view, true);
     if (el.id === 'qsBtn') return openCC();
     if (el.id === 'dockAdd') return startPicking();
@@ -685,6 +738,7 @@
   // what holding OK (or the pointer button) does on this element, or null
   function holdAction(el) {
     if (!el) return null;
+    if (el.hold) return function () { el.hold(el); };
     if (el.dataset.app && !(S.picking && el.closest('#appGrid'))) return function () { openMenu(el); };
     if (el.dataset.input) return function () { openInputMenu(el); };
     if (el.dataset.act === 'wallpaper') return function () { ACTIONS.walls(); };
@@ -730,6 +784,7 @@
   function menuPick() {
     var item = S.menuItems[S.menuSel], k = item.k, id = S.menuAppId;
     closeMenu();
+    if (item.run) return item.run();
     if (S.focus && S.focus.dataset.input) {
       if (k === 'open') activate(S.focus);
       else if (k === 'kind') changeInput({ id: S.menuInput, kind: item.v });
@@ -764,7 +819,7 @@
 
   /* ------------------------------------------------------------ fireworks */
   function startFireworks(returnTo) {
-    closeOverlays();
+    cancelHold(); if (S.mode === 'move') endMove(); closeMenu();
     S.mode = 'fireworks';
     S.returnTo = returnTo || '';
     window.Fireworks.start();
@@ -781,13 +836,14 @@
     if (back && back !== SELF && back !== 'com.webos.app.home') launch(back);
   }
   function cancelHold() {
+    if (S.backHold) { clearTimeout(S.backHold); S.backHold = 0; }
     if (S.hold) { clearTimeout(S.hold.timer); S.hold = null; }
     if (S.mouseHold) { clearTimeout(S.mouseHold.timer); S.mouseHold = null; }
   }
   function closeOverlays() {
     cancelHold();
     if (S.mode === 'move') endMove();
-    closeMenu(); closeCC();
+    closeMenu(); closeLayers(); closeCC();
   }
 
   /* ------------------------------------------------------------ input */
@@ -809,14 +865,18 @@
     if (S.mode === 'fireworks') reportedAt = 0;      // always report the key that closes the screensaver
     reportActivity();
     var k = e.keyCode;
+    if (hook('introKey')) { e.preventDefault(); S.okDown = k === K.OK; return; }
     if (S.mode === 'fireworks') {
       e.preventDefault();
       S.okDown = k === K.OK;           // so the matching keyup / auto-repeat does nothing
       dismissFireworks();
       return;
     }
-    var back = k === K.BACK || k === K.ESC || k === K.BKSP, dir = DIRS[k];
+    var L = topLayer();
+    var typing = !!(L && L.onChar);    // a screen with a keyboard: letters and Backspace belong to it
+    var back = k === K.BACK || k === K.ESC || (k === K.BKSP && !typing), dir = DIRS[k];
     if (back || dir || k === K.OK) e.preventDefault();
+    if (typing && (k === K.BKSP || (e.key && e.key.length === 1))) { e.preventDefault(); return L.onChar(k === K.BKSP ? '\b' : e.key); }
     if (k === K.OK) {
       if (S.okDown) return;            // auto-repeat while held
       S.okDown = true;
@@ -828,7 +888,7 @@
       h.timer = setTimeout(function () { S.hold = null; held(); }, LONG_MS);
       return;
     }
-    if (S.hold) cancelHold();
+    if (S.hold || (S.backHold && !back)) cancelHold();
     if (S.mode === 'menu') {
       var n = S.menuItems.length;
       if (k === K.UP) { S.menuSel = (S.menuSel + n - 1) % n; paintMenu(); }
@@ -842,17 +902,27 @@
       else if (back) endMove();
       return;
     }
-    if (back) return S.cc ? closeCC() : goBack();
-    if (!dir) return;
-    if (S.cc && (dir === 'left' || dir === 'right') && S.focus) {
-      var d = dir === 'left' ? -1 : 1;
-      if (S.focus.dataset.act === 'pictureMode') return cycleMode(d);
-      if (S.focus.dataset.act === 'brightness') return setBrightness(S.pic.backlight + d * 5);
+    if (L) {
+      if (back) { if (!(L.onBack && L.onBack())) popLayer(L); return; }
+      if (dir && !(L.onKey && L.onKey(dir))) navigate(dir);
+      return;
     }
+    if (back) {
+      if (S.cc) return closeCC();
+      if (e.repeat || S.backHold) return;
+      // short press goes back when released; holding BACK opens the recent apps
+      S.backHold = setTimeout(function () { S.backHold = 0; hook('openRecents'); }, 600);
+      return;
+    }
+    if (!dir) return;
+    if (S.cc && (dir === 'left' || dir === 'right') && S.focus && S.focus.dataset.act === 'brightness')
+      return setBrightness(S.pic.backlight + (dir === 'left' ? -5 : 5));
     navigate(dir);
   });
   document.addEventListener('keyup', function (e) {
-    if (e.keyCode !== K.OK) return;
+    var k = e.keyCode;
+    if ((k === K.BACK || k === K.ESC || k === K.BKSP) && S.backHold) { clearTimeout(S.backHold); S.backHold = 0; return goBack(); }
+    if (k !== K.OK) return;
     S.okDown = false;
     var h = S.hold; if (!h) return;
     clearTimeout(h.timer); S.hold = null;
@@ -870,7 +940,7 @@
     var row = e.target.closest && e.target.closest('#menu .mi');
     if (S.mode === 'menu') { if (row) { S.menuSel = +row.dataset.i; paintMenu(); } return; }
     var el = focusable(e.target);
-    if (el && el !== S.focus && (!S.cc || el.closest('#cc'))) setFocus(el);
+    if (el && el !== S.focus && reachable(el)) setFocus(el);
   });
   document.addEventListener('mousedown', function (e) {
     poke();
@@ -881,8 +951,10 @@
     if (e.button !== 0) return;
     if (S.mode === 'menu') { if (!$('menu').contains(e.target)) { closeMenu(); S.swallowClick = true; } return; }
     if (S.mode === 'move') { endMove(); S.swallowClick = true; return; }
-    if (S.cc && !$('cc').contains(e.target)) { closeCC(); S.swallowClick = true; return; }
-    var el = focusable(e.target), held = holdAction(el);
+    if (!topLayer() && S.cc && !$('cc').contains(e.target)) { closeCC(); S.swallowClick = true; return; }
+    var el = focusable(e.target);
+    if (el && !reachable(el)) return;
+    var held = holdAction(el);
     if (!held) return;
     var h = S.mouseHold = { el: el, timer: 0 };
     h.timer = setTimeout(function () { S.mouseHold = null; S.swallowClick = true; held(); }, LONG_MS);
@@ -898,7 +970,7 @@
       return;
     }
     if (S.mode !== 'nav') return;
-    var el = focusable(e.target); if (!el) return;
+    var el = focusable(e.target); if (!el || !reachable(el)) return;
     setFocus(el);
     if (el.dataset.act === 'brightness') {
       var r = el.querySelector('.track').getBoundingClientRect();
@@ -910,7 +982,7 @@
   document.addEventListener('wheel', function (e) {
     poke();
     if (S.mode === 'fireworks') return dismissFireworks();
-    if (S.mode !== 'nav' || S.cc) return;
+    if (S.mode !== 'nav' || S.cc || topLayer()) return;
     if (S.view === 'home') {
       if ($('dock').contains(S.focus) || $('hdmiRow').contains(S.focus)) navigate(e.deltaY > 0 ? 'right' : 'left'); else focusDock();
     } else viewEl().querySelector('.gridWrap').scrollTop += e.deltaY;
@@ -954,6 +1026,7 @@
       // keep dock entries for installed apps only
       S.dock = (r[1].dock || []).filter(function (id) { return S.apps[id]; });
       store('apps', S.all); store('dock', S.dock);
+      hook('apps', S.all);
       if (r[2] && r[2].weather) { weatherCfg = r[2].weather; store('weatherCfg', weatherCfg); }
       redrawApps();
     }).catch(function (e) {
@@ -992,10 +1065,6 @@
   /* ------------------------------------------------------------ boot */
   all('[data-icon]').forEach(function (el) { el.innerHTML = UI[el.dataset.icon] || ''; });
   $('qsBtn').innerHTML = UI.sliders;
-  document.querySelector('#cc .bigIcon').innerHTML = UI.picture;
-  ['screenOff', 'settings', 'input', 'apps', 'walls', 'home'].forEach(function (a) {
-    document.querySelector('#cc .cbtn[data-act="' + a + '"]').innerHTML = UI[a];
-  });
   indexApps(load('apps', []));
   var cachedInputs = load('inputs', null);
   if (cachedInputs) { S.inputs = cachedInputs.inputs || []; S.logos = cachedInputs.logos || {}; renderInputs(); }
@@ -1013,5 +1082,14 @@
   updateWallpaper();
   setInterval(updateWallpaper, 30 * 60 * 1000);
   setInterval(updateWeather, 20 * 60 * 1000);
+  window.Aurora = {
+    API: API, S: S, K: K, SVG: SVG, UI: UI, KIND_ICONS: KIND_ICONS, ICONS: ICONS, hooks: HOOKS,
+    MODES: PICTURE_MODES, MODE_NAMES: MODE_NAMES,
+    api: api, store: store, load: load, toast: toast, hint: hint, iconURL: iconURL, makeTile: makeTile, titleOf: titleOf,
+    setFocus: setFocus, focusDock: focusDock, activeTab: activeTab, pushLayer: pushLayer, popLayer: popLayer, closeLayers: closeLayers, topLayer: topLayer,
+    showMenu: showMenu, showView: showView, openCC: openCC, closeCC: closeCC, tryLaunch: tryLaunch, launch: launch, launchFirst: launchFirst,
+    renderDock: renderDock, saveDock: saveDock, setMode: setMode, refreshPicture: refreshPicture, setSleep: setSleep, needBackend: needBackend,
+    inputById: inputById, inputName: inputName, inputIcon: inputIcon, launchParams: launchParams, closeOverlays: closeOverlays, scrollDock: scrollDock
+  };
   handleParams(launchParams());
 })();

@@ -35,6 +35,7 @@ const DEFAULTS = {
   brightnessToasts: false,
   bingMarket: 'en-US',
   weather: { city: 'Tel Aviv', lat: 32.0853, lon: 34.7818 },
+  tmdbRegion: 'IL',                    // country used for "where to watch"
   // Apps in which the screensaver never starts (besides "media is playing")
   idleIgnoreApps: []
 };
@@ -70,10 +71,44 @@ function luna(uri, params, timeoutMs) {
   });
 }
 
-function toast(msg) {
-  if (!cfg.toasts) return;
+function toast(msg, important) {
+  if (!cfg.toasts || (!important && settings.dnd)) return;
   luna('luna://com.webos.notification/createToast',
     { sourceId: 'com.webos.service.secondscreen.gateway', message: msg, noaction: true }, 2000);
+}
+
+/* ------------------------------------------------------------ launcher settings (theme, profiles, DND...) */
+const SETTINGS_FILE = path.join(BASE, 'settings.json');
+const SETTING_TYPES = { theme: 'string', intro: 'boolean', notifications: 'boolean', dnd: 'boolean', profiles: 'object', activeProfile: 'string' };
+const settings = readJSON(SETTINGS_FILE, {});
+function saveSettings(change) {
+  Object.keys(SETTING_TYPES).forEach(function (k) {
+    if (typeof change[k] === SETTING_TYPES[k] && change[k] !== null) settings[k] = change[k];
+  });
+  writeJSON(SETTINGS_FILE, settings);
+  return settings;
+}
+
+/* ------------------------------------------------------------ volume, Wi-Fi list */
+async function getVolume() {
+  let r = await luna('luna://com.webos.audio/getVolume', {}, 3000);
+  if (!r.returnValue) r = await luna('luna://com.webos.service.audio/master/getVolume', {}, 3000);
+  const v = r.volumeStatus || r;
+  return { volume: typeof v.volume === 'number' ? v.volume : null };
+}
+async function setVolume(v) {
+  v = Math.max(0, Math.min(100, Math.round(v)));
+  const r = await luna('luna://com.webos.audio/setVolume', { volume: v }, 3000);
+  if (!r.returnValue) await luna('luna://com.webos.service.audio/master/setVolume', { volume: v }, 3000);
+  return getVolume();
+}
+async function listNetworks() {
+  const r = await luna('luna://com.webos.service.wifi/findnetworks', {}, 8000);
+  const seen = {};
+  return (r.foundNetworks || []).map(function (n) { return n.networkInfo || {}; })
+    .filter(function (n) { if (!n.ssid || seen[n.ssid]) return false; seen[n.ssid] = 1; return true; })
+    .map(function (n) { return { ssid: n.ssid, bars: n.signalBars || 0, secure: !!(n.availableSecurityTypes || []).filter(function (t) { return t !== 'none'; }).length }; })
+    .slice(0, 6);
 }
 
 /* ------------------------------------------------------------ picture */
@@ -175,7 +210,7 @@ async function startScreensaver(returnTo) {
 
 /* ---------------------------------------------------------- sleep timer */
 // Kept in memory only: restarting aurorad (or the TV) cancels it.
-const SLEEP_MAX_MINUTES = 240;
+const SLEEP_MAX_MINUTES = 24 * 60;
 let sleepAt = 0, sleepTimer = 0, sleepWarnTimer = 0;
 function sleepInfo() {
   return { minutesLeft: sleepAt ? Math.max(1, Math.ceil((sleepAt - Date.now()) / 60000)) : 0 };
@@ -195,7 +230,7 @@ function setSleep(minutes) {
   if (!(minutes > 0)) return sleepInfo();
   const ms = Math.min(SLEEP_MAX_MINUTES, minutes) * 60000;
   sleepAt = Date.now() + ms;
-  if (ms > 60000) sleepWarnTimer = setTimeout(function () { toast('Sleep timer: TV turns off in 1 minute'); }, ms - 60000);
+  if (ms > 60000) sleepWarnTimer = setTimeout(function () { toast('Sleep timer: TV turns off in 1 minute', true); }, ms - 60000);
   sleepTimer = setTimeout(function () { sleepAt = 0; log('sleep timer expired'); powerOff(); }, ms);
   log('sleep timer set:', minutes, 'min');
   return sleepInfo();
@@ -260,6 +295,14 @@ setInterval(function () {
   hookSize = sz;
 }, 700);
 
+// Recently opened apps (for the launcher's app switcher)
+let recent = Array.isArray(state.recent) ? state.recent : [];
+function noteRecent(id) {
+  if (!id || id === cfg.launcherId || /screensaver|com\.webos\.app\.home$/.test(id)) return;
+  recent = [id].concat(recent.filter(function (x) { return x !== id; })).slice(0, 10);
+  state.recent = recent; saveState();
+}
+
 // Activity signal #3: switching apps/inputs restarts the idle timer
 let fgApp = '';
 function subscribe(uri, params, onMsg) {
@@ -283,6 +326,7 @@ function subscribe(uri, params, onMsg) {
 subscribe('luna://com.webos.applicationManager/getForegroundAppInfo', {}, function (m) {
   if (typeof m.appId !== 'string' || m.appId === fgApp) return;
   fgApp = m.appId;
+  noteRecent(fgApp);
   lastInput = Date.now();
   if (fgApp !== cfg.launcherId) ssActive = false;
 });
@@ -409,9 +453,10 @@ function saveInput(change) {
 }
 
 /* ---------------------------------------------------------- bing wallpaper */
-function get(url, asBuffer, redirects) {
+function get(url, asBuffer, redirects, headers) {
   return new Promise(function (resolve, reject) {
-    const req = https.get(url, { headers: { 'User-Agent': 'Mozilla/5.0 (Web0S; SmartTV)' }, timeout: 20000 }, function (res) {
+    const lib = url.indexOf('http://') === 0 ? require('http') : https;     // http only for a local test server
+    const req = lib.get(url, { headers: Object.assign({ 'User-Agent': 'Mozilla/5.0 (Web0S; SmartTV)' }, headers || {}), timeout: 20000 }, function (res) {
       if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && (redirects || 0) < 5) {
         res.resume();
         return resolve(get(new URL(res.headers.location, url).toString(), asBuffer, (redirects || 0) + 1));
@@ -497,6 +542,9 @@ fs.mkdirSync(WP_DIR, { recursive: true });
 updateWallpaper();
 setInterval(updateWallpaper, 30 * 60 * 1000); // cheap check; downloads only when Bing's date changes
 
+/* ---------------------------------------------------------- movie / show info */
+const media = require('./media')({ base: BASE, get: get, region: cfg.tmdbRegion, apiBase: process.env.AURORA_TMDB_API });
+
 /* ---------------------------------------------------------- commands */
 const COMMANDS = {
   'bright-up': function () { return queueBright(async function () { return setBacklight(await getBacklight() + cfg.brightnessStep); }); },
@@ -536,6 +584,12 @@ function send(res, code, body, type) {
   });
   res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
 }
+// The daemon runs as root: refuse requests made by ordinary web pages (the launcher is a local app, tvctl.sh sends no Origin)
+function fromWebsite(req) {
+  const h = req.headers, origin = h.origin || '', local = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/;
+  if (/^https?:/i.test(origin)) return !local.test(origin);
+  return h['sec-fetch-site'] === 'cross-site' && /^https?:/i.test(h.referer || '');
+}
 function readBody(req) {
   return new Promise(function (resolve) {
     let s = '';
@@ -550,6 +604,7 @@ function sendFile(res, file) {
 }
 
 const server = http.createServer(async function (req, res) {
+  if (fromWebsite(req)) return send(res, 403, { error: 'forbidden' });
   if (req.method === 'OPTIONS') return send(res, 204, '');
   const u = new URL(req.url, 'http://localhost');
   try {
@@ -614,6 +669,24 @@ const server = http.createServer(async function (req, res) {
       return send(res, 200, await listInputs());
     }
     if (u.pathname === '/inputs') return send(res, 200, await listInputs());
+    if (u.pathname === '/settings' && req.method === 'POST') {
+      const b = await readBody(req);
+      if (!b || typeof b !== 'object') return send(res, 400, { error: 'expected an object' });
+      return send(res, 200, saveSettings(b));
+    }
+    if (u.pathname === '/settings') return send(res, 200, settings);
+    if (u.pathname === '/recent') return send(res, 200, { recent: recent });
+    if (u.pathname === '/volume' && req.method === 'POST') {
+      const b = await readBody(req) || {};
+      if (typeof b.volume !== 'number') return send(res, 400, { error: 'expected {volume}' });
+      return send(res, 200, await setVolume(b.volume));
+    }
+    if (u.pathname === '/volume') return send(res, 200, await getVolume());
+    if (u.pathname === '/wifi') return send(res, 200, { networks: await listNetworks() });
+    if (u.pathname.indexOf('/media/') === 0) {
+      const out = await media(u.pathname, Object.fromEntries(u.searchParams));
+      return send(res, out[0], out[1]);
+    }
     if (u.pathname === '/wallpaper.jpg') {
       if (!wpMeta) return send(res, 404, { error: 'no wallpaper yet' });
       return sendFile(res, wpMeta.file);
