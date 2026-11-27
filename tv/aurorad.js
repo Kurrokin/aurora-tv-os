@@ -206,6 +206,14 @@ async function setPictureMode(mode, quiet) {
 function toggleEco() {
   return getPicture().then(function (pic) { return setPictureMode(pic.pictureMode === 'eco' ? 'cinema' : 'eco', true); });
 }
+// Game Optimizer on / off (hold the blue button, or the control center): off goes back to the mode used before it
+function toggleGame() {
+  return getPicture().then(function (pic) {
+    if (pic.pictureMode === 'game') return setPictureMode(state.lastNonGameMode || 'cinema', true);
+    if (pic.pictureMode) { state.lastNonGameMode = pic.pictureMode; saveState(); }
+    return setPictureMode('game', true);
+  });
+}
 
 /* ---------------------------------------------------------- screen off */
 let screenOffLatch = false, latchAt = 0;
@@ -415,8 +423,17 @@ function onHookLine(line) {
   if (!m) return;
   const state = +m[1], code = +m[2];
   if (state === 1) noteActivity();
+  if (code === BLUE_CODE) return blueKey(state);
   if (code !== BACK_CODE) return;
   if (state === 1) backPress(); else if (state === 0) backRelease();
+}
+/* Blue button held 600 ms: Game Optimizer on / off. A short press stays the blue button (the hook passes it on as usual). */
+const BLUE_CODE = 401;
+let blueTimer = 0;
+function blueKey(state) {
+  clearTimeout(blueTimer); blueTimer = 0;
+  if (state !== 1) return;
+  blueTimer = setTimeout(function () { blueTimer = 0; log('blue held -> Game Optimizer'); toggleGame(); }, 600);
 }
 // The log is watched (inotify: a press is seen at once, which a short BACK now waits for) and also read every 100 ms
 let hookWatch = null;
@@ -796,6 +813,7 @@ const COMMANDS = {
   'screen-off': screenOff,
   // LG Channels button: Eco, pressed again Cinema
   'eco': toggleEco,
+  'game': toggleGame,
   // Movies button: start the fireworks, or close them if they are on screen
   'screensaver': toggleScreensaver,
   'screensaver-start': function () { return startScreensaver(fgApp); },

@@ -524,6 +524,12 @@ function create(opts) {
         case 'episodes': return [200, await episodes(q)];
         case 'play': return [200, await play(q)];
         case 'progress': return [200, await progress(body)];
+        // "Sync library" in the control center: the server scans every library for new files
+        case 'refresh':
+          await pms('/library/sections/all/refresh', { timeout: 15000 });
+          sectionCache = null; libIndex = null;
+          log('library scan started');
+          return [200, { ok: true }];
         default: return [404, { error: 'unknown' }];
       }
     } catch (e) {

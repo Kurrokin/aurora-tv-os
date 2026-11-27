@@ -254,7 +254,9 @@
     walls: SVG('<rect x="3" y="4.5" width="18" height="15" rx="2"/><path d="M4 17.5l6-6 4 4 2.5-2.5 3.5 3.5"/>'),
     home: SVG('<path d="M4 11l8-7 8 7M6.5 9.5V20h11V9.5"/>'),
     plex: SVG('<path d="M8 4h4.5l5 8-5 8H8l5-8z"/>'),
-    play: SVG('<path d="M8 5l11 7-11 7z"/>')
+    play: SVG('<path d="M8 5l11 7-11 7z"/>'),
+    game: SVG('<path d="M7.500 7h9c3 0 4.500 3 5 7.500.3 2.500-.7 4-2.200 4-1.300 0-2.200-1.200-3.300-3H8c-1.100 1.800-2 3-3.300 3-1.500 0-2.500-1.500-2.200-4C3 10 4.500 7 7.500 7z"/><path d="M7.500 9.800v3.400M5.800 11.500h3.400M15.200 11.500h.01M17.800 11.500h.01"/>'),
+    sync: SVG('<path d="M20 12a8 8 0 0 1-14.200 5M4 12a8 8 0 0 1 14.200-5"/><path d="M18.500 3v4.200h-4.200M5.500 21v-4.200h4.200"/>')
   };
 
   /* ------------------------------------------------------------ wallpaper */
@@ -712,7 +714,8 @@
     wallpaper: 'Next wallpaper · hold for the gallery or to move', screenOff: 'Screen off', profile: 'Profiles',
     search: 'Search movies and shows', input: 'Inputs', picture: 'Picture mode', apps: 'All apps', volume: 'Sound',
     screensaver: 'Fireworks speed · hold to start them or to move', eco: 'Eco, pressed again Cinema', recent: 'Recently opened apps',
-    settings: 'TV settings', plex: 'Your Plex library', aurora: 'Launcher settings: theme and features'
+    settings: 'TV settings', plex: 'Your Plex library', aurora: 'Launcher settings: theme and features',
+    game: 'Game Optimizer on / off (or hold the blue button)', plexSync: 'Sync Plex: scan the libraries for new files'
   };
   // the second line under each button says it can be moved (hold OK)
   var CC_MOVABLE = ' · hold OK to move';
@@ -759,11 +762,13 @@
     [['.ccGrid', o.grid], ['.ccRound', o.round]].forEach(function (g) {
       var box = document.querySelector('#cc ' + g[0]);
       if (!box || !Array.isArray(g[1])) return;
+      var rest = Array.prototype.slice.call(box.children).filter(function (b) { return g[1].indexOf(b.dataset.act) < 0; });
       g[1].forEach(function (act) {
         if (typeof act !== 'string' || !/^[a-zA-Z]+$/.test(act)) return;
         var b = box.querySelector('[data-act="' + act + '"]');
         if (b && b.parentNode === box) box.appendChild(b);
       });
+      rest.forEach(function (b) { box.appendChild(b); });     // buttons newer than the saved order go after it
     });
   }
   function endCcMove() {
@@ -782,7 +787,7 @@
   }
   var CC_NAMES = { picture: 'Picture mode', volume: 'Sound', input: 'Inputs', settings: 'TV settings', screensaver: 'Fireworks',
     wallpaper: 'Wallpaper', eco: 'Eco', aurora: 'Launcher settings', wifi: 'Wi-Fi', dnd: 'Do Not Disturb', bluetooth: 'Bluetooth',
-    sleep: 'Sleep', cinema: 'Cinema', search: 'Search', apps: 'All apps', recent: 'Recently opened', plex: 'Plex' };
+    sleep: 'Sleep', cinema: 'Cinema', game: 'Game Optimizer', plexSync: 'Sync Plex', search: 'Search', apps: 'All apps', recent: 'Recently opened', plex: 'Plex' };
 
   function closeCC() {
     if (!S.cc) return;
@@ -795,6 +800,7 @@
     var m = S.pic.pictureMode, b = S.pic.backlight;
     hook('picture', m);
     document.querySelector('#cc [data-act="eco"]').classList.toggle('on', m === 'eco');
+    document.querySelector('#cc [data-act="game"]').classList.toggle('on', m === 'game');
     $('ccBrightFill').style.transform = 'scaleX(' + (isNaN(b) ? 0 : b / 100) + ')';
     $('ccBrightVal').textContent = isNaN(b) ? '--' : b;
   }
@@ -855,6 +861,15 @@
     settings: function () { closeCC(); launchFirst(['com.palm.app.settings'], 'Settings'); },
     bluetooth: function () { closeCC(); launchFirst(['com.palm.app.settings'], 'Settings'); },
     eco: function () { picSeq++; cmd('eco').then(refreshPicture); },
+    game: function () { picSeq++; cmd('game').then(refreshPicture); },
+    plexSync: function () {
+      toast('Syncing Plex…');
+      api('/plex/refresh', {}, 20000).then(function (r) {
+        if (!r || !r.ok) throw new Error('failed');
+        toast('Plex is scanning your libraries for new files');
+        hook('plexSynced');
+      }).catch(function () { toast('Could not reach your Plex server'); });
+    },
     screensaver: function () { if (HOOKS.screensaverPanel) return hook('screensaverPanel'); closeCC(); startFireworks(''); },
     wallpaper: function () { changeWallpaper({ next: true }); },
     brightness: function () {},
