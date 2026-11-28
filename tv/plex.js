@@ -9,7 +9,7 @@
  * keeps them on the TV, so the launcher never sees the token for them.
  *
  * Endpoints (under /plex/): status, link, unlink, sections, items?section=&start=&size=, ondeck, episodes?show=,
- * play?key=, progress (POST {key, time, duration, state}); aurorad serves img?src=&w=&h= through image().
+ * play?key= (POST playback options), progress (POST {key, time, duration, state}).
  */
 const crypto = require('crypto');
 
@@ -25,6 +25,13 @@ const DIRECT_AUDIO = ['aac', 'ac3', 'eac3', 'mp3', 'opus', 'flac', 'mp2', 'vorbi
 // Items in a library without a metadata agent (Plex's "Other videos") have a frame of the file as their picture
 const UNMATCHED = /^(tv\.plex\.agents\.none|com\.plexapp\.agents\.none|local):\/\//;
 const POSTER_W = 300, POSTER_H = 450;
+const VIDEO_QUALITY = [
+  { id: 'original', label: 'Original' },
+  { id: '1080p', label: '1080p · 10 Mbps', bitrate: 10000, resolution: '1920x1080' },
+  { id: '720p', label: '720p · 2 Mbps', bitrate: 2000, resolution: '1280x720' },
+  { id: '480p', label: '480p · 1 Mbps', bitrate: 1000, resolution: '720x480' }
+];
+const SUBTITLE_SIZES = [75, 100, 125, 150, 200];
 
 /* ---------------- names: "animal.control.s05e01.1080p.web.h264-cakes[EZTVx.to]" -> Animal Control, S5 E1 ---------------- */
 const QUALITY = /\b(2160p|1080p|720p|576p|480p|4k|uhd|hdr10?|dv|web[ -]?dl|web[ -]?rip|web|hdtv|bluray|blu[ -]?ray|brrip|bdrip|dvdrip|remux|x26[45]|h ?26[45]|hevc|avc|aac\d?|ddp?\d?|atmos|proper|repack|extended|unrated|imax|10bit)\b/i;
@@ -454,6 +461,15 @@ function create(opts) {
     return { items: list, next: next < 0 ? 0 : next };
   }
 
+  // PlxNative resolves rating keys against its own signed-in account. Scope the key to Aurora's server.
+  async function nativeLink(q) {
+    const key = String(q.key || '');
+    if (!/^\d{1,20}$/.test(key)) throw Object.assign(new Error('key must be a number'), { status: 400 });
+    const s = await server();
+    if (!s.id) throw Object.assign(new Error('Plex server identity is unavailable'), { status: 409 });
+    return { plex: { server: s.id, ratingKey: key, action: 'play' } };
+  }
+
   /* ---------------- playback ---------------- */
   function canDirectPlay(media) {
     if (!media) return false;
@@ -461,26 +477,71 @@ function create(opts) {
       DIRECT_VIDEO.indexOf(String(media.videoCodec || '').toLowerCase()) >= 0 &&
       DIRECT_AUDIO.indexOf(String(media.audioCodec || '').toLowerCase()) >= 0;
   }
-  // Over Plex's relay the stream must stay small (the relay carries only a few Mbit/s), so the server converts to 720p
-  function hlsUrl(s, key, offsetSec, session) {
+  function hlsUrl(s, key, offsetSec, session, playback) {
+    playback = playback || {};
+    const quality = playback.quality || VIDEO_QUALITY[s.relay ? 2 : 0];
+    const burn = !!playback.subtitleId;
+    const convert = quality.id !== 'original' || burn;
     const p = new URLSearchParams({
       path: '/library/metadata/' + key, mediaIndex: '0', partIndex: '0', protocol: 'hls', fastSeek: '1',
-      directPlay: '0', directStream: s.relay ? '0' : '1', directStreamAudio: '0', videoQuality: s.relay ? '60' : '100',
-      maxVideoBitrate: s.relay ? '2000' : '20000', videoResolution: s.relay ? '1280x720' : '1920x1080', subtitleSize: '100',
+      directPlay: '0', directStream: convert || s.relay ? '0' : '1', directStreamAudio: '0', videoQuality: s.relay ? '60' : '100',
+      subtitleSize: String(playback.subtitleSize || 100),
       audioBoost: '100', location: s.local ? 'lan' : 'wan',
       offset: String(Math.max(0, Math.floor(offsetSec || 0))), session: session, 'X-Plex-Session-Identifier': session,
       'X-Plex-Client-Identifier': st.clientId, 'X-Plex-Product': 'Plex Web', 'X-Plex-Platform': 'Chrome', 'X-Plex-Device': 'webOS',
       'X-Plex-Token': s.token
     });
+    if (quality.bitrate) {
+      p.set('maxVideoBitrate', String(quality.bitrate));
+      p.set('videoResolution', quality.resolution);
+    }
+    if (burn) p.set('subtitles', 'burn');
     return s.uri + '/video/:/transcode/universal/start.m3u8?' + p.toString();
   }
-  async function play(q) {
+  function tracks(part, type) {
+    return ((part && part.Stream) || []).filter(function (track) {
+      return +track.streamType === type && /^[1-9]\d*$/.test(String(track.id));
+    }).map(function (track, index) {
+      const language = track.language || track.languageTag || track.languageCode;
+      const label = track.extendedDisplayTitle || track.displayTitle || track.title || language || 'Track ' + (index + 1);
+      const english = /^en(?:g|glish)?(?:$|[-_ ])/i.test(language || '');
+      return { id: String(track.id), label: label, english: english, selected: track.selected === true || Number(track.selected) === 1 };
+    });
+  }
+  async function play(q, options) {
     if (!/^\d+$/.test(String(q.key || ''))) throw Object.assign(new Error('key must be a number'), { status: 400 });
+    options = options || {};
     const j = await pms('/library/metadata/' + q.key, { timeout: 20000 });
     const s = await server();
     const m = ((j.MediaContainer && j.MediaContainer.Metadata) || [])[0];
     if (!m) throw Object.assign(new Error('not found'), { status: 404 });
     const media = (m.Media || [])[0], part = media && (media.Part || [])[0];
+    if (!part || !/^\/library\/parts\//.test(part.key || '')) throw Object.assign(new Error('no playable file'), { status: 404 });
+    const audio = tracks(part, 2), subtitles = tracks(part, 3);
+    const qualities = s.relay ? VIDEO_QUALITY.slice(2) : VIDEO_QUALITY;
+    const quality = qualities.find(function (entry) { return entry.id === options.quality; }) || qualities[0];
+    const subtitleSize = SUBTITLE_SIZES.indexOf(options.subtitleSize) >= 0 ? options.subtitleSize : 100;
+    const currentAudio = audio.find(function (track) { return track.selected; }) || audio[0];
+    const preferredAudio = (currentAudio && currentAudio.english ? currentAudio : audio.find(function (track) { return track.english; })) || currentAudio;
+    const currentSubtitle = subtitles.find(function (track) { return track.selected; });
+    const audioId = options.audioId === undefined ? (preferredAudio ? preferredAudio.id : '') : String(options.audioId);
+    const subtitleId = options.subtitleId === undefined ? (currentSubtitle ? currentSubtitle.id : '0') : String(options.subtitleId);
+    const selection = new URLSearchParams();
+    if ((audioId || audio.length) && !audio.some(function (track) { return track.id === audioId; })) {
+      throw Object.assign(new Error('unknown audio track'), { status: 400 });
+    }
+    if (currentAudio && currentAudio.id !== audioId) {
+      selection.set('audioStreamID', audioId);
+    }
+    if (options.subtitleId !== undefined) {
+      if (subtitleId !== '0' && !subtitles.some(function (track) { return track.id === subtitleId; })) throw Object.assign(new Error('unknown subtitle track'), { status: 400 });
+      if (subtitleId !== (currentSubtitle ? currentSubtitle.id : '0')) selection.set('subtitleStreamID', subtitleId);
+    }
+    if (selection.size) {
+      if (!/^\d+$/.test(String(part.id))) throw Object.assign(new Error('track selection is unavailable'), { status: 409 });
+      // Plex remembers each user's chosen track on the media part.
+      await fetchOk(s.uri + '/library/parts/' + part.id + '?' + selection.toString(), { method: 'PUT', token: s.token, timeout: 10000 });
+    }
     const session = crypto.randomBytes(8).toString('hex');
     const offset = (m.viewOffset || 0) / 1000;
     let title = m.type === 'episode' ? m.grandparentTitle + ' · S' + m.parentIndex + ' E' + m.index + ' · ' + m.title : m.title;
@@ -489,13 +550,17 @@ function create(opts) {
       if (p && p.tv && p.season) title = p.name + ' · S' + p.season + (p.episode ? ' E' + p.episode : '');
       else if (p && p.name) title = p.name + (p.year ? ' (' + p.year + ')' : '');
     }
+    const directUrl = new URL(part.key, s.uri);
+    directUrl.searchParams.set('X-Plex-Token', s.token);
     return {
       key: m.ratingKey, title: title,
       duration: m.duration || (media && media.duration) || 0, offset: offset, session: session, relay: !!s.relay,
       // a whole file does not fit through the relay: the server converts it instead
-      direct: part && canDirectPlay(media) && !s.relay ? s.uri + part.key + '?X-Plex-Token=' + encodeURIComponent(s.token) : null,
-      // starts at `offset`; the launcher swaps the offset parameter to start the stream elsewhere
-      hls: hlsUrl(s, m.ratingKey, offset, session),
+      direct: quality.id === 'original' && subtitleId === '0' && (!audio.length || audioId === audio[0].id)
+        && canDirectPlay(media) && !s.relay ? directUrl.toString() : null,
+      hls: hlsUrl(s, m.ratingKey, offset, session, { quality: quality, subtitleId: subtitleId === '0' ? '' : subtitleId, subtitleSize: subtitleSize }),
+      audio: audio, subtitles: subtitles, qualities: qualities.map(function (entry) { return { id: entry.id, label: entry.label }; }),
+      settings: { audioId: audioId, subtitleId: subtitleId, quality: quality.id, subtitleSize: subtitleSize },
       media: media ? { container: media.container, video: media.videoCodec, audio: media.audioCodec, resolution: media.videoResolution } : null
     };
   }
@@ -532,7 +597,8 @@ function create(opts) {
         case 'items': return [200, await items(q)];
         case 'ondeck': return [200, await ondeck()];
         case 'episodes': return [200, await episodes(q)];
-        case 'play': return [200, await play(q)];
+        case 'native': return [200, await nativeLink(q)];
+        case 'play': return [200, await play(q, body)];
         case 'progress': return [200, await progress(body)];
         // "Sync library" in the control center: the server scans every library for new files
         case 'refresh':

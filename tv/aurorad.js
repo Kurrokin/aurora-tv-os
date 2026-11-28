@@ -17,6 +17,7 @@ const https = require('https');
 const fs = require('fs');
 const path = require('path');
 const cp = require('child_process');
+const crypto = require('crypto');
 const mediaIdle = require('./idle');
 
 const BASE = process.env.AURORA_BASE || '/media/developer/aurora';
@@ -87,7 +88,7 @@ function toast(msg, important) {
 const SETTINGS_FILE = path.join(BASE, 'settings.json');
 const SETTING_TYPES = { theme: 'string', intro: 'boolean', notifications: 'boolean', dnd: 'boolean', profiles: 'object', activeProfile: 'string',
   fwSpeed: 'string', ccOrder: 'object', weather: 'object', idleSeconds: 'number', ccShown: 'object', ccApps: 'object', profilesOff: 'boolean',
-  plexLibs: 'object' };
+  plexLibs: 'object', tvLaunchMode: 'string', tvAppId: 'string', plexPlayer: 'string' };
 // Screensaver start time: the launcher's setting (seconds, 0 = never) wins over config.json
 function idleSecs() {
   const s = settings.idleSeconds;
@@ -98,6 +99,9 @@ function saveSettings(change) {
   Object.keys(SETTING_TYPES).forEach(function (k) {
     if (typeof change[k] === SETTING_TYPES[k] && change[k] !== null) settings[k] = change[k];
   });
+  if (settings.tvLaunchMode !== 'app' && settings.tvLaunchMode !== 'browser') delete settings.tvLaunchMode;
+  if (settings.tvAppId && !/^[\w.-]{1,180}$/.test(settings.tvAppId)) delete settings.tvAppId;
+  if (settings.plexPlayer !== 'aurora' && settings.plexPlayer !== 'plxnative') delete settings.plexPlayer;
   if (settings.weather && !validWeather(settings.weather)) delete settings.weather;
   writeJSON(SETTINGS_FILE, settings);
   return settings;
@@ -160,6 +164,37 @@ const STATE_FILE = path.join(BASE, 'state.json');
 const state = readJSON(STATE_FILE, {});
 function saveState() { try { writeJSON(STATE_FILE, state); } catch (e) {} }
 
+/* The optical link carries audio. A soundbar with auto-wake can react to the signal. */
+function isOpticalOutput(output) {
+  return ['external_optical', 'tv_external_optical', 'tv_external_speaker', 'lgSoundSync'].indexOf(output) >= 0;
+}
+async function soundOutput() {
+  const audio = await luna('luna://com.webos.service.audio/getSoundOutput', {}, 2500);
+  if (audio.returnValue && typeof audio.soundOutput === 'string') return audio.soundOutput;
+  const r = await luna('luna://com.webos.settingsservice/getSystemSettings', { category: 'sound', keys: ['soundOutput'] }, 2500);
+  return r.settings && r.settings.soundOutput;
+}
+let soundbarQueue = Promise.resolve();
+function toggleSoundbar() {
+  soundbarQueue = soundbarQueue.then(switchSoundbar, switchSoundbar);
+  return soundbarQueue;
+}
+async function switchSoundbar() {
+  const current = await soundOutput();
+  if (typeof current !== 'string' || !/^[a-zA-Z_]{1,60}$/.test(current)) return { returnValue: false };
+  const optical = isOpticalOutput(current);
+  const target = optical ? state.soundbarPreviousOutput || 'tv_speaker' : state.soundbarOpticalOutput || 'external_optical';
+  let result = await luna('luna://com.webos.service.audio/setSoundOutput', { soundOutput: target }, 3000);
+  if (!result.returnValue) {
+    result = await luna('luna://com.webos.settingsservice/setSystemSettings', { category: 'sound', settings: { soundOutput: target } }, 3000);
+  }
+  if (!result.returnValue) return result;
+  if (optical) state.soundbarOpticalOutput = current;
+  else state.soundbarPreviousOutput = current;
+  saveState();
+  return { returnValue: true, soundbar: !optical };
+}
+
 /* Picture modes have one name per kind of picture: SDR "eco" / "cinema" / "normal" (Standard), HDR "hdrEco" / "hdrCinema"
  * / "hdrStandard", Dolby Vision "dolbyHdrCinema"... (Dolby Vision has no Eco). The launcher and the buttons speak in base
  * names (eco, cinema, standard...); these turn them into the name for the picture on screen now. */
@@ -189,7 +224,20 @@ async function knownModes() {
   if (names.length) validModes = names;
   return names;
 }
+async function getGameOptimizer() {
+  // LG reports the current gameInput dimension on the quick-game setting.
+  const r = await luna('luna://com.webos.settingsservice/getSystemSettings',
+    { category: 'other', keys: ['gameMode', 'enableQuickGame'] });
+  const mode = r.settings && r.settings.gameMode;
+  const input = r.dimension && r.dimension.gameInput;
+  const value = mode && typeof mode === 'object' ? mode[input] : mode;
+  return { mode: mode, input: input, value: value };
+}
 async function getPicture() {
+  const [pic, optimizer] = await Promise.all([getPicturePreset(), getGameOptimizer()]);
+  return Object.assign(pic, { gameOptimizerActive: optimizer.value === 'on' });
+}
+async function getPicturePreset() {
   const r = await luna('luna://com.webos.settingsservice/getSystemSettings',
     { category: 'picture', keys: ['backlight', 'pictureMode'] });
   const s = (r && r.settings) || {};
@@ -203,7 +251,7 @@ async function getPicture() {
 }
 // `mode` is a base name (eco, cinema...); returns {returnValue:false} without changing anything if this picture lacks it
 async function setPictureMode(mode, quiet) {
-  const pic = await getPicture();
+  const pic = await getPicturePreset();
   const prefix = pic.range === 'dolby' ? 'dolbyHdr' : pic.range === 'hdr' ? 'hdr' : '';
   const raw = rawMode(baseMode(mode), prefix);
   const known = await knownModes();
@@ -221,15 +269,38 @@ async function setPictureMode(mode, quiet) {
 }
 // Eco button (LG Channels): Eco, and pressed again, Cinema. Remote shortcuts never show a pop-up (the user asked for none).
 function toggleEco() {
-  return getPicture().then(function (pic) { return setPictureMode(pic.pictureMode === 'eco' ? 'cinema' : 'eco', true); });
+  return getPicturePreset().then(function (pic) { return setPictureMode(pic.pictureMode === 'eco' ? 'cinema' : 'eco', true); });
 }
-// Game Optimizer on / off (hold the blue button, or the control center): off goes back to the mode used before it
+// Both shortcuts use the same queue so fast presses read the result of the preceding change.
+let gameQueue = Promise.resolve();
 function toggleGame() {
-  return getPicture().then(function (pic) {
-    if (pic.pictureMode === 'game') return setPictureMode(state.lastNonGameMode || 'cinema', true);
-    if (pic.pictureMode) { state.lastNonGameMode = pic.pictureMode; saveState(); }
-    return setPictureMode('game', true);
-  });
+  gameQueue = gameQueue.then(switchGame, switchGame);
+  return gameQueue;
+}
+async function switchGame() {
+  const [pic, optimizer] = await Promise.all([getPicturePreset(), getGameOptimizer()]);
+  const supported = optimizer.value === 'on' || optimizer.value === 'off';
+  const enabled = supported ? optimizer.value === 'off' : pic.pictureMode !== 'game';
+  const input = supported ? optimizer.input : '';
+  if (supported) {
+    const value = enabled ? 'on' : 'off';
+    const mode = typeof optimizer.mode === 'object' ? Object.assign({}, optimizer.mode, { [input]: value }) : value;
+    const r = await luna('luna://com.webos.settingsservice/setSystemSettings', { category: 'other', settings: { gameMode: mode } });
+    if (!r.returnValue) return r;
+  }
+  if (enabled && pic.pictureMode && pic.pictureMode !== 'game') {
+    if (input) {
+      if (!state.lastNonGameModeByInput) state.lastNonGameModeByInput = {};
+      state.lastNonGameModeByInput[input] = pic.pictureMode;
+    } else {
+      state.lastNonGameMode = pic.pictureMode;
+    }
+    saveState();
+  }
+  const previous = input && state.lastNonGameModeByInput && state.lastNonGameModeByInput[input];
+  if (enabled) return setPictureMode('game', true);
+  if (pic.pictureMode === 'game') return setPictureMode(previous || state.lastNonGameMode || 'cinema', true);
+  return { returnValue: true };
 }
 
 /* ---------------------------------------------------------- screen off */
@@ -267,7 +338,7 @@ function launch(id, params) {
   if (isLauncher(id) || id === CC_APP) params._t = Date.now();
   return luna('luna://com.webos.applicationManager/launch', { id: id, params: params });
 }
-const CC_APP = 'com.aurora.cc';        // the control center as an overlay over other apps (build.sh)
+const CC_APP = 'com.aurora.cc';        // the control center, recents and fireworks overlay (build.sh)
 
 /* Aurora runs under two ids: its own, and LG Home's while it has taken Home's place (tv/home.js). */
 const HOME_ID = 'com.webos.app.home';
@@ -276,27 +347,33 @@ function launcherId() { return homeTaken ? HOME_ID : cfg.launcherId; }
 function isLauncher(id) { return id === cfg.launcherId || (homeTaken && id === HOME_ID); }
 // Apps that show something live: Aurora never jumps in front of these by itself (boot launch, deploys)
 const LIVE_APPS = /^com\.webos\.app\.(hdmi|livetv|externalinput|tvpassthrough|camera|screensaver)/;
+function canAutoScreensave(id) {
+  return !!id && id !== CC_APP && id !== cfg.nativeScreensaverId &&
+    !/^com\.webos\.app\.(hdmi|externalinput|tvpassthrough)/.test(id) && cfg.idleIgnoreApps.indexOf(id) < 0;
+}
 
 let ssActive = false;                   // the idle watcher started it and nothing has been pressed since
-let fwShowing = false, fwShownAt = 0;   // Aurora's fireworks are on screen (the launcher reports it too)
-async function startScreensaver(returnTo) {
-  ssActive = true;
+let fwApp = '', fwShownAt = 0;          // window showing Aurora's fireworks
+async function startScreensaver() {
+  const app = isLauncher(fgApp) ? fgApp : CC_APP;
   if (cfg.screensaver === 'native') {
     const r = await launch(cfg.nativeScreensaverId, {});
-    if (r.returnValue) return r;
+    if (r.returnValue) { ssActive = true; return r; }
     log('native screensaver failed, using Aurora fireworks:', r.errorText);
   }
-  fwShowing = true; fwShownAt = Date.now();
-  // Aurora fireworks: any key closes it and goes back to `returnTo`
-  return launch(launcherId(), { fireworks: true, returnTo: isLauncher(returnTo) ? '' : (returnTo || '') });
+  fwApp = app; fwShownAt = Date.now();
+  const r = await launch(app, { fireworks: true, fwSpeed: settings.fwSpeed || 'slow' });
+  if (!r.returnValue && fwApp === app) fwApp = '';
+  return r;
 }
-// A button the hook takes for itself (brightness, Eco...) never reaches the launcher, so close the fireworks from here
+// A button the hook takes for itself never reaches the window showing the fireworks.
 function stopScreensaver() {
-  if (!fwShowing) return Promise.resolve({ ok: true, wasShowing: false });
-  fwShowing = false; ssActive = false;
-  return launch(launcherId(), { stopFireworks: true });
+  if (!fwApp) return Promise.resolve({ ok: true, wasShowing: false });
+  const app = fwApp;
+  fwApp = ''; ssActive = false;
+  return launch(app, { stopFireworks: true });
 }
-function toggleScreensaver() { return fwShowing ? stopScreensaver() : startScreensaver(fgApp); }
+function toggleScreensaver() { return fwApp ? stopScreensaver() : startScreensaver(); }
 
 /* ---------------------------------------------------------- sleep timer */
 // Kept in memory only: restarting aurorad (or the TV) cancels it.
@@ -382,8 +459,12 @@ let hookPos = -1, hookIno = 0, hookRest = '', backDown = false, backDownAt = 0, 
 let holdOpened = 0, holdLost = false;
 function openRecentsFromHold() {
   holdOpened = Date.now();
-  if (fwShowing) fwShowing = false;
-  launch(launcherId(), { recents: true, recent: recent, hold: true });
+  openRecents(true);
+}
+
+function openRecents(hold) {
+  const params = { recents: true, recent: recent.slice(), hold: !!hold, returnTo: fgApp };
+  return launch(isLauncher(fgApp) ? fgApp : CC_APP, params);
 }
 
 /* BACK taken over (tv/keybinds.json binds 412): the hook keeps the remote's BACK from the TV, and Aurora decides.
@@ -528,12 +609,13 @@ subscribe('luna://com.webos.applicationManager/getForegroundAppInfo', {}, functi
   if (fgApp === cfg.nativeScreensaverId && cfg.screensaver === 'aurora') {
     log('LG screensaver opened over', prev || '?', '-> fireworks instead');
     luna('luna://com.webos.applicationManager/closeByAppId', { id: cfg.nativeScreensaverId });
-    if (isLauncher(prev)) automaticScreensaver(prev).catch(function (e) { log('idle error', e.message); });
+    if (canAutoScreensave(prev)) automaticScreensaver(prev).catch(function (e) { log('idle error', e.message); });
     return;
   }
   noteRecent(fgApp);
   lastInput = Date.now();
-  if (!isLauncher(fgApp)) { ssActive = false; fwShowing = false; }
+  ssActive = false;
+  if (fwApp !== fgApp) fwApp = '';
 });
 
 /* LG's own screensaver (general/screenSaverEnabled, a clock after 3 minutes) is switched off: it used to come up over
@@ -556,8 +638,7 @@ setInterval(function () { lgScreensaver().catch(function () {}); }, 30 * 60000);
 
 let idleBusy = false;
 async function automaticScreensaver(expectedApp) {
-  // Aurora owns its own idle screen. Streaming apps and browsers manage theirs.
-  if (!isLauncher(expectedApp)) return;
+  if (!canAutoScreensave(expectedApp)) return;
   const p = await luna('luna://com.webos.service.tvpower/power/getPowerState', {}, 3000);
   if (p.returnValue !== true || p.state !== 'Active') return;
   const results = await Promise.all([
@@ -566,17 +647,16 @@ async function automaticScreensaver(expectedApp) {
   ]);
   if (!mediaIdle(results[0], results[1])) return;
   const current = await luna('luna://com.webos.applicationManager/getForegroundAppInfo', {}, 3000);
-  if (current.returnValue !== true || current.appId !== expectedApp) return;
-  if (screenOffLatch || !idleSecs() || Date.now() - lastInput < idleSecs() * 1000) return;
+  if (current.returnValue !== true || current.appId !== expectedApp || fgApp !== expectedApp) return;
+  if (fwApp || screenOffLatch || !idleSecs() || Date.now() - lastInput < idleSecs() * 1000) return;
   log('idle ' + idleSecs() + 's in ' + expectedApp + ' -> screensaver');
-  await startScreensaver(expectedApp);
+  await startScreensaver();
 }
 setInterval(async function () {
-  if (idleBusy || ssActive || screenOffLatch) return;
+  if (idleBusy || ssActive || fwApp || screenOffLatch) return;
   if (!idleSecs() || Date.now() - lastInput < idleSecs() * 1000) return;   // 0 = never
-  // HDMI inputs, live TV and camera show live content the media service doesn't report as "playing" (checked first:
-  // sitting on an HDMI input then costs nothing every 2 s)
-  if (!isLauncher(fgApp) || cfg.idleIgnoreApps.indexOf(fgApp) >= 0) return;
+  // HDMI stays outside the idle watcher even when the media service reports no playback.
+  if (!canAutoScreensave(fgApp)) return;
   idleBusy = true;
   try {
     await automaticScreensaver(fgApp);
@@ -591,6 +671,13 @@ setInterval(async function () {
 // LG's Content Store (where Netflix etc. come from) is titled just "Apps"; the Homebrew Channel is the store for homebrew apps
 const STORE_IDS = ['com.webos.app.discovery', 'org.webosbrew.hbchannel'];
 const TITLE_OVERRIDES = { 'com.webos.app.discovery': 'App Store' };
+function removalMethod(app) {
+  if (!app || app.removable !== true || app.systemApp || app.id === cfg.launcherId || app.id === HOME_ID ||
+      app.id === CC_APP || STORE_IDS.indexOf(app.id) >= 0) return '';
+  if (app.folderPath === '/media/developer/apps/usr/palm/applications/' + app.id) return 'dev/remove';
+  if (app.folderPath === '/media/cryptofs/apps/usr/palm/applications/' + app.id) return 'remove';
+  return '';
+}
 async function listApps() {
   const r = await luna('luna://com.webos.applicationManager/listApps', {}, 8000);
   return (r.apps || [])
@@ -602,12 +689,43 @@ async function listApps() {
         id: a.id,
         title: TITLE_OVERRIDES[a.id] || a.title || a.id,
         store: STORE_IDS.indexOf(a.id) >= 0,
+        removable: !!removalMethod(a),
         icon: ic ? '/icon?p=' + encodeURIComponent(ic) : '',
         color: a.iconColor || a.bgColor || '',
         system: !!a.systemApp
       };
     })
     .sort(function (a, b) { return a.title.localeCompare(b.title); });
+}
+const removingApps = new Set();
+async function uninstallApp(id) {
+  if (removingApps.has(id)) return [409, { error: 'Uninstall already in progress' }];
+  removingApps.add(id);
+  try {
+    const installed = await luna('luna://com.webos.applicationManager/listApps', {}, 4000);
+    if (!installed.returnValue || !Array.isArray(installed.apps)) return [502, { error: 'Could not read installed apps' }];
+    const method = removalMethod(installed.apps.find(function (app) { return app.id === id; }));
+    if (!method) return [403, { error: 'This app cannot be uninstalled' }];
+    const reply = await luna('luna://com.webos.appInstallService/' + method, { id: id }, 10000);
+    if (!reply.returnValue) return [502, { error: 'The TV rejected the uninstall' }];
+    const deadline = Date.now() + 22000;
+    do {
+      await new Promise(function (resolve) { setTimeout(resolve, 600); });
+      const current = await luna('luna://com.webos.applicationManager/listApps', {}, 3000);
+      if (!current.returnValue || !Array.isArray(current.apps) || current.apps.some(function (app) { return app.id === id; })) continue;
+      const dock = readJSON(DOCK_FILE, null);
+      if (Array.isArray(dock)) writeJSON(DOCK_FILE, dock.filter(function (item) { return item !== id; }));
+      if (Array.isArray(settings.ccApps)) saveSettings({ ccApps: settings.ccApps.filter(function (item) { return item !== id; }) });
+      if (id === settings.tvAppId) saveSettings({ tvLaunchMode: 'browser', tvAppId: '' });
+      if (id === 'com.beb.plxnative' && settings.plexPlayer === 'plxnative') saveSettings({ plexPlayer: 'aurora' });
+      recent = recent.filter(function (item) { return item !== id; }); state.recent = recent; saveState();
+      log('uninstalled app', id);
+      return [200, { ok: true }];
+    } while (Date.now() < deadline);
+    return [504, { error: 'The TV has not confirmed the uninstall' }];
+  } finally {
+    removingApps.delete(id);
+  }
 }
 
 const PREFERRED = ['YouTube', 'Nuvio', 'Stremio', 'CSWeb', 'Jellyfin', 'Netflix', 'Prime Video',
@@ -879,12 +997,24 @@ const COMMANDS = {
   // LG Channels button: Eco, pressed again Cinema
   'eco': toggleEco,
   'game': toggleGame,
+  'soundbar': toggleSoundbar,
+  'dashboard': async function () {
+    if ((await getGameOptimizer()).value === 'on') {
+      // Inject the native Settings key without running Aurora's physical-button hook again.
+      const r = await luna('luna://com.webos.service.networkinput/sendSpecialKey', { key: 'MENU' }, 2000);
+      if (r.returnValue) return r;
+    }
+    return launch('com.webos.app.gameoptimizer');
+  },
   // Movies button: start the fireworks, or close them if they are on screen
   'screensaver': toggleScreensaver,
-  'screensaver-start': function () { return startScreensaver(fgApp); },
-  // Home button: Aurora's Home tab, wherever you are (also closes the fireworks without going back to the app behind them)
-  'launcher': function () { fwShowing = false; ssActive = false; return launch(launcherId(), { home: true }); },
-  'recents': function () { return launch(launcherId(), { recents: true, recent: recent }); },
+  'screensaver-start': startScreensaver,
+  // Home button: close the overlay before intentionally switching to Aurora Home.
+  'launcher': async function () {
+    if (fwApp === CC_APP) await stopScreensaver();
+    return launch(launcherId(), { home: true });
+  },
+  'recents': function () { return openRecents(false); },
   // For a remote button: Aurora's control center when Aurora is in front, otherwise the TV settings
   // Settings button (139): Aurora's control center from anywhere (over HDMI or an app too); BACK goes back there
   // Over another app or input: the overlay app com.aurora.cc (only the control center, the app below stays on screen and
@@ -924,6 +1054,14 @@ function fromWebsite(req) {
   if (/^https?:/i.test(origin)) return !local.test(origin);
   return h['sec-fetch-site'] === 'cross-site' && /^https?:/i.test(h.referer || '');
 }
+function authorizedApp(body) {
+  const given = body && body.localKey;
+  if (typeof given !== 'string' || !/^[a-f0-9]{64}$/.test(given)) return false;
+  try {
+    const key = fs.readFileSync(path.join(BASE, 'app-local-key'), 'utf8').trim();
+    return /^[a-f0-9]{64}$/.test(key) && crypto.timingSafeEqual(Buffer.from(given, 'hex'), Buffer.from(key, 'hex'));
+  } catch (_) { return false; }
+}
 function readBody(req) {
   return new Promise(function (resolve) {
     let s = '';
@@ -943,6 +1081,13 @@ const server = http.createServer(async function (req, res) {
   const u = new URL(req.url, 'http://localhost');
   try {
     if (u.pathname === '/apps') return send(res, 200, { apps: await listApps() });
+    if (u.pathname === '/apps/uninstall' && req.method === 'POST') {
+      const body = await readBody(req);
+      if (!authorizedApp(body)) return send(res, 403, { error: 'Launcher authorization required' });
+      if (typeof body.id !== 'string' || !/^[\w.-]{1,180}$/.test(body.id)) return send(res, 400, { error: 'Invalid app ID' });
+      const result = await uninstallApp(body.id);
+      return send(res, result[0], result[1]);
+    }
     if (u.pathname === '/dock' && req.method === 'GET') return send(res, 200, { dock: await getDock() });
     if (u.pathname === '/dock' && req.method === 'POST') {
       const b = await readBody(req);
@@ -986,10 +1131,11 @@ const server = http.createServer(async function (req, res) {
       return send(res, 200, await getPicture());
     }
     if (u.pathname === '/status') {
-      const w = await luna('luna://com.webos.service.connectionmanager/getStatus', {}, 3000);
+      const [w, output] = await Promise.all([luna('luna://com.webos.service.connectionmanager/getStatus', {}, 3000), soundOutput()]);
       const wifi = w && w.wifi ? { on: w.wifi.state === 'connected', ssid: (w.wifi.ssid || '') } : { on: false, ssid: '' };
       const wired = !!(w && w.wired && w.wired.state === 'connected');
-      return send(res, 200, { wifi: wifi, wired: wired, screensaverSeconds: idleSecs(), sleep: sleepInfo() });
+      return send(res, 200, { wifi: wifi, wired: wired, screensaverSeconds: idleSecs(), sleep: sleepInfo(),
+        weather: validWeather(settings.weather) || cfg.weather, soundbar: typeof output === 'string' ? isOpticalOutput(output) : null });
     }
     if (u.pathname === '/sleep' && req.method === 'POST') {
       const b = await readBody(req);
@@ -1039,11 +1185,13 @@ const server = http.createServer(async function (req, res) {
       if (!wpMeta) return send(res, 404, { error: 'no wallpaper yet' });
       return sendFile(res, wpMeta.file);
     }
-    // The launcher says when its fireworks open and close (also when they were started from the control center)
+    // The app window reports when its own fireworks open and close.
     if (u.pathname === '/screensaver' && req.method === 'POST') {
       const b = await readBody(req) || {};
-      fwShowing = !!b.showing; if (fwShowing) fwShownAt = Date.now(); else ssActive = false;
-      return send(res, 200, { ok: true, showing: fwShowing });
+      const app = b.overlay ? CC_APP : (isLauncher(fgApp) ? fgApp : launcherId());
+      if (b.showing) { fwApp = app; fwShownAt = Date.now(); }
+      else if (fwApp === app) { fwApp = ''; ssActive = false; }
+      return send(res, 200, { ok: true, showing: !!fwApp });
     }
     // "Restart the TV" in launcher settings: a full restart (everything closes, the TV starts again); nothing is deleted.
     // Answered first, then the restart 1.5 s later (LG's tvpower reboot; the system's reboot if that is refused).
@@ -1067,6 +1215,7 @@ const server = http.createServer(async function (req, res) {
     if (u.pathname.indexOf('/plex/') === 0) {
       if (!plex) return send(res, 503, { error: 'plex module not running' });
       const b = req.method === 'POST' ? (await readBody(req) || {}) : null;
+      if (u.pathname === '/plex/play' && !authorizedApp(b)) return send(res, 403, { error: 'Launcher authorization required' });
       const out = await plex.handle(u.pathname.slice(6), Object.fromEntries(u.searchParams), b);
       return send(res, out[0], out[1]);
     }
@@ -1091,7 +1240,7 @@ const server = http.createServer(async function (req, res) {
       // Every remote button closes the fireworks, including those the hook keeps for itself (it delivers them only to us).
       // The button that just opened them is ignored for a moment, and the screensaver buttons decide for themselves.
       // Not BACK: the BACK sent on its release closes them in the launcher itself.
-      if (fwShowing && m[1] !== 'activity' && m[1] !== 'back' && m[1].indexOf('screensaver') !== 0 && m[1] !== 'recents' &&
+      if (fwApp && m[1] !== 'activity' && m[1] !== 'back' && m[1].indexOf('screensaver') !== 0 && m[1] !== 'recents' &&
           m[1] !== 'launcher' && Date.now() - fwShownAt > 800) {
         await stopScreensaver();
       }

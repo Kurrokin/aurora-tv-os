@@ -1,4 +1,4 @@
-/* Aurora Plex tab: link by code, libraries, posters, episodes, and a full-screen player. Backend: tv/plex.js. Plain ES5. */
+/* Aurora Plex tab: link by code, libraries, posters, episodes and playback. Backend: tv/plex.js. */
 (function () {
   'use strict';
   var A = window.Aurora;
@@ -237,20 +237,26 @@
     return (h ? h + ':' + (m < 10 ? '0' : '') : '') + m + ':' + (x < 10 ? '0' : '') + x;
   }
   var pendingPlay = false;
+  function playback(key, options) {
+    return api('play?key=' + encodeURIComponent(key), Object.assign({ localKey: window.auroraLocalKey }, options));
+  }
   function play(key) {
     if (pendingPlay) return;
     pendingPlay = true;
     var sourceLayer = A.topLayer(), sourceView = S.view;
-    api('play?key=' + key).then(function (info) {
-      pendingPlay = false;
-      if (S.view !== sourceView || A.topLayer() !== sourceLayer) return;
-      if (sourceLayer && !sourceLayer.el.isConnected) return;
-      if (info.relay) A.toast('Through a relay: converted to 720p so it plays smoothly');
-      player(info);
+    function stillHere() { return S.view === sourceView && A.topLayer() === sourceLayer; }
+    var native = A.cfg && A.cfg.plexPlayer === 'plxnative';
+    var request = native ? api('native?key=' + encodeURIComponent(key)) :
+      playback(key, { quality: 'original', subtitleSize: A.load('plexSubtitleSize', 100) });
+    request.then(function (info) {
+      if (!stillHere()) return;
+      if (!native) { player(info); return; }
+      return A.tryLaunch('com.beb.plxnative', info).then(function (ok) {
+        if (!ok && stillHere()) A.toast('Install PlxNative or choose Aurora player in settings');
+      });
     }).catch(function () {
-      pendingPlay = false;
-      if (S.view === sourceView && A.topLayer() === sourceLayer) A.toast('Could not start playback');
-    });
+      if (stillHere()) A.toast('Could not start playback');
+    }).then(function () { pendingPlay = false; });
   }
   function player(info) {
     var box = el('div', 'full plexPlayer'), L;
@@ -258,64 +264,177 @@
     video.setAttribute('playsinline', ''); video.autoplay = true;
     box.appendChild(video);
     var ui = el('div', 'pBar'), title = el('div', 'pTitle', info.title), track = el('div', 'pTrack'), fill = el('div', 'pFill');
-    var times = el('div', 'pTimes'), state = el('div', 'pState');
+    var times = el('div', 'pTimes'), state = el('div', 'pState'), details = el('div', 'pDetails');
     track.appendChild(fill); ui.appendChild(title); ui.appendChild(track); ui.appendChild(times); ui.appendChild(state);
+    ui.appendChild(details);
+    var actions = el('div', 'pActions');
+    actions.appendChild(button('btn', '−10 s', function () { seek(-10); }));
+    var pauseButton = button('btn', 'Pause', toggle);
+    actions.appendChild(pauseButton);
+    actions.appendChild(button('btn', '+30 s', function () { seek(30); }));
+    actions.appendChild(button('btn', 'Playback settings', openSettings));
+    ui.appendChild(actions);
     box.appendChild(ui);
     var spinner = el('div', 'pSpin'); box.appendChild(spinner);
-    var holder = button('pFocus', undefined, function () { toggle(); });     // the layer needs one focusable element
-    box.appendChild(holder);
 
     var duration = (info.duration || 0) / 1000;
     var mode = info.direct ? 'direct' : 'hls';
-    var hlsBase = 0;                 // HLS streams start at the offset they were asked for; currentTime counts from there
     var started = false, closed = false, hideT = 0, reportT = 0, watchdog = 0, lastReport = 0;
+    var desiredOffset = info.offset || 0, loading = false, changing = false, failed = false;
+    var settings = info.settings || { audioId: '', subtitleId: '0', quality: 'original', subtitleSize: 100 };
+    var zoom = A.load('plexFill', false);
+    video.style.objectFit = zoom ? 'cover' : 'contain';
 
-    function now() { return mode === 'hls' ? hlsBase + (video.currentTime || 0) : (video.currentTime || 0); }
-    function src(at) {
-      started = false;
+    function now() {
+      if (loading || failed) return desiredOffset;
+      return video.currentTime || 0;
+    }
+    function src(at, paused) {
+      desiredOffset = at;
+      loading = true; failed = false;
       clearTimeout(watchdog);
+      video.autoplay = !paused;
       if (mode === 'direct') {
         video.src = info.direct;
-        video.addEventListener('loadedmetadata', function once() { video.removeEventListener('loadedmetadata', once); if (at > 1) video.currentTime = at; });
       } else {
-        hlsBase = at || 0;
-        video.src = info.hls.replace(/([?&]offset=)\d+/, '$1' + Math.floor(hlsBase));
+        // Request the full VOD playlist. The TV can seek within it, while Plex Relay can reject a nonzero start offset.
+        video.src = info.hls.replace(/([?&]offset=)\d+/, function (_, prefix) { return prefix + '0'; });
       }
-      video.play().catch(function () {});
+      if (paused) video.load();
+      else video.play().catch(function () {});
       // a direct stream the TV cannot open falls back to the server's transcoder
-      watchdog = setTimeout(function () { if (!started && mode === 'direct') fallback('no picture after 12 s'); }, 12000);
+      watchdog = setTimeout(function () {
+        if (!loading) return;
+        if (mode === 'direct') fallback();
+        else playbackFailed();
+      }, 15000);
       spinner.classList.add('on');
     }
-    function fallback(why) {
+    function fallback() {
       if (mode !== 'direct' || closed) return;
+      var at = now(), paused = !video.autoplay;
       mode = 'hls';
       A.toast('Converting on the PC…');
-      if (window.console) console.log('plex: direct play failed (' + why + '), using HLS');
-      src(Math.max(info.offset || 0, video.currentTime || 0));
+      src(at, paused);
     }
-    video.addEventListener('playing', function () { started = true; spinner.classList.remove('on'); paint(); });
-    video.addEventListener('waiting', function () { spinner.classList.add('on'); });
-    video.addEventListener('pause', paint);
+    function playbackFailed() {
+      if (closed) return;
+      desiredOffset = now();
+      loading = false; failed = true;
+      spinner.classList.remove('on');
+      showUi();
+    }
+    video.addEventListener('loadedmetadata', function () {
+      if (closed || !loading) return;
+      if (desiredOffset > 0) {
+        try { video.currentTime = desiredOffset; } catch (_) { /* the stream may not be seekable yet */ }
+      }
+    });
+    video.addEventListener('canplay', function () {
+      if (closed) return;
+      loading = false; failed = false;
+      clearTimeout(watchdog);
+      spinner.classList.remove('on');
+      paint();
+    });
+    video.addEventListener('playing', function () {
+      if (document.hidden) { video.pause(); return; }
+      started = true; spinner.classList.remove('on'); report('playing'); showUi();
+    });
+    video.addEventListener('waiting', function () { if (!failed) spinner.classList.add('on'); });
+    video.addEventListener('pause', function () { if (!closed && started && !loading) report('paused'); paint(); });
     video.addEventListener('timeupdate', function () { if (!ui.classList.contains('hide')) paint(); });
-    video.addEventListener('error', function () { if (mode === 'direct') fallback('error ' + (video.error && video.error.code)); else { A.toast('The PC could not play this'); close(); } });
+    video.addEventListener('error', function () { if (mode === 'direct') fallback(); else playbackFailed(); });
     video.addEventListener('ended', function () { close(duration); });
+    box.addEventListener('mousemove', showUi);
 
     function paint() {
       var t = now();
       fill.style.transform = 'scaleX(' + (duration ? Math.min(1, t / duration) : 0) + ')';
       times.textContent = fmt(t) + ' / ' + fmt(duration);
-      state.textContent = video.paused ? 'Paused · OK plays' : '◀ 10 s  ·  OK pause  ·  30 s ▶';
+      details.textContent = (mode === 'direct' ? 'Direct Play' : 'Plex stream') + ' · ' +
+        labelOf(info.qualities || [], settings.quality, 'Original') + (info.relay ? ' · Plex Relay' : '');
+      pauseButton.textContent = failed ? 'Retry' : video.paused ? 'Play' : 'Pause';
+      state.textContent = failed ? 'Playback failed · OK retries · ▲ settings' : '◀ 10 s · OK ' + (video.paused ? 'plays' : 'pauses') + ' · 30 s ▶ · ▲ settings';
     }
     function showUi() {
+      if (closed) return;
       ui.classList.remove('hide'); paint();
       clearTimeout(hideT);
-      hideT = setTimeout(function () { if (!video.paused) ui.classList.add('hide'); }, 3500);
+      hideT = setTimeout(function () { if (!video.paused && !failed && A.topLayer() === L) ui.classList.add('hide'); }, 3500);
     }
-    function toggle() { if (video.paused) video.play().catch(function () {}); else video.pause(); showUi(); report(video.paused ? 'paused' : 'playing'); }
-    function seek(by) {
-      var to = Math.max(0, Math.min(duration ? duration - 5 : 1e9, now() + by));
-      if (mode === 'direct') video.currentTime = to; else src(to);    // a transcoded stream restarts at the new place
+    function toggle() {
+      if (failed) return src(desiredOffset, false);
+      if (video.paused) video.play().catch(function () {}); else video.pause();
       showUi();
+    }
+    function seek(by) {
+      var to = Math.max(0, Math.min(duration ? duration - 1 : 1e9, now() + by));
+      if (video.readyState > 0 && !failed) {
+        try { video.currentTime = to; } catch (_) { src(to, video.paused); }
+      } else if (loading) desiredOffset = to;
+      else src(to, video.paused && !failed);
+      showUi();
+    }
+    function choicePanel(name, rows, run, current) {
+      var panel = el('div', 'panel pSettings'), wrap = el('div', 'gridWrap pSettingsWrap'), list = el('div', 'rows'), layer;
+      panel.appendChild(el('h3', '', name));
+      wrap.appendChild(list); panel.appendChild(wrap);
+      rows.forEach(function (option) {
+        var node = button('row', undefined, function () { run(option, layer); });
+        node.appendChild(el('span', 'rLabel', option.label));
+        if (current !== undefined && option.id === current) {
+          node.classList.add('current');
+          node.appendChild(el('span', 'rValue', '✓'));
+        } else if (option.value) node.appendChild(el('span', 'rValue', option.value));
+        list.appendChild(node);
+      });
+      layer = A.pushLayer({ el: panel, first: '.current', onClose: showUi });
+    }
+    function labelOf(list, id, fallback) {
+      var match = list.filter(function (item) { return item.id === id; })[0];
+      return match ? match.label : fallback;
+    }
+    function changePlayback(field, value, layer) {
+      if (changing) return;
+      if (settings[field] === value) return A.popLayer(layer);
+      changing = true;
+      var next = Object.assign({}, settings);
+      next[field] = value;
+      playback(info.key, next).then(function (updated) {
+        if (closed) return;
+        var at = now(), paused = video.paused && !failed;
+        info = updated; settings = updated.settings;
+        if (field === 'subtitleSize') A.store('plexSubtitleSize', settings.subtitleSize);
+        mode = info.direct ? 'direct' : 'hls';
+        if (S.layers.indexOf(layer) >= 0) A.popLayer(layer);
+        if (A.topLayer() && A.topLayer() !== L && A.topLayer().el.classList.contains('pSettings')) A.popLayer();
+        src(at, paused); showUi();
+      }).catch(function () { if (!closed) A.toast('Could not change playback settings'); })
+        .then(function () { changing = false; });
+    }
+    function openSettings() {
+      if (closed || changing || A.topLayer() !== L) return;
+      showUi();
+      var audio = info.audio || [], subtitles = [{ id: '0', label: 'Off' }].concat(info.subtitles || []);
+      var qualities = info.qualities || [], rows = [];
+      function add(label, field, options, fallback) {
+        if (!options.length) return;
+        rows.push({ label: label, value: labelOf(options, settings[field], fallback), open: function () {
+          choicePanel(label, options, function (option, layer) { changePlayback(field, option.id, layer); }, settings[field]);
+        } });
+      }
+      add('Audio track', 'audioId', audio, 'Default');
+      add('Subtitles', 'subtitleId', subtitles, 'Off');
+      if (subtitles.length > 1) add('Subtitle size', 'subtitleSize',
+        [75, 100, 125, 150, 200].map(function (size) { return { id: size, label: size + '%' }; }), '100%');
+      add('Video quality', 'quality', qualities, 'Original');
+      rows.push({ label: 'Screen fit', value: zoom ? 'Fill' : 'Fit', open: function (layer) {
+        zoom = !zoom; video.style.objectFit = zoom ? 'cover' : 'contain';
+        A.store('plexFill', zoom); A.popLayer(layer); openSettings();
+      } });
+      rows.push({ label: 'Restart from beginning', open: function (layer) { A.popLayer(layer); seek(-now()); } });
+      choicePanel('Playback settings', rows, function (option, layer) { option.open(layer); });
     }
     function report(st, at) {
       lastReport = Date.now();
@@ -325,23 +444,27 @@
       if (closed) return;
       closed = true;
       clearTimeout(hideT); clearTimeout(watchdog); clearInterval(reportT);
+      document.removeEventListener('visibilitychange', onVisibility);
       if (started) report('stopped', at);
       try { video.pause(); video.removeAttribute('src'); video.load(); } catch (e) { /* gone */ }
       if (L && S.layers.indexOf(L) >= 0) A.popLayer(L);
       if (P.current === 'ondeck' && S.view === 'plex') setTimeout(function () { openSection('ondeck'); }, 300);
     }
+    function onVisibility() { if (document.hidden && !closed) video.pause(); }
+    document.addEventListener('visibilitychange', onVisibility);
     reportT = setInterval(function () {
-      if (started && !video.paused && Date.now() - lastReport > 9000) report('playing');
+      if (started && !loading && !failed && !video.paused && Date.now() - lastReport > 9000) report('playing');
       if (!video.paused) A.reportActivity();     // keeps the screensaver away while a film plays
     }, 10000);
 
-    L = A.pushLayer({ el: box, onClose: function () { if (!closed) close(); },
+    L = A.pushLayer({ el: box, first: '.pActions .btn:nth-child(2)', onClose: function () { if (!closed) close(); },
       onBack: function () { close(); return true; },
       onKey: function (dir) {
-        if (dir === 'left') seek(-10); else if (dir === 'right') seek(30); else showUi();
+        if (dir === 'left') seek(-10); else if (dir === 'right') seek(30);
+        else if (dir === 'up') openSettings(); else showUi();
         return true;
       } });
-    src(info.offset || 0);
+    src(info.offset || 0, false);
     showUi();
   }
 

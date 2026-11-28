@@ -1,4 +1,4 @@
-/* Aurora fireworks screensaver. Speeds: calm | slow (default: one at a time) | normal | lively.
+/* Aurora fireworks screensaver. Speeds: off | calm | slow (default) | normal | lively.
  *
  * No trails: the whole picture is cleared to black every frame, so a pixel a spark has left is pure black again at once
  * (best for an OLED panel). Each firework appears at a random place on the screen: a short rise from there, then a
@@ -12,6 +12,7 @@
   /* time: how fast everything moves; gap: ms between fireworks. solo: one firework at a time (the next one only after the
      last sparks of the previous one have gone out, then `gap`); pair: chance of a second one at the same moment */
   var SPEEDS = {
+    off:    { label: '0 fireworks · black screen' },
     calm:   { time: 0.45, gap: [1300, 2400], solo: true, label: 'Calm, one at a time' },
     slow:   { time: 0.62, gap: [600, 1400],  solo: true, label: 'One at a time' },
     normal: { time: 1.00, gap: [500, 1300],  pair: 0.20, label: 'Normal' },
@@ -92,16 +93,17 @@
 
   window.Fireworks = {
     SPEEDS: SPEEDS,
-    setSpeed: function (name) { speed = SPEEDS[name] || SPEEDS.slow; },
     start: function (name) {
-      if (name) this.setSpeed(name);
+      speed = SPEEDS[name] || SPEEDS.slow;
+      cancelAnimationFrame(raf);
       canvas = canvas || document.getElementById('fw');
       ctx = ctx || canvas.getContext('2d');
       canvas.width = W; canvas.height = H;
       ctx.clearRect(0, 0, W, H);
       rockets = []; sparks = []; nextLaunch = 0; quiet = true;
       canvas.classList.remove('hidden');
-      if (!running) { running = true; last = performance.now(); raf = requestAnimationFrame(frame); }
+      running = true;
+      if (speed !== SPEEDS.off) { last = performance.now(); raf = requestAnimationFrame(frame); }
     },
     stop: function () {
       running = false; cancelAnimationFrame(raf);

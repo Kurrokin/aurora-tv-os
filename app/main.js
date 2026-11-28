@@ -5,7 +5,6 @@
   var API = 'http://127.0.0.1:7777';
   var K = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, OK: 13, BACK: 461, ESC: 27, BKSP: 8 };
   var LONG_MS = 550;
-  var CLOCK_MOVE_MS = 2 * 60 * 1000;
   var PICTURE_MODES = ['standard', 'eco', 'cinema', 'filmMaker', 'game', 'sports', 'vivid'];
   var MODE_NAMES = { standard: 'Standard', eco: 'Eco', cinema: 'Cinema', filmMaker: 'Filmmaker', game: 'Game Optimizer', sports: 'Sports', vivid: 'Vivid' };
 
@@ -17,7 +16,6 @@
     picking: false,          // apps view: OK adds/removes dock apps
     focus: null,             // focused element
     lastDock: '',            // id of the last focused dock app
-    returnTo: '',            // app to go back to when the screensaver closes
     menuItems: [], menuSel: 0, menuAppId: '',
     okDown: false, hold: null, mouseHold: null, swallowClick: false,
     dockOffset: 0,
@@ -28,8 +26,7 @@
     theme: 'classic', backHold: 0
   };
   var $ = function (id) { return document.getElementById(id); };
-  /* OVERLAY: this page runs as com.aurora.cc, a transparent overlay app (build.sh makes it from these same files): only the
-   * control center, on top of whatever is on screen, opened by the remote's Settings button. Closing it ends the app. */
+  /* OVERLAY: com.aurora.cc draws Quick Settings, recents or fireworks over the app already on screen. */
   var OVERLAY = /^com\.aurora\.cc\b/.test((window.PalmSystem && window.PalmSystem.identifier) || '') || /[?&]overlay\b/.test(location.search);
   if (OVERLAY) document.documentElement.classList.add('overlay');
   function endOverlay() { if (OVERLAY) try { window.close(); } catch (e) { /* closed */ } }
@@ -38,14 +35,15 @@
   var all = function (sel, root) { return Array.prototype.slice.call((root || document).querySelectorAll(sel)); };
 
   /* ------------------------------------------------------------ helpers */
-  function api(path, body, timeoutMs) {
+  function api(path, body, timeoutMs, keepalive) {
     var ctl = window.AbortController ? new AbortController() : null;
     var t = setTimeout(function () { if (ctl) ctl.abort(); }, timeoutMs || 8000);
     return fetch(API + path, {
       method: body ? 'POST' : 'GET',
       headers: body ? { 'Content-Type': 'application/json' } : undefined,
       body: body ? JSON.stringify(body) : undefined,
-      signal: ctl ? ctl.signal : undefined
+      signal: ctl ? ctl.signal : undefined,
+      keepalive: !!keepalive
     }).then(function (r) {
       if (!r.ok) throw new Error('Aurora request failed (' + r.status + ')');
       return r.json();
@@ -148,36 +146,11 @@
       // 24-hour clock (14:05, 09:30)
       var h = d.getHours();
       var hm = (h < 10 ? '0' : '') + h + ':' + (d.getMinutes() < 10 ? '0' : '') + d.getMinutes();
-      $('hm').textContent = hm;
-      $('ampm').textContent = '';
       $('tTime').textContent = hm;
       $('ccTime').textContent = hm;
-      $('date').textContent = DAYS[d.getDay()] + ', ' + d.getDate() + ' ' + MONTHS[d.getMonth()] + ' ' + d.getFullYear();
+      $('ccDate').textContent = DAYS[d.getDay()].slice(0, 3) + ', ' + d.getDate() + ' ' + MONTHS[d.getMonth()].slice(0, 3);
     }
     setTimeout(tick, 1000 - (Date.now() % 1000) + 5);
-  }
-
-  /* The clock block changes place every 2 minutes (OLED burn-in protection).
-     [x, y] are fractions of the free area between the top bar and the dock. */
-  var SPOTS = [[0, 0], [1, 1], [0.5, 0], [0, 1], [1, 0], [0.5, 1]];
-  var AREA = { left: 64, top: 130, right: 1856, bottom: 740 };   // ends above the HDMI row
-  var spot = -1;
-  function placeClock(animate) {
-    var next = Math.floor(Date.now() / CLOCK_MOVE_MS) % SPOTS.length;
-    if (next === spot) return;
-    spot = next;
-    var c = $('clock');
-    var move = function () {
-      var p = SPOTS[spot];
-      var x = AREA.left + p[0] * (AREA.right - AREA.left - c.offsetWidth);
-      var y = AREA.top + p[1] * (AREA.bottom - AREA.top - c.offsetHeight);
-      c.style.transform = 'translate(' + Math.round(x) + 'px,' + Math.round(y) + 'px)';
-      c.dataset.align = p[0] === 0 ? 'left' : p[0] === 1 ? 'right' : 'center';
-      c.classList.remove('moving');
-    };
-    if (!animate) return move();
-    c.classList.add('moving');      // fade out, jump while invisible, fade in
-    setTimeout(move, 700);
   }
 
   /* ------------------------------------------------------------ weather */
@@ -205,30 +178,33 @@
     return ['', 'cloud'];
   }
   var weatherCfg = load('weatherCfg', { city: 'Tel Aviv', lat: 32.0853, lon: 34.7818 });
-  function showWeather(w) {
-    if (!w) return;
-    $('wIcon').innerHTML = ICONS[w.icon] || '';
-    $('wText').textContent = w.text;
-    $('weather').classList.remove('hide');
+  var WEATHER_REFRESH_MS = 20 * 60 * 1000;
+  var weather = load('ccWeather', null), weatherRequest = '';
+  function paintTemperature() {
+    var matches = weather && weather.lat === weatherCfg.lat && weather.lon === weatherCfg.lon;
+    $('ccTemp').textContent = matches && Number.isFinite(weather.temp) ? weather.temp + '°C' : '--°';
   }
   function updateWeather() {
-    var c = weatherCfg;
+    var c = weatherCfg, key = c.lat + ',' + c.lon;
+    paintTemperature();
+    if (weatherRequest === key || (OVERLAY && weather && weather.lat === c.lat && weather.lon === c.lon &&
+        Date.now() - weather.at < WEATHER_REFRESH_MS)) return;
+    weatherRequest = key;
     var url = 'https://api.open-meteo.com/v1/forecast?latitude=' + c.lat + '&longitude=' + c.lon +
       '&current=temperature_2m,weather_code,is_day&daily=temperature_2m_max,temperature_2m_min,wind_gusts_10m_max&timezone=auto&forecast_days=1';
     fetch(url).then(function (r) { return r.json(); }).then(function (j) {
-      var cur = j.current, d = j.daily, x = wx(cur.weather_code, cur.is_day);
-      var w = {
-        icon: x[1],
-        text: c.city + ' · ' + Math.round(cur.temperature_2m) + '° ' + x[0] +
-          ' · H ' + Math.round(d.temperature_2m_max[0]) + '° L ' + Math.round(d.temperature_2m_min[0]) + '°'
-      };
-      store('weather', w); showWeather(w);
+      if (weatherCfg.lat !== c.lat || weatherCfg.lon !== c.lon || !j.current || !Number.isFinite(j.current.temperature_2m)) return;
+      var cur = j.current, temp = Math.round(cur.temperature_2m);
+      weather = { lat: c.lat, lon: c.lon, temp: temp, at: Date.now() };
+      store('ccWeather', weather); paintTemperature();
+      if (OVERLAY || !j.daily) return;
+      var d = j.daily, x = wx(cur.weather_code, cur.is_day);
       hook('weather', {
-        city: c.city, temp: Math.round(cur.temperature_2m), text: x[0], icon: x[1],
+        city: c.city, temp: temp, text: x[0], icon: x[1],
         max: Math.round(d.temperature_2m_max[0]), min: Math.round(d.temperature_2m_min[0]),
         gusts: d.wind_gusts_10m_max ? Math.round(d.wind_gusts_10m_max[0]) : 0
       });
-    }).catch(function () {});
+    }).catch(function () {}).then(function () { if (weatherRequest === key) weatherRequest = ''; });
   }
 
   /* ------------------------------------------------------------ HDMI shortcut icons (Aurora's own drawings) */
@@ -568,12 +544,19 @@
   var openingWatched = false;
   function openWatched() {
     if (openingWatched) return;
+    var cfg = window.Aurora && window.Aurora.cfg;
+    var appMode = cfg && cfg.tvLaunchMode === 'app';
+    var id = appMode ? cfg.tvAppId : 'com.webos.app.browser';
+    if (!id || (appMode && !S.apps[id])) {
+      toast('Choose an installed app under Aurora settings → TV tab');
+      return;
+    }
     openingWatched = true;
     function launched(ok) {
       openingWatched = false;
-      if (!ok) toast('Could not open Watched in the web browser');
+      if (!ok) toast(appMode ? 'Could not open ' + titleOf(id) : 'Could not open Watched in the web browser');
     }
-    tryLaunch('com.webos.app.browser', { target: 'https://watched.cx/' })
+    tryLaunch(id, appMode ? undefined : { target: 'https://watched.cx/tvui' })
       .then(launched, function () { launched(false); });
   }
   function pulse(el) {
@@ -607,7 +590,9 @@
     }
     if (el.closest('#cc')) {
       ccHint(el.dataset.act);
-      el.scrollIntoView({ block: 'nearest' });
+      var drawer = $('cc'), itemRect = el.getBoundingClientRect(), drawerRect = drawer.getBoundingClientRect();
+      if (itemRect.top < drawerRect.top + 12) drawer.scrollTop += itemRect.top - drawerRect.top - 12;
+      else if (itemRect.bottom > drawerRect.bottom - 12) drawer.scrollTop += itemRect.bottom - drawerRect.bottom + 12;
     }
   }
   function focusDock() { setFocus(dockTile(S.lastDock) || $('dock').firstElementChild); }
@@ -751,7 +736,8 @@
     search: 'Search movies and shows', input: 'Inputs', picture: 'Picture mode', apps: 'All apps', volume: 'Sound',
     screensaver: 'Fireworks speed · hold to start them or to move', eco: 'Eco, pressed again Cinema', recent: 'Recently opened apps',
     settings: 'TV settings', plex: 'Your PC library', aurora: 'Launcher settings: theme and features',
-    game: 'Game Optimizer on / off', plexSync: 'Sync PC: scan the libraries for new files',
+    game: 'Game Optimizer on / off', dashboard: 'Open Game Dashboard', soundbar: 'Switch optical audio output',
+    plexSync: 'Sync PC: scan the libraries for new files',
     pictureCycle: '◀ ▶ changes picture mode · OK opens picture settings'
   };
   // the second line under each button says it can be moved (hold OK)
@@ -818,7 +804,7 @@
   function ccItemMenu(el) {
     var act = el.dataset.act, items = [];
     if (act === 'wallpaper') items.push({ t: 'Wallpaper gallery', icon: UI.walls, run: function () { ACTIONS.walls(); } });
-    if (act === 'screensaver') items.push({ t: 'Start the fireworks now', icon: UI.spark, run: function () { closeCC(); startFireworks(''); } });
+    if (act === 'screensaver') items.push({ t: 'Start the fireworks now', icon: UI.spark, run: startFireworks });
     items.push({ t: 'Move', icon: MI.move, run: function () { startCcMove(el); } });
     if (ccGroup(el) && ccGroup(el).classList.contains('ccRound'))
       items.push({ t: 'Remove from quick settings', icon: MI.remove, run: function () { hook('ccRemove', act); } });
@@ -829,7 +815,7 @@
    * shortcuts ("app:<id>", they open that app). The order is then applied from ccOrder. */
   var CC_BUTTONS = [['picture', 'picture'], ['volume', 'volume'], ['input', 'input'], ['settings', 'settings'], ['screensaver', 'spark'],
     ['wallpaper', 'image'], ['eco', 'leaf'], ['aurora', 'aurora'], ['game', 'game'], ['plexSync', 'sync'], ['plex', 'plex'],
-    ['walls', 'walls'], ['search', 'search'], ['apps', 'apps'], ['recent', 'recent'], ['cinema', 'cinema'], ['screenOff', 'screenOff']];
+    ['walls', 'walls'], ['search', 'search'], ['apps', 'apps'], ['recent', 'recent'], ['cinema', 'cinema'], ['screenOff', 'screenOff'], ['dnd', 'moon']];
   var CC_DEFAULT = ['picture', 'volume', 'input', 'settings', 'screensaver', 'wallpaper', 'eco', 'aurora', 'game', 'plexSync'];
   function renderCcRound(shown, apps) {
     var box = document.querySelector('#cc .ccRound'), had = S.focus && box.contains(S.focus) ? S.focus.dataset.act : null;
@@ -854,11 +840,11 @@
   }
   var CC_NAMES = { picture: 'Picture mode', volume: 'Sound', input: 'Inputs', settings: 'TV settings', screensaver: 'Fireworks',
     wallpaper: 'Wallpaper', eco: 'Eco', aurora: 'Launcher settings', wifi: 'Wi-Fi', dnd: 'Do Not Disturb', bluetooth: 'Bluetooth',
-    sleep: 'Sleep', cinema: 'Cinema', game: 'Game Optimizer', plexSync: 'Sync PC', walls: 'Wallpaper gallery', screenOff: 'Screen off', search: 'Search', apps: 'All apps', recent: 'Recently opened', plex: 'PC' };
+    sleep: 'Sleep', cinema: 'Cinema', game: 'Game Optimizer', dashboard: 'Dashboard', plexSync: 'Sync PC', walls: 'Wallpaper gallery', screenOff: 'Screen off', search: 'Search', apps: 'All apps', recent: 'Recently opened', plex: 'PC' };
 
   // ccFrom: the app the Settings button opened the control center over (closing it with BACK goes back there)
   var ccFrom = '';
-  function closeCC() {
+  function closeCC(keepOverlay) {
     if (!S.cc) return;
     ccFrom = '';
     if (S.mode === 'ccmove') endCcMove();
@@ -866,14 +852,19 @@
     if (ccReturn && ccReturn.isConnected) setFocus(ccReturn); else focusFirstInView();
     if (S.picking) hint('OK adds or removes an app  ·  BACK when done');
     // the overlay app (control center over another app) ends once its drawer has slid away: the app below is untouched
-    if (OVERLAY) setTimeout(function () { if (!S.cc) endOverlay(); }, 320);
+    if (OVERLAY && !keepOverlay) setTimeout(function () { if (!S.cc && S.mode !== 'fireworks' && !topLayer()) endOverlay(); }, 320);
   }
   function paintPicture() {
     var m = S.pic.pictureMode, b = S.pic.backlight;
     $('ccPictureMode').textContent = MODE_NAMES[m] || 'Loading…';
     hook('picture', m);
     all('#cc [data-act="eco"]').forEach(function (x) { x.classList.toggle('on', m === 'eco'); });     // only if shown
-    all('#cc [data-act="game"]').forEach(function (x) { x.classList.toggle('on', m === 'game'); });
+    var gameOn = S.pic.gameOptimizerActive === true;
+    all('#cc [data-act="game"]').forEach(function (x) { x.classList.toggle('on', gameOn); });
+    var dashboard = document.querySelector('#cc [data-act="dashboard"]');
+    dashboard.classList.toggle('on', gameOn);
+    $('ccDashboardState').textContent = S.pic.gameOptimizerActive ? 'Game Optimizer on' :
+      S.pic.gameOptimizerActive === false ? 'Game Optimizer off' : 'Game Dashboard';
     $('ccBrightFill').style.transform = 'scaleX(' + (isNaN(b) ? 0 : b / 100) + ')';
     $('ccBrightVal').textContent = isNaN(b) ? '--' : b;
   }
@@ -881,7 +872,8 @@
   function applyPicture(seq, p) {
     if (seq !== picSeq || !p) return;
     S.pic = { backlight: parseInt(p.backlight, 10), pictureMode: p.pictureMode || '',
-      modes: Array.isArray(p.modes) && p.modes.length ? p.modes : PICTURE_MODES };
+      modes: Array.isArray(p.modes) && p.modes.length ? p.modes : PICTURE_MODES,
+      gameOptimizerActive: p.gameOptimizerActive };
     paintPicture();
   }
   function refreshPicture() {
@@ -924,13 +916,20 @@
     });
   }
   function refreshStatus() {
-    var seq = sleepSeq;
+    var seq = sleepSeq, currentAudio = soundbarSeq;
     api('/status').then(function (s) {
+      if (s.weather) { weatherCfg = s.weather; updateWeather(); }
       if (s.sleep && seq === sleepSeq) paintSleep(s.sleep.minutesLeft);
+      if (currentAudio === soundbarSeq) paintSoundbar(s.soundbar);
       var on = s.wired || (s.wifi && s.wifi.on);
       $('ccNet').textContent = s.wired ? 'Wired' : s.wifi && s.wifi.on ? (s.wifi.ssid || 'Wi-Fi') : 'Offline';
       document.querySelector('#cc [data-act="wifi"]').classList.toggle('on', !!on);
     }).catch(function () { $('ccNet').textContent = 'Unknown'; });
+  }
+  var soundbarSeq = 0;
+  function paintSoundbar(on) {
+    document.querySelector('#cc [data-act="soundbar"]').classList.toggle('on', on === true);
+    $('ccSoundbar').textContent = typeof on !== 'boolean' ? 'Optical output' : on ? 'Optical active' : 'Optical inactive';
   }
   var ACTIONS = {
     screenOff: function () { closeCC(); cmd('screen-off'); },
@@ -939,6 +938,20 @@
     bluetooth: function () { closeCC(); launchFirst(['com.palm.app.settings'], 'Settings'); },
     eco: function () { picSeq++; cmd('eco').then(refreshPicture); },
     game: function () { picSeq++; cmd('game').then(refreshPicture); },
+    soundbar: function () {
+      var seq = ++soundbarSeq;
+      return api('/cmd/soundbar', undefined, 15000).then(function (r) {
+        if (seq !== soundbarSeq) return;
+        if (r.returnValue) paintSoundbar(r.soundbar);
+        else toast('Could not switch the sound output');
+      }).catch(needBackend);
+    },
+    dashboard: function () {
+      return api('/cmd/dashboard').then(function (r) {
+        if (r && r.returnValue) closeCC();
+        else toast('Could not open Game Dashboard');
+      }).catch(needBackend);
+    },
     plexSync: function () {
       toast('Syncing PC…');
       api('/plex/refresh', {}, 20000).then(function (r) {
@@ -947,7 +960,7 @@
         hook('plexSynced');
       }).catch(function () { toast('Could not reach the PC'); });
     },
-    screensaver: function () { if (HOOKS.screensaverPanel) return hook('screensaverPanel'); closeCC(); startFireworks(''); },
+    screensaver: function () { return HOOKS.screensaverPanel ? hook('screensaverPanel') : startFireworks(); },
     wallpaper: function () { changeWallpaper({ next: true }); },
     brightness: function () {},
     input: function () { closeCC(); launchFirst(['com.webos.app.inputcommon', 'com.webos.app.homeconnect'], 'Inputs'); },
@@ -1000,7 +1013,27 @@
       ? [{ k: 'open', t: 'Open' }, { k: 'move', t: 'Move' }, { k: 'remove', t: 'Remove from dock' }, { k: 'add', t: 'Add apps…' }]
       : [{ k: 'open', t: 'Open' }, docked ? { k: 'remove', t: 'Remove from dock' } : { k: 'dockadd', t: 'Add to dock' }];
     items.forEach(function (it) { it.icon = MI[it.k === 'dockadd' ? 'add' : it.k]; });
+    if ($('appGrid').contains(el) && S.apps[id] && S.apps[id].removable && window.auroraLocalKey) {
+      items.push({ t: 'Uninstall app', icon: MI.remove, run: function () { confirmUninstall(id); } });
+    }
     showMenu(el, titleOf(id), items);
+  }
+  function confirmUninstall(id) {
+    var title = titleOf(id);
+    hook('confirmUninstall', title, function () {
+      toast('Uninstalling ' + title + '…');
+      api('/apps/uninstall', { id: id, localKey: window.auroraLocalKey }, 40000).then(function () {
+        indexApps(S.all.filter(function (app) { return app.id !== id; }));
+        S.dock = S.dock.filter(function (appId) { return appId !== id; });
+        store('apps', S.all); store('dock', S.dock);
+        hook('appUninstalled', id);
+        redrawApps();
+        toast(title + ' uninstalled');
+      }).catch(function () {
+        toast('Could not confirm the uninstall');
+        refresh();
+      });
+    });
   }
   function showMenu(el, heading, items) {
     setFocus(el);
@@ -1060,15 +1093,21 @@
 
   /* ------------------------------------------------------------ fireworks */
   function fwSpeed() { var c = window.Aurora && window.Aurora.cfg; return (c && c.fwSpeed) || 'slow'; }
-  // the backend closes the fireworks for buttons the remote hook keeps for itself, so it needs to know they are up
-  function reportFireworks(showing) { if (!direct) api('/screensaver', { showing: showing }).catch(function () {}); }
-  function startFireworks(returnTo) {
-    if (OVERLAY) return api('/cmd/screensaver-start').then(endOverlay).catch(needBackend);
-    cancelHold(); if (S.mode === 'move') endMove(); closeMenu();
+  // A dismissal may close the overlay before the backend has received the report.
+  function reportFireworks(showing) {
+    if (!direct) api('/screensaver', { showing: showing, overlay: OVERLAY }, 2000, true).catch(function () {});
+  }
+  function startFireworks() {
+    if (OVERLAY) return api('/cmd/screensaver-start').then(function (r) {
+      if (!r.returnValue) toast('Could not open the screensaver');
+    }).catch(needBackend);
+    showFireworks();
+  }
+  function showFireworks(speed) {
+    closeOverlays(true);
     var was = S.mode === 'fireworks';
     S.mode = 'fireworks';
-    S.returnTo = returnTo || '';
-    window.Fireworks.start(fwSpeed());
+    window.Fireworks.start(speed || fwSpeed());
     if (!was) reportFireworks(true);
   }
   function stopFireworks() {
@@ -1076,14 +1115,12 @@
     var was = S.mode === 'fireworks' || window.Fireworks.running;
     window.Fireworks.stop();
     if (S.mode === 'fireworks') S.mode = 'nav';
-    S.returnTo = '';
     if (was) reportFireworks(false);
   }
-  // the user pressed something: close the screensaver and go back to where they were
+  // Closing the overlay exposes the app already underneath it.
   function dismissFireworks() {
-    var back = S.returnTo;
     stopFireworks();
-    if (back && back !== SELF && back !== 'com.webos.app.home') launch(back);
+    if (OVERLAY) endOverlay();
   }
   /* A short fade to black before an app opens from Recently opened, so Aurora's home screen does not flash up in between.
    * It stays black until the app is in front (Aurora hidden), 2.5 s at most. */
@@ -1110,10 +1147,10 @@
     if (S.hold) { clearTimeout(S.hold.timer); S.hold = null; }
     if (S.mouseHold) { clearTimeout(S.mouseHold.timer); S.mouseHold = null; }
   }
-  function closeOverlays() {
+  function closeOverlays(keepOverlay) {
     cancelHold();
     if (S.mode === 'move') endMove();
-    closeMenu(); closeLayers(); closeCC();
+    closeMenu(); closeLayers(); closeCC(keepOverlay);
   }
 
   /* ------------------------------------------------------------ input */
@@ -1353,21 +1390,26 @@
   // relaunch: Aurora was already running and was opened again (Home button, BACK out of an app, a remote button)
   function handleParams(p, relaunch) {
     p = fresh(p);
-    if (p.fireworks) return startFireworks(p.returnTo);
-    if (p.stopFireworks) { paramsAt = Date.now(); if (S.mode === 'fireworks') dismissFireworks(); return; }
+    if (p.fireworks) return showFireworks(p.fwSpeed);
+    if (p.stopFireworks) {
+      paramsAt = Date.now();
+      if (S.mode === 'fireworks') dismissFireworks();
+      else if (OVERLAY && !S.cc && !topLayer()) endOverlay();
+      return;
+    }
     stopFireworks();
     if (p.controlCenter) {                 // toggle, so the same remote button closes it again
       paramsAt = Date.now();
       if (S.cc) { var back = ccFrom; closeCC(); if (back) launch(back); }
-      else { closeOverlays(); openCC(); ccFrom = p.returnTo || ''; }
+      else { closeOverlays(true); openCC(); ccFrom = p.returnTo || ''; }
       return;
     }
     if (p.recents) {
       paramsAt = Date.now();
-      if (p.hold) backGuard = Date.now();
+      if (p.hold && !OVERLAY) backGuard = Date.now();
       var instant = justShown();             // coming from another app: appear at once, no slide while Aurora is redrawn
-      closeOverlays();
-      hook('openRecents', p.recent, { instant: instant });
+      closeOverlays(true);
+      hook('openRecents', p.recent, { instant: OVERLAY || instant, returnTo: p.returnTo });
       return;
     }
     if (p.view && VIEW_IDS[p.view]) { paramsAt = Date.now(); closeOverlays(); showView(p.view); return; }
@@ -1386,16 +1428,15 @@
   document.addEventListener('visibilitychange', function () {
     S.okDown = false;
     clearTimeout(visT);
-    if (document.hidden) {            // another app took over: forget the screensaver and its returnTo
+    if (document.hidden) {            // another app took over
       cancelHold();
       endBlackout(true);
-      if (S.mode === 'fireworks') stopFireworks();
+      if (S.mode === 'fireworks') dismissFireworks();
       return;
     }
     shownAt = Date.now();
     if (OVERLAY) return;
     if (S.mode !== 'fireworks' && Date.now() - paramsAt > 1500 && !guarded()) closeOverlays();
-    placeClock(false);
     // after the page and whatever opened it (recent apps, control center) have finished sliding in: rebuilding the dock
     // or decoding a wallpaper during the animation is what made it stutter
     visT = setTimeout(function () {
@@ -1410,6 +1451,7 @@
   $('tvTab').run = openWatched;
   $('qsBtn').innerHTML = UI.sliders;
   indexApps(load('apps', []));
+  paintTemperature();
   if (!OVERLAY) {
   var cachedInputs = load('inputs', null);
   if (cachedInputs) { S.inputs = cachedInputs.inputs || []; S.logos = cachedInputs.logos || {}; renderInputs(); }
@@ -1417,22 +1459,18 @@
   document.body.dataset.view = 'home';
   all('#tabs .tab')[0].classList.add('on');
   if (load('wpUrl', '') && !OVERLAY) setWallpaper(load('wpUrl', ''));
-  showWeather(load('weather', null));
-  if (!load('weather', null)) $('weather').classList.add('hide');
   tick(); poke();
-  placeClock(false);
-  setInterval(function () { placeClock(true); }, 5000);
   redrawApps();
   refreshedAt = Date.now();
   refresh().then(updateWeather);
   updateWallpaper();
   setInterval(updateWallpaper, 10 * 60 * 1000);     // the backend checks Bing every 10 minutes too
-  setInterval(updateWeather, 20 * 60 * 1000);
+  setInterval(updateWeather, WEATHER_REFRESH_MS);
   } else {
     tick();
   }
   window.Aurora = {
-    API: API, S: S, K: K, SVG: SVG, UI: UI, KIND_ICONS: KIND_ICONS, ICONS: ICONS, hooks: HOOKS, overlay: OVERLAY,
+    API: API, S: S, K: K, SVG: SVG, UI: UI, KIND_ICONS: KIND_ICONS, ICONS: ICONS, hooks: HOOKS, overlay: OVERLAY, endOverlay: endOverlay,
     MODES: PICTURE_MODES, MODE_NAMES: MODE_NAMES,
     api: api, store: store, load: load, toast: toast, hint: hint, iconURL: iconURL, makeTile: makeTile, titleOf: titleOf,
     setFocus: setFocus, focusDock: focusDock, activeTab: activeTab, pushLayer: pushLayer, popLayer: popLayer, closeLayers: closeLayers, topLayer: topLayer,
@@ -1456,12 +1494,13 @@
       };
     };
     ACTIONS.apps = toLauncher({ view: 'apps' }); ACTIONS.walls = toLauncher({ view: 'walls' }); ACTIONS.plex = toLauncher({ view: 'plex' });
-    ['aurora', 'recent', 'search', 'cinema'].forEach(function (n) { ACTIONS[n] = toLauncher({ open: n === 'recent' ? 'openRecents' : n }); });
-    tryLaunch = function (id, params) { return plainLaunch(id, params).then(function (ok) { if (ok) endOverlay(); return ok; }); };
-    window.Aurora.tryLaunch = tryLaunch;
+    ACTIONS.recent = function () { cmd('recents'); };
+    ['aurora', 'search', 'cinema'].forEach(function (n) { ACTIONS[n] = toLauncher({ open: n }); });
+    window.Aurora.tryLaunch = tryLaunch = function (id, params) {
+      return plainLaunch(id, params).then(function (ok) { if (ok) endOverlay(); return ok; });
+    };
   }
   document.addEventListener('DOMContentLoaded', function () {
     handleParams(launchParams());
-    if (OVERLAY && !S.cc) openCC();
   });
 })();

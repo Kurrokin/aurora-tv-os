@@ -47,23 +47,6 @@ button.tab { border: 0; background: transparent; color: inherit; font-family: in
 .view { position: absolute; inset: 0; }
 .view.hidden { display: none; }
 
-/* ---------- clock (moves every 2 minutes) ---------- */
-#clock {
-  position: absolute; left: 0; top: 0; width: max-content; min-width: 420px;
-  display: flex; flex-direction: column; align-items: flex-start;
-  text-shadow: 0 2px 16px rgba(0,0,0,.35); transition: opacity .7s ease;
-}
-#clock[data-align="center"] { align-items: center; }
-#clock[data-align="right"] { align-items: flex-end; }
-#clock.moving { opacity: 0; }
-.time { display: flex; align-items: baseline; }
-#hm { font-size: 104px; font-weight: 300; letter-spacing: 1px; line-height: 1; font-variant-numeric: tabular-nums; }
-#ampm { font-size: 28px; margin-left: 16px; opacity: .9; letter-spacing: 1px; }
-#date { font-size: 22px; margin-top: 18px; opacity: .88; }
-#weather { display: flex; align-items: center; gap: 10px; font-size: 20px; margin-top: 12px; opacity: .85; min-height: 26px; white-space: nowrap; }
-#wIcon svg { width: 24px; height: 24px; display: block; }
-#weather.hide { opacity: 0; }
-
 #credit {
   position: absolute; left: 50%; transform: translateX(-50%); bottom: 14px; width: 1200px; text-align: center;
   font-size: 14px; opacity: 0; transition: opacity .6s; text-shadow: 0 1px 8px rgba(0,0,0,.7);
@@ -145,7 +128,7 @@ body.idle #credit { opacity: .65; }
    drawn again and nothing behind it changes, which is the one thing the TV's GPU does without effort. Before, it was
    hidden when closed, so every opening first had to draw the whole panel, in the first frames of the slide. */
 #cc {
-  max-height: 1024px; overflow-y: auto;
+  max-height: 1024px; overflow-y: auto; overflow-x: hidden;
   position: absolute; top: 28px; right: 28px; width: 440px; padding: 22px; border-radius: 34px; z-index: 15;
   background: rgba(20, 24, 38, .66); transform: translate3d(0, 0, 0);
   will-change: transform; contain: layout style; backface-visibility: hidden;
@@ -154,8 +137,11 @@ body.idle #credit { opacity: .65; }
 #cc.hidden { transform: translate3d(560px, 0, 0); pointer-events: none; transition: transform .26s cubic-bezier(.5, 0, .75, .4); }
 /* inside the drawer, focus changes at once: an animated focus repainted the drawer every frame while it slid */
 #cc .cbtn, #cc .ccGrid .tile, #cc .slider { transition: none; }
-.ccHead { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18px; }
-#ccTime { font-size: 40px; font-weight: 300; padding-left: 6px; font-variant-numeric: tabular-nums; }
+.ccHead { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+.ccClock { display: flex; align-items: center; gap: 16px; padding-left: 6px; white-space: nowrap; }
+#ccTime { font-size: 40px; font-weight: 300; font-variant-numeric: tabular-nums; }
+.ccClockDetails { font-size: 18px; line-height: 1.25; }
+#ccTemp { opacity: .8; }
 .ccHeadBtns { display: flex; gap: 12px; }
 .cbtn { width: 58px; height: 58px; border-radius: 50%; background: var(--soft); display: flex; align-items: center; justify-content: center; transition: transform .2s var(--ease), background .15s; }
 .cbtn svg { width: 26px; height: 26px; }
@@ -182,6 +168,10 @@ body.idle #credit { opacity: .65; }
 .ccGrid .tile.focus .tIcon { background: rgba(0,0,0,.10); }
 .ccGrid .tile.on.focus .tIcon { background: #3d8bff; }
 .ccGrid .tile.on.focus .tIcon svg { filter: none; }
+.ccGrid .tile[data-act="dashboard"] { background: rgba(132,137,151,.25); }
+.ccGrid .tile[data-act="dashboard"].on { background: #2863b7; }
+.ccGrid .tile[data-act="dashboard"].focus { color: white; outline: 2px solid white; }
+.ccGrid .tile[data-act="dashboard"].focus svg { filter: none; }
 .slider { display: flex; align-items: center; gap: 14px; margin-top: 12px; height: 70px; padding: 0 18px; border-radius: 22px; background: var(--soft); transition: transform .2s var(--ease), background .15s; }
 .slider .track { flex: 1; height: 12px; border-radius: 8px; background: rgba(255,255,255,.2); overflow: hidden; }
 .slider .fill { width: 100%; height: 100%; background: #fff; transform-origin: 0 50%; transform: scaleX(0); transition: transform .15s ease; }

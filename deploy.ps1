@@ -1,9 +1,19 @@
 # Deploys Aurora to a rooted LG webOS TV over SSH (Homebrew Channel -> Settings -> SSH Server ON).
 # Usage:  .\deploy.ps1            (defaults to 10.0.0.6)
 #         .\deploy.ps1 -Tv 10.0.0.6
-param([string]$Tv = "10.0.0.6", [switch]$RemoteButtons)
+param([string]$Tv = "10.0.0.6", [switch]$RemoteButtons, [switch]$SoundbarButton,
+  [ipaddress]$PlexServerAddress, [ipaddress]$PlexGatewayAddress)
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
+
+$plexRoute = ""
+if ($PlexServerAddress -or $PlexGatewayAddress) {
+  if (!$PlexServerAddress -or !$PlexGatewayAddress -or
+      $PlexServerAddress.AddressFamily -ne "InterNetwork" -or $PlexGatewayAddress.AddressFamily -ne "InterNetwork") {
+    throw "Supply both Plex route addresses as IPv4 addresses."
+  }
+  $plexRoute = "AURORA_PLEX_HOST=$PlexServerAddress AURORA_PLEX_GATEWAY=$PlexGatewayAddress "
+}
 
 if (-not (Test-NetConnection $Tv -Port 22 -InformationLevel Quiet -WarningAction SilentlyContinue)) {
   Write-Host "SSH (port 22) on $Tv is closed. On the TV: Homebrew Channel > Settings > enable 'SSH Server', then retry." -ForegroundColor Yellow
@@ -26,7 +36,8 @@ Write-Host "(Uses this PC's SSH key; if it asks for a password, the default is a
 Write-Host ""
 
 $applyButtons = if ($RemoteButtons) { "1" } else { "0" }
-$remote = "rm -rf /tmp/aurora-dl && mkdir -p /tmp/aurora-dl && tar -xf - -C /tmp/aurora-dl && AURORA_REMOTE_BUTTONS=$applyButtons sh /tmp/aurora-dl/tv/install.sh"
+$applySoundbarButton = if ($SoundbarButton) { "1" } else { "0" }
+$remote = "rm -rf /tmp/aurora-dl && mkdir -p /tmp/aurora-dl && tar -xf - -C /tmp/aurora-dl && AURORA_REMOTE_BUTTONS=$applyButtons AURORA_SOUNDBAR_BUTTON=$applySoundbarButton ${plexRoute}sh /tmp/aurora-dl/tv/install.sh"
 $key = Join-Path $env:USERPROFILE ".ssh\aurora_tv_ed25519"
 $args2 = @("-o", "StrictHostKeyChecking=accept-new")
 if (Test-Path $key) { $args2 += @("-i", $key) }

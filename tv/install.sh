@@ -28,6 +28,10 @@ if [ -f "$SRC/tv/tmdb.key" ]; then tr -d '\r\n' < "$SRC/tv/tmdb.key" > "$BASE/tm
 cp "$SRC/tv/debloat.sh" "$SRC/tv/debloat.conf" "$BASE/"
 [ -f "$BASE/config.json" ] && cp "$BASE/config.json" "$BASE/config.json.bak"
 cp "$SRC/tv/config.json" "$BASE/"
+if [ -n "${AURORA_PLEX_HOST:-}" ] && [ -n "${AURORA_PLEX_GATEWAY:-}" ]; then
+  printf '%s %s\n' "$AURORA_PLEX_HOST" "$AURORA_PLEX_GATEWAY" > "$BASE/plex-lan-route.new"
+  mv "$BASE/plex-lan-route.new" "$BASE/plex-lan-route"
+fi
 chmod +x "$BASE/tvctl.sh" "$BASE/debloat.sh"
 # Your own HDMI shortcut images, if you added any to tv/logos/
 mkdir -p "$BASE/logos"
@@ -39,11 +43,24 @@ if [ "${AURORA_REMOTE_BUTTONS:-0}" = 1 ]; then
     cp /home/root/.config/lginputhook/keybinds.json "$BASE/keybinds-before-aurora.json"
   fi
   cp "$SRC/tv/keybinds.json" /home/root/.config/lginputhook/keybinds.json
+elif [ "${AURORA_SOUNDBAR_BUTTON:-0}" = 1 ]; then
+  mkdir -p /home/root/.config/lginputhook
+  node - "$SRC/tv/keybinds.json" "$BASE" <<'NODE'
+const fs = require('fs');
+const file = '/home/root/.config/lginputhook/keybinds.json';
+const backup = process.argv[3] + '/keybinds-before-soundbar.json';
+const red = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'))['398'];
+const bindings = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
+if (fs.existsSync(file) && !fs.existsSync(backup)) fs.copyFileSync(file, backup);
+bindings['398'] = red;
+fs.writeFileSync(file + '.tmp', JSON.stringify(bindings, null, 2) + '\n', { mode: 0o600 });
+fs.renameSync(file + '.tmp', file);
+NODE
 fi
 cp "$SRC/tv/init.d/aurora" /var/lib/webosbrew/init.d/aurora
 chmod +x /var/lib/webosbrew/init.d/aurora
 
-# Every package in dist/: the launcher (com.aurora.launcher) and the control-center overlay (com.aurora.cc)
+# Install the launcher, overlay and Watched entry point.
 for IPK in "$SRC"/dist/*.ipk; do
   APPID=$(basename "$IPK" | sed 's/_.*//')
   echo "Installing $APPID ..."
@@ -64,8 +81,27 @@ for IPK in "$SRC"/dist/*.ipk; do
   if grep -q '"installed"' /tmp/aurora-install.log 2>/dev/null; then echo "$APPID installed."
   else echo "$APPID install failed:"; tail -n 5 /tmp/aurora-install.log; exit 1; fi
   rm -f /tmp/aurora-install.log
-  luna-send -n 1 -w 3000 luna://com.palm.webappmanager/killApp "{\"appId\":\"$APPID\"}" >/dev/null 2>&1 </dev/null
+  # Leave an active Watched session running during an update.
+  if [ "$APPID" != com.aurora.watched ]; then
+    luna-send -n 1 -w 3000 luna://com.palm.webappmanager/killApp "{\"appId\":\"$APPID\"}" >/dev/null 2>&1 </dev/null
+  fi
 done
+
+# Give the installed launcher (and its staged Home copy) access to privileged local actions.
+node - "$BASE" <<'NODE'
+const fs = require('fs');
+const path = require('path');
+const keyFile = path.join(process.argv[2], 'app-local-key');
+let key;
+try { key = fs.readFileSync(keyFile, 'utf8').trim(); } catch (_) {}
+if (!/^[a-f0-9]{64}$/.test(key || '')) {
+  key = require('crypto').randomBytes(32).toString('hex');
+  fs.writeFileSync(keyFile, key, { mode: 0o600 });
+}
+fs.chmodSync(keyFile, 0o600);
+const app = '/media/developer/apps/usr/palm/applications/com.aurora.launcher/app-local.js';
+fs.writeFileSync(app, 'window.auroraLocalKey = ' + JSON.stringify(key) + ';\n');
+NODE
 
 # (re)start backend
 [ -f /tmp/aurora.loop ] && kill "$(cat /tmp/aurora.loop)" 2>/dev/null || true   # stop the supervisor

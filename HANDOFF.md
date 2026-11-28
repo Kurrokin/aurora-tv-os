@@ -1,6 +1,6 @@
 # Handoff: Aurora TV OS
 
-_Last updated: 2026-11-27 (v1.7.0 deployed and pushed to GitHub main)_
+_Last updated: 2026-11-28 (v1.9.0 deployed)_
 
 This file tells whoever picks this up next (a person or an AI session) where things stand.
 **Read [RULES.md](RULES.md) first.** For current status, see [TASKS.md](TASKS.md). For how the parts
@@ -8,7 +8,30 @@ fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [R
 
 ## Where things stand (latest first)
 
-* **v1.7.0 is deployed.** The six requested engineering tasks are implemented. Automatic fireworks are limited to idle Aurora with
+* **v1.9.0 is deployed.** Hold OK on a removable app in Apps to uninstall with confirmation. Aurora settings can select an installed
+  TV app or Watched in the browser, and can select Aurora player or PlxNative. Aurora playback has Original quality, English audio
+  preference, track and subtitle controls, sizing and seeking. Browser tests used mocked playback and app uninstall.
+* **Soundbar controls** switch the selected optical output from Quick Settings or the red button. `deploy.ps1 -SoundbarButton`
+  updated that binding and preserved the others. The Samsung HW-F450 uses Auto Power Link for standby and wake. The TV reported
+  active optical audio after deployment. Physical soundbar power was not tested.
+* **v1.8.5 is deployed.** The round Game Optimizer shortcut beside Sync PC sets LG's `gameMode` on the current supported input and
+  switches the picture preset. Dashboard and the shortcut show the same state. No functional test was run for this deployment.
+* **v1.8.4** enables the screensaver in Aurora and other apps after idle, pause or stop. HDMI remains excluded.
+  In an app, the screensaver draws in the Aurora overlay and closes back to the same running app. The deployment left HDMI 3 in
+  front and included no functional tests.
+* **v1.8.3** introduced idle YouTube support. On HDMI 3, webOS had kept an unfocused HDMI
+  receiver allocated behind Aurora Home. The guard now accepts that background receiver while preserving playback checks.
+  The Fireworks panel has a zero-firework option. The Glass header and dock are smaller, the moving Classic clock is gone, and
+  Quick Settings has the date and temperature alongside its time. Do Not Disturb is an optional Quick Settings button.
+  The owner requested installation without tests for this release. The installer left HDMI 3 in front.
+* **Dashboard** was verified in both states on v1.8.2. With Game Optimizer on, the blue tile opened LG's native Game Dashboard.
+  The gray tile opened the Game Optimizer settings panel when off. The HDMI 3 setting was restored afterward.
+* **PC playback** uses PlxNative. The TV has a persistent host route to `10.0.0.4` via `10.0.0.138`, saved by the installer.
+  A launcher-selected episode played the original 1080p file on that connection with English audio. Original quality and English
+  were already set on the active PlxNative profile.
+* **Watched** opens the signed-in LG Web Browser session from the TV tab or app shortcut. The catalog and Continue Watching loaded.
+  Playback and seeking remain unverified.
+* **v1.7.0 introduced** the previous six engineering changes. Automatic fireworks are limited to idle Aurora with
   successful media and pipeline checks. The overlay loads two scripts and skips launcher background startup. Quick settings adds a
   picture-mode tile and LG Advanced Settings shortcut. Remapping is opt-in. The critic's fixes and scores are in docs/REVIEW.md.
 * **TV observations** confirmed Home, Apps, Wallpapers, PC posters, the transparent overlay over HDMI 3, picture cycling and LG's
