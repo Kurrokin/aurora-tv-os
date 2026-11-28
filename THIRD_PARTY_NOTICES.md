@@ -1,5 +1,7 @@
 # Third-party notices
 
+The Watched webOS tile uses the Watched logo from the owner-supplied Watched Android TV app.
+
 ## Glasshouse
 
 Parts of the privacy features in this project are ported from **Glasshouse**

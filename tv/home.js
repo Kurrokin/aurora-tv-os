@@ -33,6 +33,7 @@ function create(opts) {
   const appDir = opts.appDir || '/usr/palm/applications/' + LG_HOME;
   const auroraDir = opts.auroraDir || '/media/developer/apps/usr/palm/applications/com.aurora.launcher';
   const stageDir = opts.stageDir || '/media/developer/aurora/home-app';
+  const standalone = fs.existsSync(path.join(path.dirname(stageDir), 'home-standalone'));
   const procDir = opts.procDir || '/proc';
   const sleep = opts.sleep || function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
 
@@ -40,15 +41,24 @@ function create(opts) {
   // category, without which the Home key opens nothing on webOS 10 and later.
   function manifest() {
     let version = '1.0.0';
-    try { version = JSON.parse(fs.readFileSync(path.join(auroraDir, 'appinfo.json'), 'utf8')).version || version; } catch (e) { /* keep */ }
-    return { id: LG_HOME, version: version, vendor: 'Aurora', type: 'web', main: 'index.html', title: 'Home',
+    try { version = JSON.parse(fs.readFileSync(path.join(standalone ? stageDir : auroraDir, 'appinfo.json'), 'utf8')).version || version; } catch (e) { /* keep */ }
+    return { id: LG_HOME, version: version, vendor: 'Aurora', type: 'web', main: 'index.html', title: 'Aurora',
       icon: 'icon.png', largeIcon: 'largeIcon.png', iconColor: '#0a1430', bgColor: '#0a1430', resolution: '1920x1080',
-      visible: false, disableBackHistoryAPI: true, handlesRelaunch: true, appCategory: ['home'] };
+      visible: false, transparent: true, supportQuickStart: true,
+      splashBackground: 'wallpaper-splash.png', spinnerOnLaunch: false,
+      disableBackHistoryAPI: true, handlesRelaunch: true, appCategory: ['home'] };
   }
 
   // A copy of Aurora's files under LG Home's id. Written in place: while mounted, the next page load reads them.
   function stage() {
     try {
+      if (standalone) {
+        const current = JSON.parse(fs.readFileSync(path.join(stageDir, 'appinfo.json'), 'utf8'));
+        if (current.id !== LG_HOME || current.type !== 'web' || !fs.existsSync(path.join(stageDir, 'main.js'))) {
+          return { ok: false, error: 'Aurora Home is incomplete' };
+        }
+        return { ok: true, changed: false };
+      }
       if (!fs.existsSync(path.join(auroraDir, 'index.html'))) return { ok: false, error: 'Aurora is not installed' };
       fs.mkdirSync(stageDir, { recursive: true });
       let changed = false;
@@ -81,7 +91,8 @@ function create(opts) {
   }
   async function samHasAurora() {
     const i = await samInfo();
-    return !!i && i.type === 'web' && JSON.stringify(i.appCategory || null) === JSON.stringify(['home']);
+    return !!i && i.type === 'web' && i.version === manifest().version && i.title === manifest().title &&
+      JSON.stringify(i.appCategory || null) === JSON.stringify(['home']);
   }
   async function samHasLg() { const i = await samInfo(); return !!i && i.type !== 'web'; }
 

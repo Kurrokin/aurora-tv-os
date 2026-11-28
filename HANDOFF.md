@@ -1,12 +1,34 @@
 # Handoff: Aurora TV OS
 
-_Last updated: 2026-11-28 (v1.9.1 deployed)_
+_Last updated 2026-11-28 for v1.12.0_
 
 This file tells whoever picks this up next (a person or an AI session) where things stand.
 **Read [RULES.md](RULES.md) first.** For current status, see [TASKS.md](TASKS.md). For how the parts
 fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [README.md](README.md).
 
 ## Where things stand (latest first)
+
+* **v1.12.0** updates the in-launcher Watched catalog and player, PC playback defaults and track controls, Torrent
+  grouping, Home Back, picture-mode refresh, the microphone binding and idle playback detection. Desktop checks
+  exercised live Watched streaming, remote-style controls, Plex text subtitles without a reload and a simulated
+  SDR-to-Dolby picture-mode change. TV deployment requires SSH access. The deployment command for this release
+  is `.\deploy.ps1 -DisableMicrophoneButton`.
+
+* **v1.10.1 consolidates Aurora under Home.** The active identity is `com.webos.app.home`, titled Aurora. After verifying
+  backups, the removable `com.aurora.launcher` package was uninstalled. `home-standalone` tells the backend, installer and
+  remote fallback to use `home-app` directly. Deployments copy `app/` there and skip installing the duplicate package.
+* **Launcher backups** are in `/media/developer/aurora/backups/launchers-20261128` and the PC's
+  `work/launchers-backup-20261128`. Both archives were verified with SHA-256. The original LG Home is a Flutter app
+  in read-only firmware. Its original files cannot be physically removed from that filesystem. Aurora replaces the active
+  Home entry and the LG Home process is stopped. `home.js release` can restore the firmware Home.
+* **v1.11** uses a local wallpaper preview before UHD decoding and packages Watched as a standalone webOS app
+  with a Luna service. The TV played, paused and sought within *Metropolis*. The wallpaper was present in the first
+  capture on a warm HDMI 3 → Home switch. The first launch after a Home restart still produced black frames.
+
+* **v1.10.0 is deployed.** The TV tab can browse and stream Watched inside Aurora. Desktop Chrome played
+  *Metropolis* using the live API and verified pause, both seek directions and Back. The optional personal Watched session
+  is read by aurorad. Deployment installed the backend and all three packages while HDMI 3 stayed on screen.
+  The TV's Node lacks global fetch, so Watched uses built-in HTTPS. The installed backend loaded ten Watched collections.
 
 * **v1.9.1 is deployed.** The red button was reaching Aurora, but the old handler only changed selected audio output. The TV reports
   a Samsung optical Universal Control profile with a Power key. The red button and small round Soundbar shortcut now use that

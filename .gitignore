@@ -3,6 +3,7 @@ dist/
 *.tar
 tools/askpass.exe
 tv/tmdb.key
+watched.token
 plex.json
 app-local-key
 app-local.js

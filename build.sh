@@ -10,7 +10,9 @@ rm -f dist/*.ipk
 
 build() {   # build <id> <name>; the app's appinfo.json must already be in $W/data/usr/palm/applications/<id>/
   ID=$1; NAME=$2
-  printf '{"app":"%s","id":"%s","loc_name":"%s","package_format_version":2,"vendor":"Aurora","version":"%s"}\n' "$ID" "$ID" "$NAME" "$VER" \
+  SERVICES=""
+  if [ -d "$W/data/usr/palm/services/$ID.service" ]; then SERVICES=",\"services\":[\"$ID.service\"]"; fi
+  printf '{"app":"%s","id":"%s","loc_name":"%s","package_format_version":2,"vendor":"Aurora","version":"%s"%s}\n' "$ID" "$ID" "$NAME" "$VER" "$SERVICES" \
     > "$W/data/usr/palm/packages/$ID/packageinfo.json"
   SIZE=$(du -sk "$W/data" | cut -f1)
   cat > "$W/control/control" <<CTL
@@ -49,7 +51,7 @@ mkdir -p "$W/data/usr/palm/applications/$ID" "$W/data/usr/palm/packages/$ID" "$W
 cp -r app/. "$W/data/usr/palm/applications/$ID/"
 sed -e 's/<html lang="en">/<html lang="en" class="overlay">/' \
   -e '/script src="app-local.js"/d' -e '/script src="media.js"/d' \
-  -e '/script src="privacy-ui.js"/d' -e '/script src="plex.js"/d' app/index.html \
+  -e '/script src="privacy-ui.js"/d' -e '/script src="plex.js"/d' -e '/script src="watched.js"/d' app/index.html \
   > "$W/data/usr/palm/applications/$ID/overlay.html"
 cat > "$W/data/usr/palm/applications/$ID/appinfo.json" <<JSON
 {
@@ -74,55 +76,16 @@ JSON
 build $ID "Aurora quick settings"
 rm -rf "$W"
 
-# The standalone shortcut uses the same LG browser session as the launcher's TV tab.
+# Watched webOS app with a private JavaScript service for catalog and playback.
 ID=com.aurora.watched
 W=$(mktemp -d)
 APP="$W/data/usr/palm/applications/$ID"
 mkdir -p "$APP" "$W/data/usr/palm/packages/$ID" "$W/control"
-cp app/icon.png app/largeIcon.png "$APP/"
-cat > "$APP/index.html" <<'HTML'
-<!doctype html>
-<html lang="en">
-<meta charset="utf-8">
-<title>Watched</title>
-<style>html { background: #0c0c0c; color: white; }</style>
-<button id="open">Open Watched in Web Browser</button>
-<p id="status" role="status"></p>
-<script>
-(function () {
-  var button = document.getElementById('open');
-  var status = document.getElementById('status');
-  var payload = { id: 'com.webos.app.browser', params: { target: 'https://watched.cx/tvui' } };
-  var bridge;
-  function finished(result) {
-    if (result && result.returnValue === true) { window.close(); return; }
-    status.textContent = 'Could not open Web Browser. Try again.';
-    button.disabled = false;
-    button.focus();
-  }
-  function direct() {
-    try {
-      bridge = new PalmServiceBridge();
-      bridge.onservicecallback = function (response) { finished(JSON.parse(response)); };
-      bridge.call('luna://com.webos.applicationManager/launch', JSON.stringify(payload));
-    } catch (error) { finished(null); }
-  }
-  function openBrowser() {
-    button.disabled = true;
-    status.textContent = 'Opening Watched…';
-    fetch('http://127.0.0.1:7777/launch', {
-      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload)
-    }).then(function (response) { return response.json(); }).then(function (result) {
-      if (result && result.returnValue) finished(result);
-      else direct();
-    }, direct);
-  }
-  button.onclick = openBrowser;
-  openBrowser();
-})();
-</script>
-</html>
-HTML
+cp watched/icon.png watched/largeIcon.png "$APP/"
+SERVICE="$W/data/usr/palm/services/$ID.service"
+mkdir -p "$SERVICE"
+cp watched/index.html watched/standalone.js app/watched.js app/captions.js app/style.css app/themes.css "$APP/"
+cp watched/service/* tv/watched.js "$SERVICE/"
 cat > "$APP/appinfo.json" <<JSON
 {
   "id": "$ID",
@@ -135,6 +98,7 @@ cat > "$APP/appinfo.json" <<JSON
   "largeIcon": "largeIcon.png",
   "resolution": "1920x1080",
   "bgColor": "#0c0c0c",
+  "disableBackHistoryAPI": true,
   "noSplashOnLaunch": true
 }
 JSON

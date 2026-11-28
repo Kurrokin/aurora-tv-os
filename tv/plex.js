@@ -31,7 +31,7 @@ const VIDEO_QUALITY = [
   { id: '720p', label: '720p · 2 Mbps', bitrate: 2000, resolution: '1280x720' },
   { id: '480p', label: '480p · 1 Mbps', bitrate: 1000, resolution: '720x480' }
 ];
-const SUBTITLE_SIZES = [75, 100, 125, 150, 200];
+const TEXT_SUBTITLES = /^(srt|subrip|ass|ssa|text|mov_text|tx3g|vtt|webvtt|smi)$/i;
 
 /* ---------------- names: "animal.control.s05e01.1080p.web.h264-cakes[EZTVx.to]" -> Animal Control, S5 E1 ---------------- */
 const QUALITY = /\b(2160p|1080p|720p|576p|480p|4k|uhd|hdr10?|dv|web[ -]?dl|web[ -]?rip|web|hdtv|bluray|blu[ -]?ray|brrip|bdrip|dvdrip|remux|x26[45]|h ?26[45]|hevc|avc|aac\d?|ddp?\d?|atmos|proper|repack|extended|unrated|imax|10bit)\b/i;
@@ -337,11 +337,13 @@ function create(opts) {
     raw.forEach(function (m, i) {
       if (!UNMATCHED.test(m.guid || '') || (m.type !== 'movie' && m.type !== 'episode' && m.type !== 'clip')) return;
       const file = m.Media && m.Media[0] && m.Media[0].Part && m.Media[0].Part[0] && m.Media[0].Part[0].file;
-      const p = parseName(m.title) || parseName(file && path.basename(file));
+      const name = parseName(m.title);
+      const fileName = parseName(file && path.basename(file));
+      const p = name && name.tv ? name : fileName && fileName.tv ? fileName : name || fileName;
       if (!p || !p.name) return;
       const it = list[i];
       it.fileName = m.title;
-      if (p.tv) { it.show = p.name; it.season = p.season; it.episode = p.episode; it.title = p.name; }
+      if (p.tv) { it.show = p.name; it.showYear = p.year; it.season = p.season; it.episode = p.episode; it.title = p.name; }
       else { it.title = p.name; it.year = it.year || p.year || null; }
       todo.push({ it: it, p: p });
     });
@@ -444,9 +446,51 @@ function create(opts) {
   async function items(q) {
     const start = Math.max(0, parseInt(q.start, 10) || 0), size = Math.min(120, Math.max(1, parseInt(q.size, 10) || 60));
     if (!/^\d+$/.test(String(q.section || ''))) throw Object.assign(new Error('section must be a number'), { status: 400 });
+    const section = (await sectionList()).find(d => String(d.key) === String(q.section));
+    if (section && /torrent/i.test(section.title) && section.type === 'movie') {
+      const result = await torrentLibrary(q.section);
+      return { total: result.cards.length, items: result.cards.slice(start, start + size) };
+    }
     const j = await pms('/library/sections/' + q.section + '/all?sort=addedAt:desc&X-Plex-Container-Start=' + start + '&X-Plex-Container-Size=' + size, { timeout: 20000 });
     const mc = j.MediaContainer || {}, raw = mc.Metadata || [];
     return { total: mc.totalSize || raw.length, items: await decorate(raw.map(item), raw) };
+  }
+  const torrentCache = new Map();
+  async function torrentLibrary(section) {
+    const cached = torrentCache.get(section);
+    if (cached && Date.now() - cached.at < 90000) return cached.data;
+    const data = (async function () {
+      const result = await pms('/library/sections/' + section + '/all?sort=addedAt:desc', { timeout: 20000 });
+      const raw = (result.MediaContainer && result.MediaContainer.Metadata) || [];
+      const list = await decorate(raw.map(item), raw);
+      const groups = new Map(), cards = [];
+      for (const it of list) {
+        if (!it.show || it.season == null) { cards.push(it); continue; }
+        const id = norm(it.show) + ':' + (it.showYear || '');
+        let group = groups.get(id);
+        if (!group) {
+          const card = { type: 'torrentShow', key: id, title: it.show, year: it.showYear, poster: it.poster, art: it.art, left: 0 };
+          group = { card: card, items: [] };
+          cards.push(card);
+          groups.set(id, group);
+        }
+        group.items.push(it);
+        if (!it.watched) group.card.left++;
+      }
+      for (const group of groups.values()) {
+        group.items.sort((a, b) => a.season - b.season || (a.episode || 0) - (b.episode || 0));
+        const poster = group.items.find(it => it.matched && it.poster);
+        if (poster) group.card.poster = poster.poster;
+        group.card.watched = group.card.left === 0;
+      }
+      return { cards, groups };
+    })();
+    torrentCache.set(section, { at: Date.now(), data });
+    try { return await data; }
+    catch (error) {
+      if (torrentCache.get(section)?.data === data) torrentCache.delete(section);
+      throw error;
+    }
   }
   async function ondeck() {
     const j = await pms('/library/onDeck', { timeout: 20000 });
@@ -454,6 +498,15 @@ function create(opts) {
     return { items: await decorate(raw.map(item), raw) };
   }
   async function episodes(q) {
+    if (q.group && /^\d+$/.test(String(q.section || ''))) {
+      const section = (await sectionList()).find(d => String(d.key) === String(q.section));
+      if (!section || !/torrent/i.test(section.title) || section.type !== 'movie') {
+        throw Object.assign(new Error('not a Torrent library'), { status: 400 });
+      }
+      const group = (await torrentLibrary(q.section)).groups.get(q.group);
+      const list = group ? group.items : [];
+      return { items: list, next: Math.max(0, list.findIndex(e => !e.watched)) };
+    }
     if (!/^\d+$/.test(String(q.show || ''))) throw Object.assign(new Error('show must be a number'), { status: 400 });
     const j = await pms('/library/metadata/' + q.show + '/allLeaves', { timeout: 20000 });
     const list = ((j.MediaContainer && j.MediaContainer.Metadata) || []).map(item);
@@ -495,7 +548,9 @@ function create(opts) {
       p.set('maxVideoBitrate', String(quality.bitrate));
       p.set('videoResolution', quality.resolution);
     }
-    if (burn) p.set('subtitles', 'burn');
+    p.set('subtitleStreamID', burn ? playback.subtitleId : '0');
+    p.set('subtitles', burn ? 'burn' : 'none');
+    if (playback.audioId) p.set('audioStreamID', playback.audioId);
     return s.uri + '/video/:/transcode/universal/start.m3u8?' + p.toString();
   }
   function tracks(part, type) {
@@ -504,8 +559,10 @@ function create(opts) {
     }).map(function (track, index) {
       const language = track.language || track.languageTag || track.languageCode;
       const label = track.extendedDisplayTitle || track.displayTitle || track.title || language || 'Track ' + (index + 1);
-      const english = /^en(?:g|glish)?(?:$|[-_ ])/i.test(language || '');
-      return { id: String(track.id), label: label, english: english, selected: track.selected === true || Number(track.selected) === 1 };
+      const code = String(track.languageCode || track.languageTag || '').toLowerCase();
+      const english = /^en(?:g|glish)?(?:$|[-_ ])/i.test(code || language || '');
+      return { id: String(track.id), label: label, code: code, english: english,
+        text: type === 3 && TEXT_SUBTITLES.test(track.codec || ''), selected: track.selected === true || Number(track.selected) === 1 };
     });
   }
   async function play(q, options) {
@@ -520,12 +577,19 @@ function create(opts) {
     const audio = tracks(part, 2), subtitles = tracks(part, 3);
     const qualities = s.relay ? VIDEO_QUALITY.slice(2) : VIDEO_QUALITY;
     const quality = qualities.find(function (entry) { return entry.id === options.quality; }) || qualities[0];
-    const subtitleSize = SUBTITLE_SIZES.indexOf(options.subtitleSize) >= 0 ? options.subtitleSize : 100;
+    const subtitleSize = Number.isInteger(options.subtitleSize) && options.subtitleSize >= 25 && options.subtitleSize <= 200
+      ? options.subtitleSize : 100;
     const currentAudio = audio.find(function (track) { return track.selected; }) || audio[0];
-    const preferredAudio = (currentAudio && currentAudio.english ? currentAudio : audio.find(function (track) { return track.english; })) || currentAudio;
+    const preferredAudio = options.audioLanguage === 'default' ? currentAudio : audio.find(function (track) {
+      return options.audioLanguage && options.audioLanguage !== 'eng' ? track.code === options.audioLanguage : track.english;
+    }) || currentAudio;
     const currentSubtitle = subtitles.find(function (track) { return track.selected; });
+    const preferredSubtitle = options.subtitleLanguage === 'off' ? undefined : options.subtitleLanguage && options.subtitleLanguage !== 'default'
+      ? subtitles.find(track => track.code === options.subtitleLanguage) : currentSubtitle;
     const audioId = options.audioId === undefined ? (preferredAudio ? preferredAudio.id : '') : String(options.audioId);
-    const subtitleId = options.subtitleId === undefined ? (currentSubtitle ? currentSubtitle.id : '0') : String(options.subtitleId);
+    const subtitleId = options.subtitleId === undefined ? (preferredSubtitle ? preferredSubtitle.id : '0') : String(options.subtitleId);
+    const selectedSubtitle = subtitles.find(track => track.id === subtitleId);
+    const burnSubtitle = selectedSubtitle && !selectedSubtitle.text ? subtitleId : '';
     const selection = new URLSearchParams();
     if ((audioId || audio.length) && !audio.some(function (track) { return track.id === audioId; })) {
       throw Object.assign(new Error('unknown audio track'), { status: 400 });
@@ -533,10 +597,9 @@ function create(opts) {
     if (currentAudio && currentAudio.id !== audioId) {
       selection.set('audioStreamID', audioId);
     }
-    if (options.subtitleId !== undefined) {
-      if (subtitleId !== '0' && !subtitles.some(function (track) { return track.id === subtitleId; })) throw Object.assign(new Error('unknown subtitle track'), { status: 400 });
-      if (subtitleId !== (currentSubtitle ? currentSubtitle.id : '0')) selection.set('subtitleStreamID', subtitleId);
-    }
+    if (subtitleId !== '0' && !selectedSubtitle) throw Object.assign(new Error('unknown subtitle track'), { status: 400 });
+    if ((burnSubtitle || (options.subtitleId === '0' && currentSubtitle && !currentSubtitle.text)) &&
+        subtitleId !== (currentSubtitle ? currentSubtitle.id : '0')) selection.set('subtitleStreamID', subtitleId);
     if (selection.size) {
       if (!/^\d+$/.test(String(part.id))) throw Object.assign(new Error('track selection is unavailable'), { status: 409 });
       // Plex remembers each user's chosen track on the media part.
@@ -556,13 +619,36 @@ function create(opts) {
       key: m.ratingKey, title: title,
       duration: m.duration || (media && media.duration) || 0, offset: offset, session: session, relay: !!s.relay,
       // a whole file does not fit through the relay: the server converts it instead
-      direct: quality.id === 'original' && subtitleId === '0' && (!audio.length || audioId === audio[0].id)
+      direct: quality.id === 'original' && !burnSubtitle && (!audio.length || audioId === audio[0].id)
         && canDirectPlay(media) && !s.relay ? directUrl.toString() : null,
-      hls: hlsUrl(s, m.ratingKey, offset, session, { quality: quality, subtitleId: subtitleId === '0' ? '' : subtitleId, subtitleSize: subtitleSize }),
+      hls: hlsUrl(s, m.ratingKey, offset, session, { quality: quality, subtitleId: burnSubtitle, subtitleSize: subtitleSize, audioId: audioId }),
       audio: audio, subtitles: subtitles, qualities: qualities.map(function (entry) { return { id: entry.id, label: entry.label }; }),
       settings: { audioId: audioId, subtitleId: subtitleId, quality: quality.id, subtitleSize: subtitleSize },
       media: media ? { container: media.container, video: media.videoCodec, audio: media.audioCodec, resolution: media.videoResolution } : null
     };
+  }
+  async function subtitle(q, body) {
+    const key = String(q.key || ''), id = String(body && body.id || '');
+    if (!/^\d+$/.test(key) || !/^\d+$/.test(id)) throw Object.assign(new Error('invalid subtitle'), { status: 400 });
+    const meta = await pms('/library/metadata/' + key);
+    const movie = (meta.MediaContainer?.Metadata || [])[0];
+    const track = movie?.Media?.[0]?.Part?.[0]?.Stream?.find(t => +t.streamType === 3 && String(t.id) === id);
+    if (!track || !TEXT_SUBTITLES.test(track.codec || '')) throw Object.assign(new Error('text subtitle is unavailable'), { status: 404 });
+    const s = await server();
+    const params = new URLSearchParams({ path: '/library/metadata/' + key, mediaIndex: '0', partIndex: '0',
+      subtitleStreamID: id, subtitles: 'sidecar', advancedSubtitles: 'text' });
+    const sidecar = new RegExp('^/library/streams/' + id + '(?:\\.[a-z0-9]+)?$', 'i').test(track.key || '');
+    const route = sidecar ? '/library/streams/' + id + '.srt?format=srt&encoding=utf-8'
+      : '/video/:/transcode/universal/subtitles?' + params.toString();
+    const res = await fetchOk(s.uri + route, { token: s.token, timeout: 20000 });
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of res.body || []) {
+      size += chunk.length;
+      if (size > 2 * 1024 * 1024) throw Object.assign(new Error('subtitle too large'), { status: 413 });
+      chunks.push(chunk);
+    }
+    return { text: Buffer.concat(chunks).toString('utf8') };
   }
   // Where the user is, so Plex shows "continue watching" and marks things watched
   async function progress(b) {
@@ -591,7 +677,7 @@ function create(opts) {
         case 'link': return [200, await startLink()];
         case 'unlink':
           st.token = null; st.server = null; pin = null; clearInterval(pinTimer); save();
-          sectionCache = null; libIndex = null;
+          sectionCache = null; libIndex = null; torrentCache.clear();
           return [200, { ok: true }];
         case 'sections': return [200, { sections: await sections() }];
         case 'items': return [200, await items(q)];
@@ -599,11 +685,12 @@ function create(opts) {
         case 'episodes': return [200, await episodes(q)];
         case 'native': return [200, await nativeLink(q)];
         case 'play': return [200, await play(q, body)];
+        case 'subtitle': return [200, await subtitle(q, body)];
         case 'progress': return [200, await progress(body)];
         // "Sync library" in the control center: the server scans every library for new files
         case 'refresh':
           await pms('/library/sections/all/refresh', { timeout: 15000 });
-          sectionCache = null; libIndex = null;
+          sectionCache = null; libIndex = null; torrentCache.clear();
           log('library scan started');
           return [200, { ok: true }];
         default: return [404, { error: 'unknown' }];

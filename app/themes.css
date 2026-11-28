@@ -170,6 +170,11 @@ body.shelfOpen #focusTitle, body.shelfOpen #credit { visibility: hidden; }
 .stage.results .help { margin: 0; }
 
 /* ---------- "hello" greeting ---------- */
+body.wallpaperPreview #top .glass, body.wallpaperPreview #dockBar {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
 #intro {
   position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center;
   background: rgba(8,12,30,.45); backdrop-filter: blur(42px); -webkit-backdrop-filter: blur(42px);
@@ -297,6 +302,39 @@ body[data-theme="glass"] .tab.on { background: rgba(255,255,255,.2); }
 .row.ep .rValue { min-width: 120px; text-align: right; }
 .plexPlayer.full { padding: 0; background: #000; }
 .plexPlayer video { position: absolute; inset: 0; width: 100%; height: 100%; }
+.watchedHeading { display: flex; align-items: center; gap: 16px; }
+.watchedHeading h2 { margin-right: auto; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.watchedPage .gridWrap { top: 162px; bottom: 55px; overflow-y: auto; }
+.watchedPage .rows { padding: 12px 24px; font-size: 22px; }
+.watchedPage.full { background: #101526; }
+.watchedShelves { padding: 8px 22px 28px; }
+.watchedFeature { position: relative; height: 420px; overflow: hidden; isolation: isolate; border-radius: 24px;
+  display: flex; align-items: flex-end; background: #1b2a46; }
+.watchedFeature img { position: absolute; z-index: -2; inset: 0 0 0 auto; width: 75%; height: 100%;
+  object-fit: cover; object-position: center 30%; }
+.watchedFeature::before { content: ''; position: absolute; inset: 0; z-index: -1;
+  background: linear-gradient(90deg,#101526 15%,rgba(16,21,38,.86) 42%,transparent 90%),
+    linear-gradient(0deg,rgba(16,21,38,.80),transparent 62%); }
+.watchedFeatureText { padding: 36px 44px; max-width: 760px; }
+.watchedFeatureText h3 { font-size: 50px; line-height: 1.07; margin-bottom: 12px; }
+.watchedFeatureText p { font-size: 24px; line-height: 1.4; margin-bottom: 22px; overflow: hidden;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+.watchedShelf { margin-top: 25px; }
+.watchedShelfHeading { display: flex; align-items: center; justify-content: space-between; }
+.watchedShelfHeading h3 { font-size: 32px; }
+.watchedRail { display: grid; grid-auto-flow: column; grid-auto-columns: 215px; gap: 18px;
+  padding: 10px; margin: 0 -10px; overflow: auto hidden; scrollbar-width: none; }
+.watchedRail::-webkit-scrollbar { display: none; }
+.watchedRail .poster { min-width: 0; padding: 0; text-align: left; background: transparent; border: 0; }
+.watchedRail .pPic { height: 290px; }
+.watchedPlayer .pBar { padding: 110px 78px 42px; background: linear-gradient(transparent,rgba(13,20,38,.96) 56%); }
+.watchedPlayer .pTitle { font-size: 36px; margin-bottom: 14px; }
+.watchedPlayer .pActions { align-items: center; margin-top: 20px; }
+.watchedPlayer .wGear { margin-left: auto; }
+.wScrub { display: block; width: 100%; height: 22px; accent-color: #5dcaff; border-radius: 8px; }
+.wScrub.focus { outline: 2px solid #a2e6ff; outline-offset: 5px; }
+.watchedOptions { left: auto; right: 76px; top: auto; bottom: 40px; width: 485px; height: 640px;
+  transform: none; background: #1b2540; }
 .pBar {
   position: absolute; inset: auto 0 0; padding: 112px 92px 54px;
   background: linear-gradient(transparent, rgba(0,0,0,.88) 52%, #080808);
@@ -309,6 +347,16 @@ body[data-theme="glass"] .tab.on { background: rgba(255,255,255,.2); }
 .pTimes, .pState, .pDetails { font-size: 17px; color: #dedede; margin-top: 10px; }
 .pTimes { float: right; font-variant-numeric: tabular-nums; }
 .pActions { display: flex; gap: 14px; margin-top: 22px; clear: both; }
+.videoCaptions { position: absolute; left: 12%; right: 12%; bottom: 9%; z-index: 2; color: white;
+  font-size: 48px; line-height: 1.2; font-weight: 620; white-space: pre-line; text-align: center; pointer-events: none;
+  text-shadow: 0 2px 4px #000, 0 0 9px #000, 0 0 4px #000; }
+.controlsVisible .videoCaptions { bottom: 24%; }
+.playerOptions { display: flex; align-items: center; gap: 12px; margin-left: auto; }
+.playerOptions .btn { min-width: 108px; }
+.playerOptions .pControl { display: grid; gap: 3px; text-align: left; align-content: center; }
+.playerOptions .pControl span { color: rgba(255,255,255,.72); font-size: 19px; max-width: 210px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.captionScale { display: grid; gap: 14px; padding: 20px; }
+.captionScale input { width: 100%; accent-color: #48b7fc; }
 .pSpin {
   display: none; position: absolute; left: calc(50% - 22px); top: calc(50% - 22px); width: 44px; height: 44px;
   border: 4px solid rgba(255,255,255,.25); border-top-color: #fff; border-radius: 50%; animation: pSpin .8s linear infinite;

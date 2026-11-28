@@ -5,9 +5,10 @@
 <title>Aurora</title>
 <link rel="stylesheet" href="style.css">
 <link rel="stylesheet" href="themes.css">
+<link rel="stylesheet" href="wallpaper-local.css">
 </head>
-<body>
-  <div id="bg"><div class="wp" id="wpA"></div><div class="wp" id="wpB"></div></div>
+<body data-view="home">
+  <div id="bg"><img class="wp" id="wpA" alt=""><img class="wp" id="wpB" alt=""></div>
   <div id="shade"></div>
 
   <!-- top bar: centered pill tabs, time pill + control-center button on the right -->
@@ -96,12 +97,14 @@
   <div id="toast" class="hidden"></div>
   <canvas id="fw" class="hidden"></canvas>
 
-  <script src="app-local.js"></script>
-  <script src="fireworks.js"></script>
-  <script src="main.js"></script>
-  <script src="features.js"></script>
-  <script src="media.js"></script>
-  <script src="privacy-ui.js"></script>
-  <script src="plex.js"></script>
+  <script src="app-local.js" defer></script>
+  <script src="fireworks.js" defer></script>
+  <script src="main.js" defer></script>
+  <script src="features.js" defer></script>
+  <script src="captions.js" defer></script>
+  <script src="media.js" defer></script>
+  <script src="privacy-ui.js" defer></script>
+  <script src="plex.js" defer></script>
+  <script src="watched.js" defer></script>
 </body>
 </html>

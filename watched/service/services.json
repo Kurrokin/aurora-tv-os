@@ -1,0 +1,1 @@
+{"id":"com.aurora.watched.service","description":"Watched catalog and playback","services":[{"name":"com.aurora.watched.service","commands":[{"name":"request"}]}]}

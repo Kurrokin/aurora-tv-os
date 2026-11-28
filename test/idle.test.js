@@ -21,4 +21,13 @@ assert.strictEqual(mediaIdle({ returnValue: false }, []), false);
 assert.strictEqual(mediaIdle(empty, { returnValue: false, errorText: 'timeout' }), false);
 assert.strictEqual(mediaIdle(empty, [{ id: 'unknown-pipeline' }]), false);
 assert.strictEqual(mediaIdle({ returnValue: true }, []), false);
-console.log('15 idle media safety checks passed');
+const netflix = { id: 'netflix-player', currentAppId: 'netflix', type: 'netflix', resource: [{ resource: 'VDEC' }] };
+assert.strictEqual(mediaIdle(empty, [Object.assign({}, netflix, { playbackState: 'paused' })], 'netflix'), true);
+assert.strictEqual(mediaIdle(empty, [Object.assign({}, netflix, { playbackState: 'playing' })], 'netflix'), false);
+assert.strictEqual(mediaIdle(empty, [netflix], 'netflix'), false);
+assert.strictEqual(mediaIdle({ returnValue: true, foregroundAppInfo: [{ playing: false, mediaId: netflix.id }] },
+  [netflix], 'netflix'), true);
+const netflixStarting = { returnValue: true, foregroundAppInfo: [{ playState: 'starting', mediaId: netflix.id }] };
+assert.strictEqual(mediaIdle(netflixStarting, [Object.assign({}, netflix, { mediaState: 'pause' })], 'netflix'), true);
+assert.strictEqual(mediaIdle(netflixStarting, [Object.assign({}, netflix, { mediaState: 'play' })], 'netflix'), false);
+console.log('21 idle media safety checks passed');

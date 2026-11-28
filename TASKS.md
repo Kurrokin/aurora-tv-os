@@ -2,7 +2,34 @@
 
 Status: ✅ done and verified on the TV · 🟡 done in code, not deployed or not verified · 🔨 in progress · ⬜ not started · ⛔ declined
 
-## Current deployed release v1.9.1
+## Release v1.12.0
+
+- 🟡 Aurora Streaming uses poster shelves and a remote-navigable player settings menu. Desktop Chrome played, paused and
+  sought in *Metropolis* and loaded a subtitle. Server, quality and audio choices depend on availability for each stream.
+- 🟡 PC playback has separate controls, saved defaults, subtitle sizes from 25% to 125% and named presets. Desktop and
+  backend checks cover loading text subtitles without refreshing the video and grouping Torrent episodes.
+- 🟡 A short Back press on Home opens Recently opened. SmartTube shows as YouTube in the Home dock. Quick Settings
+  refreshes its mode list when the range changes. Media state checks recognize inactive Netflix pipelines.
+- 🟡 The build has a deploy switch for the microphone binding. TV deployment and hardware checks are pending SSH access.
+
+## Release v1.11
+
+- ✅ Standalone Watched opened its own catalog and played, paused and sought in *Metropolis* on the TV.
+- 🟡 Warm HDMI-to-Home captures showed the wallpaper immediately. A Home restart could still produce black frames.
+
+## Release v1.10.1
+
+- ✅ Backed up original firmware Home and the duplicate Aurora package on TV and PC, with matching SHA-256 digests.
+- ✅ Kept Aurora under `com.webos.app.home` and uninstalled `com.aurora.launcher`. Future deployments update the retained
+  Home files directly. The original LG Home remains in read-only firmware and is replaced in the active Home entry.
+
+## Release v1.10.0
+
+- 🟡 Watched in Aurora opens the catalog, search, season picker and player from the TV tab. A desktop check played
+  *Metropolis* through the live API and verified pause, forward and backward seeking, and Back to the selected poster.
+  Installed all three packages and backend over SSH. HDMI 3 stayed on screen. The backend loaded ten Watched collections.
+
+## Release v1.9.1
 
 - ✅ A red-button press with the Magic Remote aimed at the Samsung HW-F450 woke the soundbar. The deployed Power handler logged
   the press and LG's acceptance. The round Soundbar power shortcut uses the same handler and passed the browser check.

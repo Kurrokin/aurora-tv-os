@@ -1,7 +1,7 @@
 # Deploys Aurora to a rooted LG webOS TV over SSH (Homebrew Channel -> Settings -> SSH Server ON).
 # Usage:  .\deploy.ps1            (defaults to 10.0.0.6)
 #         .\deploy.ps1 -Tv 10.0.0.6
-param([string]$Tv = "10.0.0.6", [switch]$RemoteButtons, [switch]$SoundbarButton,
+param([string]$Tv = "10.0.0.6", [switch]$RemoteButtons, [switch]$SoundbarButton, [switch]$DisableMicrophoneButton,
   [ipaddress]$PlexServerAddress, [ipaddress]$PlexGatewayAddress)
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
@@ -27,7 +27,7 @@ if (-not (Test-Path $tar)) { $tar = (Get-Command tar).Source }
 
 $bundle = Join-Path $env:TEMP "aurora-bundle.tar"
 Remove-Item $bundle -ErrorAction SilentlyContinue
-& $tar --format ustar -cf $bundle tv dist
+& $tar --format ustar -cf $bundle tv dist app
 if (-not (Test-Path $bundle)) { Write-Host "Could not create the bundle." -ForegroundColor Red; exit 1 }
 
 Write-Host ""
@@ -37,7 +37,8 @@ Write-Host ""
 
 $applyButtons = if ($RemoteButtons) { "1" } else { "0" }
 $applySoundbarButton = if ($SoundbarButton) { "1" } else { "0" }
-$remote = "rm -rf /tmp/aurora-dl && mkdir -p /tmp/aurora-dl && tar -xf - -C /tmp/aurora-dl && AURORA_REMOTE_BUTTONS=$applyButtons AURORA_SOUNDBAR_BUTTON=$applySoundbarButton ${plexRoute}sh /tmp/aurora-dl/tv/install.sh"
+$applyMicrophoneButton = if ($DisableMicrophoneButton) { "1" } else { "0" }
+$remote = "rm -rf /tmp/aurora-dl && mkdir -m 700 /tmp/aurora-dl && tar -xf - -C /tmp/aurora-dl && AURORA_REMOTE_BUTTONS=$applyButtons AURORA_SOUNDBAR_BUTTON=$applySoundbarButton AURORA_MIC_BUTTON=$applyMicrophoneButton ${plexRoute}sh /tmp/aurora-dl/tv/install.sh"
 $key = Join-Path $env:USERPROFILE ".ssh\aurora_tv_ed25519"
 $args2 = @("-o", "StrictHostKeyChecking=accept-new")
 if (Test-Path $key) { $args2 += @("-i", $key) }
