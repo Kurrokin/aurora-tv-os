@@ -6,7 +6,8 @@
   var K = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, OK: 13, BACK: 461, ESC: 27, BKSP: 8 };
   var LONG_MS = 550;
   var PICTURE_MODES = ['standard', 'eco', 'cinema', 'filmMaker', 'game', 'sports', 'vivid'];
-  var MODE_NAMES = { standard: 'Standard', eco: 'Eco', cinema: 'Cinema', filmMaker: 'Filmmaker', game: 'Game Optimizer', sports: 'Sports', vivid: 'Vivid' };
+  var MODE_NAMES = { standard: 'Standard', eco: 'Eco', cinema: 'Cinema', cinemaHome: 'Cinema Home', filmMaker: 'Filmmaker',
+    game: 'Game Optimizer', sports: 'Sports', vivid: 'Vivid', expert1: 'Expert (Bright space)', expert2: 'Expert (Dark space)' };
 
   var S = {
     apps: {}, all: [], dock: [],
@@ -45,7 +46,11 @@
       signal: ctl ? ctl.signal : undefined,
       keepalive: !!keepalive
     }).then(function (r) {
-      if (!r.ok) throw new Error('Aurora request failed (' + r.status + ')');
+      if (!r.ok) {
+        var error = new Error('Aurora request failed (' + r.status + ')');
+        error.status = r.status;
+        throw error;
+      }
       return r.json();
     }).then(function (r) { clearTimeout(t); return r; }, function (e) { clearTimeout(t); throw e; });
   }
@@ -262,22 +267,17 @@
    * the part of it that lies behind it. A live backdrop-filter is recomputed whenever anything inside or behind the
    * surface moves (a focus change, the control center sliding), which the TV's GPU feels; this costs nothing per frame. */
   var glassURL = '';
-  function bakeGlass(url) {
-    var img = new Image();
-    img.crossOrigin = 'anonymous';                    // the backend sends CORS headers, so the canvas stays readable
-    img.onload = function () {
-      try {
-        var c = document.createElement('canvas'); c.width = 320; c.height = 180;
-        var g = c.getContext('2d');
-        g.filter = 'blur(4px) saturate(1.35)';         // at 1/6 size: roughly a 24 px blur on screen, then smoothed by the upscale
-        g.drawImage(img, -10, -10, 340, 200);          // overscan so the blurred edges are not see-through
-        glassURL = c.toDataURL('image/jpeg', 0.86);
-        document.documentElement.style.setProperty('--glass-img', 'url("' + glassURL + '")');
-        document.body.classList.add('bakedGlass');
-        placeGlass();
-      } catch (e) { document.body.classList.remove('bakedGlass'); }   // a wallpaper without CORS: live blur stays
-    };
-    img.src = url;
+  function bakeGlass(img) {
+    try {
+      var c = document.createElement('canvas'); c.width = 320; c.height = 180;
+      var g = c.getContext('2d');
+      g.filter = 'blur(4px) saturate(1.35)';         // at 1/6 size: roughly a 24 px blur on screen, then smoothed by the upscale
+      g.drawImage(img, -10, -10, 340, 200);          // overscan so the blurred edges are not see-through
+      glassURL = c.toDataURL('image/jpeg', 0.86);
+      document.documentElement.style.setProperty('--glass-img', 'url("' + glassURL + '")');
+      document.body.classList.add('bakedGlass');
+      placeGlass();
+    } catch (e) { document.body.classList.remove('bakedGlass'); }   // a wallpaper without CORS: live blur stays
   }
   // Lines each surface's piece of the blurred wallpaper up with what is behind it (positions at rest, not mid-animation)
   function glassAt(el, x, y) { if (el) el.style.backgroundPosition = '0 0, ' + (-Math.round(x)) + 'px ' + (-Math.round(y)) + 'px'; }
@@ -303,31 +303,60 @@
    * start, the network down) is tried again after 5 s, 10 s, 20 s... up to every 2 minutes, so the wallpaper always ends up
    * on screen; before, a failed first load left the plain background until the next day. */
   var wpFront = 'wpA', wpShown = '', wpLoading = '', wpFails = 0, wpRetryT = 0;
-  function setWallpaper(url) {
-    if (!url || url === wpShown || url === wpLoading) return;
+  var localDay = OVERLAY ? '' : getComputedStyle(document.documentElement).getPropertyValue('--wallpaper-day').trim();
+  // A full preload can run while HDMI is visible. Let webOS present the tiny local
+  // preview before decoding the UHD image or reading pixels for the glass effect.
+  var waitingForPreview = /^\d{8}$/.test(localDay);
+  var pendingWallpaper = null;
+  if (waitingForPreview) {
+    document.body.classList.add('wallpaperPreview');
+    requestAnimationFrame(function () {
+      requestAnimationFrame(function () {
+        waitingForPreview = false;
+        if (pendingWallpaper) setWallpaper(pendingWallpaper.url, pendingWallpaper.localImage);
+        pendingWallpaper = null;
+      });
+    });
+  }
+  function setWallpaper(url, localImage) {
+    if (!url) return;
+    if (waitingForPreview) {
+      if (!pendingWallpaper || pendingWallpaper.url !== url) pendingWallpaper = { url: url, localImage: localImage };
+      return;
+    }
+    if (url === wpShown) { wpLoading = ''; return; }
+    if (url === wpLoading) return;
     wpLoading = url;
-    var img = new Image();
+    var back = wpFront === 'wpA' ? 'wpB' : 'wpA';
+    var img = $(back);
+    if (!localImage && url.indexOf(API + '/') === 0) img.crossOrigin = 'anonymous';
+    else img.removeAttribute('crossorigin');
     img.decoding = 'async';
     img.onload = function () {
       if (wpLoading !== url) return;              // a newer picture was asked for meanwhile
       wpLoading = ''; wpFails = 0;
-      var back = wpFront === 'wpA' ? 'wpB' : 'wpA';
-      $(back).style.backgroundImage = 'url("' + url + '")';
-      requestAnimationFrame(function () {
-        $(back).classList.add('on');
-        $(wpFront).classList.remove('on');
-        wpFront = back;
-      });
+      var firstImage = !wpShown;
+      if (firstImage) $(back).classList.add('instant');
+      img.classList.add('on');
+      $(wpFront).classList.remove('instant', 'on');
+      wpFront = back;
       wpShown = url; store('wpUrl', url);
-      bakeGlass(url);
+      requestAnimationFrame(function () {
+        setTimeout(function () {
+          if (wpShown !== url) return;
+          bakeGlass(img);
+          document.body.classList.remove('wallpaperPreview');
+        }, 0);
+      });
     };
     img.onerror = function () {
       if (wpLoading !== url) return;
       wpLoading = '';
+      if (localImage) { localDay = ''; return setWallpaper(url); }
       clearTimeout(wpRetryT);
       wpRetryT = setTimeout(updateWallpaper, Math.min(120000, 5000 * Math.pow(2, wpFails++)));
     };
-    img.src = url;
+    img.src = localImage || url;
   }
   function updateWallpaper() {
     if (OVERLAY) return Promise.resolve();          // the overlay shows no wallpaper (the app below stays visible)
@@ -409,6 +438,11 @@
     return t;
   }
   function titleOf(id) { return (S.apps[id] || {}).title || id; }
+  function dockTitle(id) {
+    var title = titleOf(id);
+    return /^com\.liskovsoft\.smarttubetv\b/i.test(id) || /^smarttube\b|^youtube ad(?:d)?[- ]free$/i.test(title)
+      ? 'YouTube' : title;
+  }
   function dockTile(id) { return all('#dock .tile').filter(function (t) { return t.dataset.app === id; })[0]; }
 
   function renderDock() {
@@ -418,6 +452,7 @@
     Object.keys(have).forEach(function (id) { if (S.dock.indexOf(id) < 0) have[id].remove(); });
     S.dock.forEach(function (id, i) {
       var t = have[id] || makeTile(id);
+      t.querySelector('.label').textContent = dockTitle(id);
       if (dock.children[i] !== t) dock.insertBefore(t, dock.children[i] || null);
     });
     var add = $('dockAdd');
@@ -546,6 +581,7 @@
   function openWatched() {
     if (openingWatched) return;
     var cfg = window.Aurora && window.Aurora.cfg;
+    if (cfg && cfg.tvLaunchMode === 'watched') return hook('watched');
     var appMode = cfg && cfg.tvLaunchMode === 'app';
     var id = appMode ? cfg.tvAppId : 'com.webos.app.browser';
     if (!id || (appMode && !S.apps[id])) {
@@ -581,10 +617,11 @@
     if (el.onFocused) el.onFocused(el);
     var inDock = $('dock').contains(el);
     if (inDock && el.dataset.app) S.lastDock = el.dataset.app;
-    $('focusTitle').textContent = inDock && el.dataset.app ? titleOf(el.dataset.app) : '';
+    $('focusTitle').textContent = inDock && el.dataset.app ? dockTitle(el.dataset.app) : '';
     if (inDock) scrollDock();
     var wrap = el.closest('.gridWrap');
-    if (wrap) {                                   // keep the focused grid item on screen
+    if (el.closest('.watchedShelves')) el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+    else if (wrap) {                                   // keep the focused grid item on screen
       var top = el.offsetTop, bottom = top + el.offsetHeight;
       if (top - 24 < wrap.scrollTop) wrap.scrollTop = Math.max(0, top - 24);
       else if (bottom + 24 > wrap.scrollTop + wrap.clientHeight) wrap.scrollTop = bottom + 24 - wrap.clientHeight;
@@ -726,7 +763,7 @@
   }
   function goBack() {
     if (S.view !== 'home') return showView('home');
-    focusDock();
+    hook('openRecents');
   }
 
   /* ------------------------------------------------------------ control center */
@@ -858,7 +895,7 @@
   }
   function paintPicture() {
     var m = S.pic.pictureMode, b = S.pic.backlight;
-    $('ccPictureMode').textContent = MODE_NAMES[m] || 'Loading…';
+    $('ccPictureMode').textContent = MODE_NAMES[m] || m || 'Loading…';
     hook('picture', m);
     all('#cc [data-act="eco"]').forEach(function (x) { x.classList.toggle('on', m === 'eco'); });     // only if shown
     var gameOn = S.pic.gameOptimizerActive === true;
@@ -871,17 +908,25 @@
     $('ccBrightVal').textContent = isNaN(b) ? '--' : b;
   }
   var picSeq = 0;             // replies that are older than the latest change are ignored
+  var pictureRead = null;
   function applyPicture(seq, p) {
     if (seq !== picSeq || !p) return;
     S.pic = { backlight: parseInt(p.backlight, 10), pictureMode: p.pictureMode || '',
       modes: Array.isArray(p.modes) && p.modes.length ? p.modes : PICTURE_MODES,
-      gameOptimizerActive: p.gameOptimizerActive };
+      gameOptimizerActive: p.gameOptimizerActive, range: p.range || 'sdr' };
     paintPicture();
+    hook('pictureUpdated');
   }
   function refreshPicture() {
-    var seq = ++picSeq;
-    return api('/picture').then(function (p) { applyPicture(seq, p); }).catch(function () {});
+    if (pictureRead) return pictureRead;
+    var seq = picSeq;
+    pictureRead = api('/picture').then(function (p) { applyPicture(seq, p); }).catch(function () {})
+      .then(function () { pictureRead = null; });
+    return pictureRead;
   }
+  setInterval(function () {
+    if (S.cc && !document.hidden) refreshPicture();
+  }, 2000);
   var brightT = 0;
   var modeRequest = Promise.resolve();
   function setMode(want) {
@@ -1180,6 +1225,7 @@
       return;
     }
     var L = topLayer();
+    if (L && L.onMedia && L.onMedia(k)) { e.preventDefault(); return; }
     var typing = !!(L && L.onChar);    // a screen with a keyboard: letters and Backspace belong to it
     var back = k === K.BACK || k === K.ESC || (k === K.BKSP && !typing), dir = DIRS[k];
     if (back || dir || k === K.OK) e.preventDefault();
@@ -1230,8 +1276,10 @@
     if (S.cc && (dir === 'left' || dir === 'right') && S.focus && S.focus.dataset.act === 'brightness')
       return setBrightness(S.pic.backlight + (dir === 'left' ? -5 : 5));
     if (S.cc && (dir === 'left' || dir === 'right') && S.focus && S.focus.dataset.act === 'pictureCycle') {
-      var modes = S.pic.modes || PICTURE_MODES, at = modes.indexOf(S.pic.pictureMode);
-      return setMode(modes[(Math.max(0, at) + (dir === 'left' ? modes.length - 1 : 1)) % modes.length]);
+      return refreshPicture().then(function () {
+        var modes = S.pic.modes || PICTURE_MODES, at = modes.indexOf(S.pic.pictureMode);
+        return setMode(modes[(Math.max(0, at) + (dir === 'left' ? modes.length - 1 : 1)) % modes.length]);
+      });
     }
     navigate(dir);
   });
@@ -1289,6 +1337,7 @@
     if (S.mode !== 'nav') return;
     var el = focusable(e.target); if (!el || !reachable(el)) return;
     setFocus(el);
+    if (el.matches('input[type="range"]')) return;
     if (el.dataset.act === 'brightness') {
       var r = el.querySelector('.track').getBoundingClientRect();
       if (e.clientX >= r.left - 10 && e.clientX <= r.right + 10) setBrightness((e.clientX - r.left) / r.width * 100);
@@ -1413,9 +1462,9 @@
     if (relaunch && !guarded()) goHome();
   }
   document.addEventListener('webOSRelaunch', function (e) {
-    try { window.PalmSystem && window.PalmSystem.activate(); } catch (x) {}
     var d = e && e.detail;
-    handleParams(d && Object.keys(d).length ? d : launchParams(), true);
+    try { handleParams(d && Object.keys(d).length ? d : launchParams(), true); }
+    finally { if (window.PalmSystem) window.PalmSystem.activate(); }
   });
   var refreshedAt = 0, visT = 0;
   document.addEventListener('visibilitychange', function () {
@@ -1451,7 +1500,9 @@
   S.dock = load('dock', []);
   document.body.dataset.view = 'home';
   all('#tabs .tab')[0].classList.add('on');
-  if (load('wpUrl', '') && !OVERLAY) setWallpaper(load('wpUrl', ''));
+  if (/^\d{8}$/.test(localDay)) {
+    setWallpaper(API + '/wallpaper.jpg?d=' + localDay + '-4k', 'wallpaper-local.jpg?d=' + localDay);
+  } else setWallpaper(load('wpUrl', ''));
   tick(); poke();
   redrawApps();
   refreshedAt = Date.now();

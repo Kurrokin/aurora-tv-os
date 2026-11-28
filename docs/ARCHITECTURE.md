@@ -20,6 +20,15 @@
 
 ## Components
 
+The deployed installation has `/media/developer/aurora/home-standalone`. Its canonical launcher files live in
+`home-app/`, mounted at LG Home's app directory. The separate developer launcher package was backed up and removed.
+The installer copies `app/` to this retained directory and generates the Home manifest and local capability there.
+Both the backend and remote fallback select the Home identity. The original LG files remain in read-only firmware.
+
+The backend publishes the cached UHD JPEG locally. `tv/wallpaper.py` derives a 384×216 preview for the startup stylesheet
+and a 1920×1080 PNG for the webOS splash. The page gives the preview time to paint before loading the UHD JPEG into the
+active wallpaper layer. The same image supplies the glass texture. On HDMI, aurorad can preload Home in the background.
+
 ### `tv/aurorad.js` — backend daemon (runs as root)
 No npm dependencies. Talks to webOS with `luna-send` subprocesses.
 
@@ -140,8 +149,21 @@ mode. The canvas stays black without scheduling animation frames. Dismissing the
 original app running underneath. `{controlCenter:true}` opens Quick Settings.
 Its date comes from the TV clock, and its temperature comes from the same Open-Meteo location used by Aurora's weather notifications.
 
-The TV header opens the user-selected installed app or `https://watched.cx/tvui` in `com.webos.app.browser`. The standalone Aurora
-Watched shortcut opens the browser's site session for sign-in, navigation and playback.
+The TV header reads `tvLaunchMode`. The `watched` mode opens the catalog and video player in `app/watched.js`.
+The home API provides the artwork and collections for the in-launcher shelves. Its playback response gets mapped into
+the player controls. An unavailable server or quality leaves the active stream alone.
+The launcher posts to aurorad’s `/watched/home`, `search`, `seasons`, `episodes` and `play` handlers with its local capability.
+`tv/watched.js` contacts Watched's fixed HTTPS API origin. It can authenticate using a personal device session in
+`/media/developer/aurora/watched.token`. The video element receives the direct HTTPS media URLs and fetches the stream itself.
+`browser` opens the website in LG Web Browser. The `app` mode launches the selected installed app, including Watched.
+`com.aurora.watched` packages the shared catalog and player with its own focus navigation and
+`com.aurora.watched.service`. The standalone page requests catalog data and playback URLs through this Luna service.
+The service uses the same HTTPS client as the launcher. The video element streams media directly.
+
+Aurora's PC player persists playback defaults in local storage. Plex text subtitles are fetched by a separate
+authorized request and rendered as timed cues over the existing video. Subtitle sizing changes the renderer.
+Changes requiring a different Plex stream keep the playback position and restore the previous stream if startup fails.
+The Torrent library groups loose episode files before poster pagination.
 
 The Game Optimizer shortcut and Dashboard read LG's `other/gameMode` for the current `gameInput` through `/picture`. `/cmd/game`
 toggles the native setting for that input, keeps the other entries in LG's settings map, and switches the picture preset.

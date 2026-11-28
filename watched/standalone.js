@@ -1,0 +1,102 @@
+/* Input, focus and navigation for the packaged Watched app. */
+(function () {
+  'use strict';
+  var layers = [], pending = new Set(), state = { focus: null };
+  function top() { return layers[layers.length - 1]; }
+  function el(tag, cls, text) {
+    var node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+  function button(cls, text, run) {
+    var node = el('button', cls + ' f', text);
+    node.type = 'button'; node.onclick = run;
+    return node;
+  }
+  function setFocus(node) {
+    if (!node) return;
+    if (state.focus) state.focus.classList.remove('focus');
+    state.focus = node; node.classList.add('focus');
+    node.focus();
+    node.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+  function pushLayer(layer) {
+    layer.prev = state.focus;
+    if (top() && !layer.keepBelow) top().el.hidden = true;
+    layers.push(layer);
+    document.getElementById('layers').appendChild(layer.el);
+    setFocus(layer.el.querySelector(layer.first || '.f'));
+    return layer;
+  }
+  function popLayer(layer) {
+    if (top() !== layer) return;
+    layers.pop();
+    if (layer.onClose) layer.onClose();
+    layer.el.remove();
+    if (!top()) { window.close(); return; }
+    top().el.hidden = false;
+    setFocus(layer.prev && layer.prev.isConnected ? layer.prev : top().el.querySelector('.f'));
+  }
+  function askText(title, value, done, max) {
+    var box = el('div', 'backdrop'), form = el('form', 'dialog');
+    var input = el('input', 'field f'); input.type = 'text'; input.maxLength = max; input.value = value;
+    input.setAttribute('aria-label', title);
+    form.appendChild(el('h2', '', title)); form.appendChild(input);
+    var actions = el('div', 'buttons');
+    var submit = el('button', 'btn f', 'Search'); submit.type = 'submit';
+    actions.appendChild(submit); actions.appendChild(button('btn', 'Cancel', function () { popLayer(layer); }));
+    form.appendChild(actions); box.appendChild(form);
+    var layer = pushLayer({ el: box });
+    form.onsubmit = function (e) {
+      e.preventDefault();
+      var query = input.value.trim(); if (query) { popLayer(layer); done(query); }
+    };
+  }
+  function watchedRequest(action, params) {
+    return new Promise(function (resolve, reject) {
+      var bridge = new PalmServiceBridge();
+      pending.add(bridge);
+      var timer = setTimeout(function () { pending.delete(bridge); bridge.cancel(); reject(new Error('Watched timed out')); }, 25000);
+      bridge.onservicecallback = function (raw) {
+        clearTimeout(timer); pending.delete(bridge);
+        try {
+          var r = JSON.parse(raw);
+          if (!r.returnValue || r.status !== 200) {
+            var err = new Error('Watched request failed'); err.status = r.status; throw err;
+          }
+          resolve(r.data);
+        } catch (error) { reject(error); }
+      };
+      bridge.call('luna://com.aurora.watched.service/request', JSON.stringify({ action: action, params: params || {} }));
+    });
+  }
+  document.addEventListener('focusin', function (e) {
+    if (state.focus !== e.target && e.target.matches('.f')) setFocus(e.target);
+  });
+  document.addEventListener('keydown', function (e) {
+    var layer = top(); if (!layer) return;
+    if (layer.onMedia && layer.onMedia(e.keyCode)) { e.preventDefault(); return; }
+    if (e.keyCode === 461 || e.keyCode === 27) { e.preventDefault(); popLayer(layer); return; }
+    if (e.keyCode === 13 && e.target.run) { e.preventDefault(); if (!e.repeat) e.target.run(); return; }
+    var dir = {37:'left',38:'up',39:'right',40:'down'}[e.keyCode];
+    if (!dir || (e.target.tagName === 'INPUT' && (dir === 'left' || dir === 'right'))) return;
+    e.preventDefault();
+    if (layer.onKey && layer.onKey(dir)) return;
+    var current = state.focus;
+    if (!current || !layer.el.contains(current)) return setFocus(layer.el.querySelector('.f'));
+    var a = current.getBoundingClientRect(), best, score = Infinity;
+    var horizontal = dir === 'left' || dir === 'right', sign = dir === 'left' || dir === 'up' ? -1 : 1;
+    Array.prototype.forEach.call(layer.el.querySelectorAll('.f'), function (node) {
+      var b = node.getBoundingClientRect();
+      var dx = (b.left+b.right-a.left-a.right)/2, dy = (b.top+b.bottom-a.top-a.bottom)/2;
+      var step = (horizontal ? dx : dy) * sign, offset = Math.abs(horizontal ? dy : dx);
+      if (step <= 1 || !b.width || !b.height) return;
+      var distance = step + offset * 4;
+      if (distance < score) { best = node; score = distance; }
+    });
+    setFocus(best);
+  });
+  window.Aurora = { S: state, hooks: {}, el: el, button: button, pushLayer: pushLayer, popLayer: popLayer,
+    topLayer: top, setFocus: setFocus, askText: askText, watchedRequest: watchedRequest };
+})();

@@ -14,14 +14,16 @@ elif command -v wget >/dev/null 2>&1; then
 fi
 # Fallback if aurorad is not running
 L="luna-send -n 1"
+HOME_APP=com.aurora.launcher
+[ -f /media/developer/aurora/home-standalone ] && HOME_APP=com.webos.app.home
 case "$CMD" in
   back)        $L luna://com.webos.service.networkinput/sendSpecialKey '{"key":"BACK"}' ;;
   screen-off)  $L luna://com.webos.service.tvpower/power/turnOffScreen '{}' ;;
   eco)         $L luna://com.webos.settingsservice/setSystemSettings '{"category":"picture","settings":{"pictureMode":"eco"}}' ;;
   bright-zero) $L luna://com.webos.settingsservice/setSystemSettings '{"category":"picture","settings":{"backlight":0}}' ;;
   screensaver) $L luna://com.webos.applicationManager/launch '{"id":"com.webos.app.screensaver"}' ;;
-  launcher)    $L luna://com.webos.applicationManager/launch '{"id":"com.aurora.launcher"}' ;;
-  recents)     $L luna://com.webos.applicationManager/launch '{"id":"com.aurora.launcher","params":{"recents":true}}' ;;
-  control-center) $L luna://com.webos.applicationManager/launch '{"id":"com.aurora.launcher","params":{"controlCenter":true}}' ;;
+  launcher)    $L luna://com.webos.applicationManager/launch "{\"id\":\"$HOME_APP\"}" ;;
+  recents)     $L luna://com.webos.applicationManager/launch "{\"id\":\"$HOME_APP\",\"params\":{\"recents\":true}}" ;;
+  control-center) $L luna://com.webos.applicationManager/launch "{\"id\":\"$HOME_APP\",\"params\":{\"controlCenter\":true}}" ;;
   *) echo "aurorad not running and no fallback for '$CMD'" >&2; exit 1 ;;
 esac

@@ -21,7 +21,7 @@
 
   /* ------------------------------------------------------------ settings */
   var DEFAULTS = { theme: 'glass', intro: false, notifications: true, dnd: false, profiles: null, activeProfile: 'p1', fwSpeed: 'slow',
-    profilesOff: false, tvLaunchMode: 'browser', tvAppId: '', plexPlayer: 'aurora' };
+    profilesOff: false, tvLaunchMode: 'watched', tvAppId: '', plexPlayer: 'aurora' };
   // Profiles off: no profile circle next to the clock, no profile button in the control center
   function applyProfiles() { document.body.classList.toggle('noProfiles', !!cfg.profilesOff); }
   var cfg = Object.assign({}, DEFAULTS, A.load('settings', {}));
@@ -214,6 +214,8 @@
     L = A.pushLayer({ el: wrapDialog(box), onChar: type });
   }
 
+  A.askText = askText;
+
   /* ------------------------------------------------------------ list panels over the control center */
   function listPanel(title, className) {
     var box = el('div', 'panel ' + (className || ''));
@@ -250,18 +252,34 @@
     if (eco) eco.classList.toggle('on', mode === 'eco');
   };
   var picturePanel = function () {
-    var p = listPanel('Picture mode'), L;
-    (S.pic.modes || A.MODES).forEach(function (m) {
-      var r = row(A.MODE_NAMES[m] || m, m === S.pic.pictureMode ? '✓' : '', function () { A.popLayer(L); A.setMode(m); });
-      if (m === S.pic.pictureMode) r.classList.add('current');
-      p.list.appendChild(r);
-    });
-    p.list.appendChild(row('Advanced picture settings', '›', function () {
+    var p = listPanel('Picture mode'), L, last = '';
+    var advanced = row('Advanced picture settings', '›', function () {
       A.closeLayers();
       A.tryLaunch('com.palm.app.settings', { target: 'AddOptions' })
         .then(function (ok) { if (!ok) A.toast('Could not open picture settings'); });
-    }));
-    L = A.pushLayer({ el: p.box, first: '.current' });
+    });
+    function draw() {
+      var modes = S.pic.modes || A.MODES, signature = modes.join('/') + ':' + S.pic.pictureMode;
+      if (signature === last) return;
+      last = signature;
+      var focus = S.focus && S.focus.dataset.mode;
+      var focusedAdvanced = S.focus === advanced;
+      p.list.textContent = '';
+      modes.forEach(function (m) {
+        var r = row(A.MODE_NAMES[m] || m, m === S.pic.pictureMode ? '✓' : '', function () { A.popLayer(L); A.setMode(m); });
+        r.dataset.mode = m;
+        if (m === S.pic.pictureMode) r.classList.add('current');
+        p.list.appendChild(r);
+      });
+      p.list.appendChild(advanced);
+      if (L && A.topLayer() === L) A.setFocus((focusedAdvanced && advanced) ||
+        Array.prototype.find.call(p.list.children, function (node) { return focus && node.dataset.mode === focus; }) ||
+        p.list.querySelector('.current, .row'));
+    }
+    draw();
+    hooks.pictureUpdated = draw;
+    L = A.pushLayer({ el: p.box, first: '.current', onClose: function () { hooks.pictureUpdated = null; } });
+    A.refreshPicture();
   };
 
   /* ------------------------------------------------------------ screensaver: how fast the fireworks go */
@@ -687,12 +705,15 @@
   /* ------------------------------------------------------------ TV tab and PC player */
   function tvTargetPanel(after) {
     var p = listPanel('TV tab'), L;
+    p.list.appendChild(row('Watched in Aurora', cfg.tvLaunchMode === 'watched' ? '✓' : '', function () {
+      save({ tvLaunchMode: 'watched' }); A.popLayer(L); after();
+    }));
     p.list.appendChild(row('Browser', cfg.tvLaunchMode === 'browser' ? '✓' : '', function () {
       save({ tvLaunchMode: 'browser' }); A.popLayer(L); after();
     }));
     p.list.appendChild(row('Installed app', cfg.tvLaunchMode === 'app' ? '✓' : '›', function () {
       var picker = scrollPanel('Choose an app for the TV tab'), apps = S.all.filter(function (app) {
-        return !app.store && app.id !== 'com.webos.app.browser' && app.id !== 'com.aurora.watched';
+        return !app.store && app.id !== 'com.webos.app.browser';
       });
       if (!apps.length) picker.list.appendChild(el('p', 'help', 'No compatible apps are installed.'));
       apps.forEach(function (app) {
@@ -702,7 +723,8 @@
       });
       A.pushLayer({ el: picker.box });
     }));
-    L = A.pushLayer({ el: p.box, first: cfg.tvLaunchMode === 'app' ? '.row:nth-child(2)' : '.row' });
+    var selected = { watched: 1, browser: 2, app: 3 };
+    L = A.pushLayer({ el: p.box, first: '.row:nth-child(' + (selected[cfg.tvLaunchMode] || 1) + ')' });
   }
   function plexPlayerPanel(after) {
     var p = listPanel('PC player'), L;
@@ -735,8 +757,10 @@
         ['Weather location', (A.weatherPlace() || {}).city || '', function () { askWeatherPlace(function () { if (A.topLayer() === L) draw('Weather location'); }); }],
         ['Screensaver starts after', ssLabel(ssSeconds()), function () { ssTimePanel(function () { if (A.topLayer() === L) draw('Screensaver starts after'); }); }],
         ['Quick settings buttons', '›', function () { ccButtonsPanel(); }],
-        ['TV tab', cfg.tvLaunchMode === 'app' ? A.titleOf(cfg.tvAppId) : 'Browser', function () { tvTargetPanel(function () { draw('TV tab'); }); }],
+        ['TV tab', cfg.tvLaunchMode === 'app' ? A.titleOf(cfg.tvAppId) :
+          cfg.tvLaunchMode === 'browser' ? 'Browser' : 'Watched in Aurora', function () { tvTargetPanel(function () { draw('TV tab'); }); }],
         ['PC player', cfg.plexPlayer === 'plxnative' ? 'PlxNative' : 'Aurora player', function () { plexPlayerPanel(function () { draw('PC player'); }); }],
+        hooks.plexPlayerPreferences ? ['PC playback defaults', '›', hooks.plexPlayerPreferences] : null,
         ['PC libraries: order and names', '›', function () { libsPanel(); }],
         ['Restart the TV', '›', function () {
           confirmBox('Restart the TV now? It turns fully off, closes everything and starts again. Nothing is deleted.', 'Restart', function () {
@@ -765,7 +789,10 @@
     confirmUninstall: function (title, run) { confirmBox('Uninstall “' + title + '” from this TV?', 'Uninstall', run); },
     appUninstalled: function (id) {
       if (Array.isArray(cfg.ccApps)) cfg.ccApps = cfg.ccApps.filter(function (app) { return app !== id; });
-      if (id === cfg.tvAppId) { cfg.tvLaunchMode = 'browser'; cfg.tvAppId = ''; }
+      if (id === cfg.tvAppId) {
+        if (cfg.tvLaunchMode === 'app') cfg.tvLaunchMode = 'browser';
+        cfg.tvAppId = '';
+      }
       if (id === 'com.beb.plxnative') cfg.plexPlayer = 'aurora';
       A.store('settings', cfg); applyCc();
     },

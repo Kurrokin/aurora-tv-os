@@ -25,6 +25,14 @@ deploy.ps1  copies everything to the TV and installs it
 ```
 
 ## 1. Install (one time)
+
+Aurora uses the Home identity, `com.webos.app.home`, and deployment updates its files directly.
+Home shows a local preview of the selected wallpaper while the UHD image loads from the TV.
+
+The original LG Home and duplicate Aurora package were backed up on the TV under
+`/media/developer/aurora/backups/launchers-20261128`, with verified copies on the PC under
+`work/launchers-backup-20261128`. LG Home's firmware files are read-only. Aurora replaces its active entry.
+
 1. On the TV, open **Homebrew Channel → Settings** and turn on **SSH Server**. Root status must show as rooted.
 2. On the PC, run `.\deploy.ps1` from this folder and enter the TV's root SSH password when asked.
    It installs the launcher, backend, boot script and hosts block. The new Aurora loads on the next Home press.
@@ -49,6 +57,8 @@ For each button, choose **Add keybind**, enter the ID, pick **Execute**, paste t
 
 `deploy.ps1` preserves the TV's current remote bindings. To apply Aurora's button layout, run `.\deploy.ps1 -RemoteButtons`.
 Use `.\deploy.ps1 -SoundbarButton` to update just the red button.
+Use `.\deploy.ps1 -DisableMicrophoneButton` to disable the Magic Remote microphone button and preserve the other bindings.
+A short Back press on the bare Home screen opens Recently opened.
 The first existing layout is backed up to `/media/developer/aurora/keybinds-before-aurora.json`. Blue-hold Game Optimizer is enabled
 when Aurora bindings are installed. IDs come from LG's own key map on the TV, `/etc/webos-profile/common/profile_keymap.json`, or from
 lginputhook's log (`/tmp/lginput-hook-lginput2.log`, `uinput_code=N`). To give BACK back to webOS, remove "412" from `tv/keybinds.json`.
@@ -121,16 +131,28 @@ Quick settings buttons, PC libraries (order and names), Restart the TV, Search &
 ### PC (Plex) tab
 Sign in by code at plex.tv/link to browse your libraries and Continue Watching. Change library names and order in Aurora settings.
 **Aurora settings → PC player** lets you choose the built-in Aurora player or an installed PlxNative player signed in with access
-to the server. In the Aurora player, OK pauses or resumes, ◀ and ▶ seek, and ▲ opens audio, subtitles, subtitle size, quality and
-screen fit. Aurora starts in Original quality on direct connections and prefers English audio when available. Plex Relay offers
-lower-bandwidth quality options. If only the TV needs to reach its server through the LAN router,
+to the server. The Aurora player has separate controls for audio, subtitles, subtitle size, quality and screen fit.
+Open **Aurora settings → PC playback defaults** to configure the same preferences before a stream. Subtitle size uses
+a 25–125% slider or named sizes. Text subtitles render over the current stream. Image subtitles use Plex's video transcoder.
+Aurora defaults to Original quality on direct connections and prefers English audio when available. Plex Relay offers
+lower-bandwidth quality options. Files recognized as episodes in flat Torrent libraries share a show poster.
+If only the TV needs to reach its server through the LAN router,
 deploy with both `-PlexServerAddress` and `-PlexGatewayAddress` to save a route for that server on the TV.
 
-### TV shortcut
-Choose **Browser** or **Installed app** in **Aurora settings → TV tab**. Browser opens [Watched's TV page](https://watched.cx/tvui)
-in LG Web Browser using its saved site session. Installed app opens the webOS app you select.
-Aurora needs no Watched API key. For streams that support seeking, use the player's **Back 10 seconds** and
-**Forward 10 seconds** controls. Press **Home** to return to Aurora.
+### Watched and the TV tab
+
+Open **Watched** from the apps list, or choose **Aurora settings → TV tab → Installed app → Watched** to open it from the
+TV tab. Its IPK includes its own catalog service and player. Browse collections, search by title, or choose a season
+and episode. **OK** pauses or resumes, **Left** and **Right** seek ten seconds, and **Back** returns to your selection.
+The webOS port supports on-demand movies and series. Account sync and live TV are outside this release.
+
+**Watched in Aurora** opens Aurora Streaming within the launcher. The **TV** label stays in the header.
+The player menu exposes the servers and qualities returned for the title, audio tracks the TV can select, subtitles,
+subtitle size, playback speed, screen fit, sound and episode auto-advance. Public streams work without a key.
+For this integrated mode, if Watched issued you a device session token, you can put the raw token in
+`tv/watched.token` before deployment. The backend sends it to Watched. Git ignores this file.
+
+**Browser** opens the TV website using LG Web Browser’s saved session.
 
 ### Other features
 * **“hello” greeting** at start. Any key skips it; it can be turned off.

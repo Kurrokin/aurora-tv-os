@@ -192,7 +192,7 @@
 
   /* ------------------------------------------------------------ shows: episodes */
   function choose(it) {
-    if (it.type === 'show') return episodes(it);
+    if (it.type === 'show' || it.type === 'torrentShow') return episodes(it);
     play(it.key);
   }
   function episodes(show) {
@@ -206,13 +206,16 @@
     function loadEpisodes() {
       list.innerHTML = '';
       list.appendChild(el('div', 'empty', 'Loading…'));
-      api('episodes?show=' + show.key).then(function (r) {
+      var path = show.type === 'torrentShow' ? 'episodes?section=' + encodeURIComponent(P.current) + '&group=' + encodeURIComponent(show.key)
+        : 'episodes?show=' + encodeURIComponent(show.key);
+      api(path).then(function (r) {
         if (!box.isConnected) return;
         list.innerHTML = '';
         var items = r.items || [];
         items.forEach(function (ep, i) {
           var row = button('row ep', undefined, function () { play(ep.key); });
-          row.appendChild(el('span', 'rLabel', 'S' + ep.season + ' E' + ep.episode + '  ·  ' + ep.title));
+          var episode = 'S' + ep.season + (ep.episode == null ? '' : ' E' + ep.episode);
+          row.appendChild(el('span', 'rLabel', episode + (ep.title === show.title ? '' : '  ·  ' + ep.title)));
           row.appendChild(el('span', 'rValue', ep.watched ? '✓ watched' : ep.offset ? Math.round(ep.offset / 60000) + ' min in' : Math.round((ep.duration || 0) / 60000) + ' min'));
           if (i === r.next) row.classList.add('current');
           list.appendChild(row);
@@ -237,6 +240,92 @@
     return (h ? h + ':' + (m < 10 ? '0' : '') : '') + m + ':' + (x < 10 ? '0' : '') + x;
   }
   var pendingPlay = false;
+  var SIZES = [25, 50, 75, 100, 125];
+  var SIZE_NAMES = ['Very small', 'Small', 'Medium', 'Large', 'Very large'];
+  var QUALITIES = [{ id: 'original', label: 'Original' }, { id: '1080p', label: '1080p' },
+    { id: '720p', label: '720p' }, { id: '480p', label: '480p' }];
+  var LANGUAGES = [['eng', 'English'], ['heb', 'Hebrew'], ['ron', 'Romanian'], ['spa', 'Spanish'], ['fre', 'French'],
+    ['ger', 'German'], ['ita', 'Italian'], ['por', 'Portuguese'], ['rus', 'Russian'], ['jpn', 'Japanese'],
+    ['kor', 'Korean'], ['chi', 'Chinese'], ['ara', 'Arabic'], ['hin', 'Hindi']];
+  var preferences = Object.assign({ quality: 'original', subtitleSize: A.load('plexSubtitleSize', 100),
+    audioLanguage: 'eng', subtitleLanguage: 'default', subtitlePicker: 'slider',
+    screenFit: A.load('plexFill', false) ? 'Fill' : 'Fit' }, A.load('plexPlayerPreferences', {}));
+  preferences.subtitleSize = Math.max(25, Math.min(125, preferences.subtitleSize || 100));
+  function savePreference(field, value) {
+    preferences[field] = value;
+    A.store('plexPlayerPreferences', preferences);
+  }
+  function labelOf(list, id, fallback) {
+    var match = list.find(function (item) { return item.id === id; });
+    return match ? match.label : fallback;
+  }
+  function choicePanel(name, rows, run, current, onClose) {
+    var panel = el('div', 'panel pSettings'), wrap = el('div', 'gridWrap pSettingsWrap'), list = el('div', 'rows'), layer;
+    panel.appendChild(el('h3', '', name));
+    wrap.appendChild(list); panel.appendChild(wrap);
+    rows.forEach(function (option) {
+      var node = button('row', undefined, function () { run(option, layer); });
+      node.appendChild(el('span', 'rLabel', option.label));
+      if (current !== undefined && option.id === current) {
+        node.classList.add('current');
+        node.appendChild(el('span', 'rValue', '✓'));
+      } else if (option.value) node.appendChild(el('span', 'rValue', option.value));
+      list.appendChild(node);
+    });
+    layer = A.pushLayer({ el: panel, first: '.current', onClose: onClose });
+    return layer;
+  }
+  function sizeText(value) {
+    if (preferences.subtitlePicker === 'slider') return value + '%';
+    return SIZE_NAMES[Math.max(0, Math.min(4, Math.round((value - 25) / 25)))];
+  }
+  function sizePicker(value, apply, onClose) {
+    if (preferences.subtitlePicker === 'presets') {
+      var sizes = SIZES.map(function (size, i) { return { id: size, label: SIZE_NAMES[i] }; });
+      return choicePanel('Subtitle size', sizes, function (option, layer) { apply(option.id, layer); }, value, onClose);
+    }
+    var panel = el('div', 'panel pSettings'), scale = el('div', 'captionScale'), layer;
+    var readout = el('output', 'rValue'), slider = el('input', 'f');
+    slider.type = 'range'; slider.min = 25; slider.max = 125; slider.step = 5; slider.value = value;
+    slider.setAttribute('aria-label', 'Subtitle size');
+    function paint() { readout.textContent = slider.value + '%'; }
+    slider.oninput = paint;
+    slider.run = function () { apply(Number(slider.value), layer); };
+    panel.appendChild(el('h3', '', 'Subtitle size'));
+    scale.appendChild(readout); scale.appendChild(slider);
+    scale.appendChild(button('btn', 'Apply', slider.run)); panel.appendChild(scale); paint();
+    layer = A.pushLayer({ el: panel, onClose: onClose, onKey: function (dir) {
+      if (S.focus !== slider || (dir !== 'left' && dir !== 'right')) return false;
+      if (dir === 'left') slider.stepDown(); else slider.stepUp();
+      paint(); return true;
+    } });
+  }
+  function playerPreferences() {
+    var labels = { audioLanguage: 'Preferred audio', subtitleLanguage: 'Preferred subtitles',
+      quality: 'Video quality', screenFit: 'Screen fit', subtitlePicker: 'Subtitle size control', subtitleSize: 'Subtitle size' };
+    var languageOptions = LANGUAGES.map(function (x) { return { id: x[0], label: x[1] }; });
+    var serverChoice = { id: 'default', label: 'Plex default' };
+    var options = {
+      audioLanguage: [serverChoice].concat(languageOptions),
+      subtitleLanguage: [serverChoice, { id: 'off', label: 'Off' }].concat(languageOptions),
+      quality: QUALITIES, screenFit: [{ id: 'Fit', label: 'Fit' }, { id: 'Fill', label: 'Fill' }],
+      subtitlePicker: [{ id: 'slider', label: 'Percentage slider' }, { id: 'presets', label: 'Named sizes' }]
+    };
+    var layer;
+    function draw(first) {
+      layer = choicePanel('PC playback defaults', Object.keys(labels).map(function (key) {
+        return { id: key, label: labels[key], value: key === 'subtitleSize' ? sizeText(preferences[key])
+          : labelOf(options[key], preferences[key], preferences[key]) };
+      }), function (choice) {
+        var key = choice.id;
+        function apply(value, picker) { savePreference(key, value); A.popLayer(picker); A.popLayer(layer); draw(key); }
+        if (key === 'subtitleSize') sizePicker(preferences[key], apply);
+        else choicePanel(choice.label, options[key], function (value, picker) { apply(value.id, picker); }, preferences[key]);
+      });
+      if (first) A.setFocus(layer.el.querySelectorAll('.row')[Object.keys(labels).indexOf(first)]);
+    }
+    draw();
+  }
   function playback(key, options) {
     return api('play?key=' + encodeURIComponent(key), Object.assign({ localKey: window.auroraLocalKey }, options));
   }
@@ -246,8 +335,15 @@
     var sourceLayer = A.topLayer(), sourceView = S.view;
     function stillHere() { return S.view === sourceView && A.topLayer() === sourceLayer; }
     var native = A.cfg && A.cfg.plexPlayer === 'plxnative';
+    var savedTracks = A.load('plexTitleTracks', {})[key] || {};
+    var defaults = Object.assign({}, preferences);
+    if (savedTracks.audioId && savedTracks.audioId.language === preferences.audioLanguage) defaults.audioId = savedTracks.audioId.id;
+    if (savedTracks.subtitleId && savedTracks.subtitleId.language === preferences.subtitleLanguage) defaults.subtitleId = savedTracks.subtitleId.id;
     var request = native ? api('native?key=' + encodeURIComponent(key)) :
-      playback(key, { quality: 'original', subtitleSize: A.load('plexSubtitleSize', 100) });
+      playback(key, defaults).catch(function (error) {
+        if (error.status !== 400 || (!defaults.audioId && !defaults.subtitleId)) throw error;
+        return playback(key, preferences);
+      });
     request.then(function (info) {
       if (!stillHere()) return;
       if (!native) { player(info); return; }
@@ -263,6 +359,7 @@
     var video = document.createElement('video');
     video.setAttribute('playsinline', ''); video.autoplay = true;
     box.appendChild(video);
+    var captions = window.auroraCaptions(video, box);
     var ui = el('div', 'pBar'), title = el('div', 'pTitle', info.title), track = el('div', 'pTrack'), fill = el('div', 'pFill');
     var times = el('div', 'pTimes'), state = el('div', 'pState'), details = el('div', 'pDetails');
     track.appendChild(fill); ui.appendChild(title); ui.appendChild(track); ui.appendChild(times); ui.appendChild(state);
@@ -272,7 +369,21 @@
     var pauseButton = button('btn', 'Pause', toggle);
     actions.appendChild(pauseButton);
     actions.appendChild(button('btn', '+30 s', function () { seek(30); }));
-    actions.appendChild(button('btn', 'Playback settings', openSettings));
+    actions.appendChild(button('btn', 'Restart', function () { seek(-now()); }));
+    var controls = el('div', 'playerOptions');
+    var audioControl = control('Audio', function () { openChoice('Audio track', 'audioId', info.audio || []); });
+    var subtitleControl = control('Subtitles', function () {
+      openChoice('Subtitles', 'subtitleId', [{ id: '0', label: 'Off' }].concat(info.subtitles || []));
+    });
+    var sizeControl = control('Size', function () {
+      if (!changing) sizePicker(settings.subtitleSize, function (value, layer) { changePlayback('subtitleSize', value, layer); }, showUi);
+    });
+    var qualityControl = control('Quality', function () { openChoice('Video quality', 'quality', info.qualities || []); });
+    var fitControl = control('Screen', function () {
+      zoom = !zoom; video.style.objectFit = zoom ? 'cover' : 'contain';
+      savePreference('screenFit', zoom ? 'Fill' : 'Fit'); showUi();
+    });
+    actions.appendChild(controls);
     ui.appendChild(actions);
     box.appendChild(ui);
     var spinner = el('div', 'pSpin'); box.appendChild(spinner);
@@ -282,8 +393,15 @@
     var started = false, closed = false, hideT = 0, reportT = 0, watchdog = 0, lastReport = 0;
     var desiredOffset = info.offset || 0, loading = false, changing = false, failed = false;
     var settings = info.settings || { audioId: '', subtitleId: '0', quality: 'original', subtitleSize: 100 };
-    var zoom = A.load('plexFill', false);
+    var zoom = preferences.screenFit === 'Fill', pendingSwitch = null;
+    captions.size(settings.subtitleSize);
     video.style.objectFit = zoom ? 'cover' : 'contain';
+
+    function control(label, run) {
+      var node = button('btn pControl', label, run), value = el('span');
+      node.appendChild(value); controls.appendChild(node);
+      return value;
+    }
 
     function now() {
       if (loading || failed) return desiredOffset;
@@ -307,7 +425,7 @@
         if (!loading) return;
         if (mode === 'direct') fallback();
         else playbackFailed();
-      }, 15000);
+      }, 22000);
       spinner.classList.add('on');
     }
     function fallback() {
@@ -319,6 +437,16 @@
     }
     function playbackFailed() {
       if (closed) return;
+      if (pendingSwitch) {
+        var previous = pendingSwitch;
+        pendingSwitch = null; changing = false;
+        info = previous.info; settings = previous.settings; mode = previous.mode;
+        captions.size(settings.subtitleSize);
+        if (textSubtitle(settings.subtitleId)) loadCaption(settings.subtitleId).catch(function () {});
+        src(previous.at, previous.paused);
+        A.toast('Could not switch streams. Restoring playback.');
+        return;
+      }
       desiredOffset = now();
       loading = false; failed = true;
       spinner.classList.remove('on');
@@ -333,6 +461,9 @@
     video.addEventListener('canplay', function () {
       if (closed) return;
       loading = false; failed = false;
+      if (pendingSwitch) {
+        pendingSwitch.commit(); pendingSwitch = null; changing = false;
+      }
       clearTimeout(watchdog);
       spinner.classList.remove('on');
       paint();
@@ -355,13 +486,23 @@
       details.textContent = (mode === 'direct' ? 'Direct Play' : 'Plex stream') + ' · ' +
         labelOf(info.qualities || [], settings.quality, 'Original') + (info.relay ? ' · Plex Relay' : '');
       pauseButton.textContent = failed ? 'Retry' : video.paused ? 'Play' : 'Pause';
-      state.textContent = failed ? 'Playback failed · OK retries · ▲ settings' : '◀ 10 s · OK ' + (video.paused ? 'plays' : 'pauses') + ' · 30 s ▶ · ▲ settings';
+      state.textContent = failed ? 'Playback failed · Select Retry' : '';
+      audioControl.textContent = labelOf(info.audio || [], settings.audioId, 'Default');
+      subtitleControl.textContent = labelOf(info.subtitles || [], settings.subtitleId, 'Off');
+      sizeControl.textContent = sizeText(settings.subtitleSize);
+      qualityControl.textContent = labelOf(info.qualities || [], settings.quality, 'Original');
+      fitControl.textContent = zoom ? 'Fill' : 'Fit';
     }
     function showUi() {
       if (closed) return;
-      ui.classList.remove('hide'); paint();
+      ui.classList.remove('hide'); box.classList.add('controlsVisible'); paint();
       clearTimeout(hideT);
-      hideT = setTimeout(function () { if (!video.paused && !failed && A.topLayer() === L) ui.classList.add('hide'); }, 3500);
+      hideT = setTimeout(function () {
+        if (!video.paused && !failed && A.topLayer() === L) {
+          ui.classList.add('hide'); box.classList.remove('controlsVisible');
+          A.setFocus(pauseButton);
+        }
+      }, 5000);
     }
     function toggle() {
       if (failed) return src(desiredOffset, false);
@@ -376,66 +517,71 @@
       else src(to, video.paused && !failed);
       showUi();
     }
-    function choicePanel(name, rows, run, current) {
-      var panel = el('div', 'panel pSettings'), wrap = el('div', 'gridWrap pSettingsWrap'), list = el('div', 'rows'), layer;
-      panel.appendChild(el('h3', '', name));
-      wrap.appendChild(list); panel.appendChild(wrap);
-      rows.forEach(function (option) {
-        var node = button('row', undefined, function () { run(option, layer); });
-        node.appendChild(el('span', 'rLabel', option.label));
-        if (current !== undefined && option.id === current) {
-          node.classList.add('current');
-          node.appendChild(el('span', 'rValue', '✓'));
-        } else if (option.value) node.appendChild(el('span', 'rValue', option.value));
-        list.appendChild(node);
-      });
-      layer = A.pushLayer({ el: panel, first: '.current', onClose: showUi });
+    function textSubtitle(id) {
+      return (info.subtitles || []).some(function (track) { return track.id === id && track.text; });
     }
-    function labelOf(list, id, fallback) {
-      var match = list.filter(function (item) { return item.id === id; })[0];
-      return match ? match.label : fallback;
+    function loadCaption(id) {
+      return api('subtitle?key=' + encodeURIComponent(info.key), { localKey: window.auroraLocalKey, id: id })
+        .then(function (result) { if (!closed) return captions.set(result.text); });
+    }
+    function openChoice(label, field, options) {
+      if (closed || changing || !options.length) return;
+      showUi();
+      choicePanel(label, options, function (option, layer) { changePlayback(field, option.id, layer); }, settings[field], showUi);
     }
     function changePlayback(field, value, layer) {
       if (changing) return;
-      if (settings[field] === value) return A.popLayer(layer);
+      A.popLayer(layer);
+      if (settings[field] === value) return;
       changing = true;
+      function remember() {
+        if (field === 'audioId' || field === 'subtitleId') {
+          var isAudio = field === 'audioId';
+          var track = (isAudio ? info.audio : info.subtitles).find(function (item) { return item.id === value; });
+          var language = track && track.code;
+          if (language || value === '0') savePreference(isAudio ? 'audioLanguage' : 'subtitleLanguage', language || 'off');
+          var overrides = A.load('plexTitleTracks', {});
+          overrides[info.key] = Object.assign({}, overrides[info.key]);
+          overrides[info.key][field] = { id: value, language: preferences[isAudio ? 'audioLanguage' : 'subtitleLanguage'] };
+          var keys = Object.keys(overrides);
+          if (keys.length > 160) delete overrides[keys[0]];
+          A.store('plexTitleTracks', overrides);
+        } else savePreference(field, value);
+        showUi();
+      }
+      var previousIsBurned = settings.subtitleId !== '0' && !textSubtitle(settings.subtitleId);
+      if (field === 'subtitleSize' && !previousIsBurned) {
+        settings.subtitleSize = value; captions.size(value); remember(); changing = false;
+        return;
+      }
+      var nextSoft = field === 'subtitleId' && textSubtitle(value);
+      var loadSoft = nextSoft ? loadCaption(value) : Promise.resolve();
+      if (field === 'subtitleId' && !previousIsBurned && (value === '0' || nextSoft)) {
+        loadSoft.then(function () {
+          if (closed) return;
+          if (!nextSoft) captions.clear();
+          settings.subtitleId = value; remember();
+        }).catch(function () { if (!closed) A.toast('Could not load that subtitle'); })
+          .then(function () { changing = false; });
+        return;
+      }
       var next = Object.assign({}, settings);
       next[field] = value;
-      playback(info.key, next).then(function (updated) {
+      loadSoft.then(function () { return playback(info.key, next); }).then(function (updated) {
         if (closed) return;
         var at = now(), paused = video.paused && !failed;
+        pendingSwitch = { info: info, settings: settings, mode: mode, at: at, paused: paused, commit: remember };
         info = updated; settings = updated.settings;
-        if (field === 'subtitleSize') A.store('plexSubtitleSize', settings.subtitleSize);
+        captions.size(settings.subtitleSize);
+        if (!textSubtitle(settings.subtitleId)) captions.clear();
         mode = info.direct ? 'direct' : 'hls';
-        if (S.layers.indexOf(layer) >= 0) A.popLayer(layer);
-        if (A.topLayer() && A.topLayer() !== L && A.topLayer().el.classList.contains('pSettings')) A.popLayer();
         src(at, paused); showUi();
-      }).catch(function () { if (!closed) A.toast('Could not change playback settings'); })
-        .then(function () { changing = false; });
+      }).catch(function () {
+        if (!closed) A.toast('Could not change playback settings');
+        changing = false;
+      });
     }
-    function openSettings() {
-      if (closed || changing || A.topLayer() !== L) return;
-      showUi();
-      var audio = info.audio || [], subtitles = [{ id: '0', label: 'Off' }].concat(info.subtitles || []);
-      var qualities = info.qualities || [], rows = [];
-      function add(label, field, options, fallback) {
-        if (!options.length) return;
-        rows.push({ label: label, value: labelOf(options, settings[field], fallback), open: function () {
-          choicePanel(label, options, function (option, layer) { changePlayback(field, option.id, layer); }, settings[field]);
-        } });
-      }
-      add('Audio track', 'audioId', audio, 'Default');
-      add('Subtitles', 'subtitleId', subtitles, 'Off');
-      if (subtitles.length > 1) add('Subtitle size', 'subtitleSize',
-        [75, 100, 125, 150, 200].map(function (size) { return { id: size, label: size + '%' }; }), '100%');
-      add('Video quality', 'quality', qualities, 'Original');
-      rows.push({ label: 'Screen fit', value: zoom ? 'Fill' : 'Fit', open: function (layer) {
-        zoom = !zoom; video.style.objectFit = zoom ? 'cover' : 'contain';
-        A.store('plexFill', zoom); A.popLayer(layer); openSettings();
-      } });
-      rows.push({ label: 'Restart from beginning', open: function (layer) { A.popLayer(layer); seek(-now()); } });
-      choicePanel('Playback settings', rows, function (option, layer) { option.open(layer); });
-    }
+
     function report(st, at) {
       lastReport = Date.now();
       api('progress', { key: info.key, state: st, time: Math.round((at !== undefined ? at : now()) * 1000), duration: info.duration || 0 }).catch(function () {});
@@ -444,6 +590,7 @@
       if (closed) return;
       closed = true;
       clearTimeout(hideT); clearTimeout(watchdog); clearInterval(reportT);
+      captions.clear();
       document.removeEventListener('visibilitychange', onVisibility);
       if (started) report('stopped', at);
       try { video.pause(); video.removeAttribute('src'); video.load(); } catch (e) { /* gone */ }
@@ -458,13 +605,32 @@
     }, 10000);
 
     L = A.pushLayer({ el: box, first: '.pActions .btn:nth-child(2)', onClose: function () { if (!closed) close(); },
+      onMedia: function (key) {
+        if (key === 415) video.play().catch(function () {});
+        else if (key === 19) video.pause();
+        else if (key === 412 || key === 417) seek(key === 412 ? -10 : 30);
+        else if (key === 413) close(); else return false;
+        return true;
+      },
       onBack: function () { close(); return true; },
       onKey: function (dir) {
-        if (dir === 'left') seek(-10); else if (dir === 'right') seek(30);
-        else if (dir === 'up') openSettings(); else showUi();
-        return true;
+        if (ui.classList.contains('hide')) {
+          A.setFocus(pauseButton);
+          if (dir === 'left') seek(-10);
+          else if (dir === 'right') seek(30);
+          else if (dir === 'up') { showUi(); A.setFocus(audioControl.parentNode); }
+          else showUi();
+          return true;
+        }
+        showUi();
+        if (dir === 'up' && !controls.contains(S.focus)) { A.setFocus(audioControl.parentNode); return true; }
+        if (dir === 'down' && controls.contains(S.focus)) { A.setFocus(pauseButton); return true; }
+        return false;
       } });
     src(info.offset || 0, false);
+    if (textSubtitle(settings.subtitleId)) loadCaption(settings.subtitleId).catch(function () {
+      if (!closed) A.toast('Could not load that subtitle');
+    });
     showUi();
   }
 
@@ -482,5 +648,6 @@
   A.hooks.plexSynced = function () { P.loadedAt = 0; };
   // new order or names from launcher settings: redraw the header (and open the new first library on the next visit)
   A.hooks.plexLibsChanged = function () { if (P.sections.length && view.querySelector('.plexBar')) render(); };
+  A.hooks.plexPlayerPreferences = playerPreferences;
   A.plex = { enter: enter, play: play };
 })();

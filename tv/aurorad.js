@@ -56,6 +56,7 @@ function writeJSON(file, obj) {
   fs.renameSync(tmp, file);
 }
 const cfg = Object.assign({}, DEFAULTS, readJSON(CFG_FILE, {}));
+if (fs.existsSync(path.join(BASE, 'home-standalone'))) cfg.launcherId = 'com.webos.app.home';
 cfg.weather = Object.assign({}, DEFAULTS.weather, cfg.weather || {});
 
 function log() {
@@ -99,7 +100,7 @@ function saveSettings(change) {
   Object.keys(SETTING_TYPES).forEach(function (k) {
     if (typeof change[k] === SETTING_TYPES[k] && change[k] !== null) settings[k] = change[k];
   });
-  if (settings.tvLaunchMode !== 'app' && settings.tvLaunchMode !== 'browser') delete settings.tvLaunchMode;
+  if (!['app', 'browser', 'watched'].includes(settings.tvLaunchMode)) delete settings.tvLaunchMode;
   if (settings.tvAppId && !/^[\w.-]{1,180}$/.test(settings.tvAppId)) delete settings.tvAppId;
   if (settings.plexPlayer !== 'aurora' && settings.plexPlayer !== 'plxnative') delete settings.plexPlayer;
   if (settings.weather && !validWeather(settings.weather)) delete settings.weather;
@@ -200,14 +201,18 @@ function rawMode(base, prefix) {
   if (!prefix) return base === 'standard' ? 'normal' : base;
   return prefix + base.charAt(0).toUpperCase() + base.slice(1);
 }
-let validModes = null;                  // the picture-mode names this TV accepts (read once)
-async function knownModes() {
-  if (validModes) return validModes;
+function pictureModeRange(raw) {
+  return /^dolbyHdr/.test(raw) ? 'dolbyHdr' : /^hdr/.test(raw) ? 'hdr' : '';
+}
+const pictureModesByRange = new Map();
+async function knownModes(prefix) {
+  const cached = pictureModesByRange.get(prefix);
+  if (cached && Date.now() - cached.at < 15000) return cached.names;
   const r = await luna('luna://com.webos.settingsservice/getSystemSettingDesc', { category: 'picture', keys: ['pictureMode'] });
   const v = r && r.results && r.results[0] && r.results[0].values;
   const list = (v && (v.arrayExt || v.array)) || [];
   const names = list.map(function (x) { return typeof x === 'string' ? x : x && x.active !== false && x.value; }).filter(Boolean);
-  if (names.length) validModes = names;
+  if (names.length) pictureModesByRange.set(prefix, { names: names, at: Date.now() });
   return names;
 }
 async function getGameOptimizer() {
@@ -227,20 +232,24 @@ async function getPicturePreset() {
   const r = await luna('luna://com.webos.settingsservice/getSystemSettings',
     { category: 'picture', keys: ['backlight', 'pictureMode'] });
   const s = (r && r.settings) || {};
-  const prefix = rangePrefix(r && r.dimension);
-  const known = await knownModes();
-  const modes = ['standard', 'eco', 'cinema', 'filmMaker', 'game', 'sports', 'vivid'].filter(function (mode) {
-    return !known.length || known.indexOf(rawMode(mode, prefix)) >= 0;
-  });
-  return { backlight: parseInt(s.backlight, 10), pictureMode: baseMode(s.pictureMode), raw: s.pictureMode || '',
+  const raw = s.pictureMode || '';
+  const prefix = raw ? pictureModeRange(raw) : rangePrefix(r && r.dimension);
+  const known = await knownModes(prefix);
+  const accepted = known.filter(mode => pictureModeRange(mode) === prefix).map(baseMode);
+  const preferred = ['standard', 'eco', 'cinema', 'filmMaker', 'game', 'sports', 'vivid'];
+  const modes = accepted.length ? preferred.filter(mode => accepted.includes(mode)).concat(accepted.filter(mode => !preferred.includes(mode))) :
+    preferred.filter(mode => prefix !== 'dolbyHdr' || !['eco', 'sports'].includes(mode));
+  const current = baseMode(raw);
+  if (current && modes.indexOf(current) < 0) modes.push(current);
+  return { backlight: parseInt(s.backlight, 10), pictureMode: current, raw: raw,
     range: prefix === 'dolbyHdr' ? 'dolby' : prefix || 'sdr', modes: modes };
 }
 // `mode` is a base name (eco, cinema...); returns {returnValue:false} without changing anything if this picture lacks it
 async function setPictureMode(mode, quiet) {
   const pic = await getPicturePreset();
   const prefix = pic.range === 'dolby' ? 'dolbyHdr' : pic.range === 'hdr' ? 'hdr' : '';
-  const raw = rawMode(baseMode(mode), prefix);
-  const known = await knownModes();
+  const known = await knownModes(prefix);
+  const raw = known.find(value => pictureModeRange(value) === prefix && baseMode(value) === baseMode(mode)) || rawMode(baseMode(mode), prefix);
   if (known.length && known.indexOf(raw) < 0) {
     log('picture mode', mode, 'is not available for', pic.range, 'pictures');
     if (!quiet) toast('No ' + mode + ' mode for this picture', true);
@@ -330,6 +339,14 @@ const CC_APP = 'com.aurora.cc';        // the control center, recents and firewo
 const HOME_ID = 'com.webos.app.home';
 let homeTaken = false;                  // set by the home takeover once sam runs Aurora as Home
 function launcherId() { return homeTaken ? HOME_ID : cfg.launcherId; }
+async function prepareHomeOnHdmi() {
+  if (!homeTaken || !/^com\.webos\.app\.hdmi\d+$/.test(fgApp)) return;
+  const before = fgApp;
+  const state = await luna('luna://com.webos.applicationManager/running', {}, 3000);
+  if (fgApp !== before || !Array.isArray(state.running) || state.running.some(app => app.id === HOME_ID)) return;
+  await luna('luna://com.webos.applicationManager/launch',
+    { id: HOME_ID, preload: 'full', launchHidden: true, noSplash: true, spinner: false });
+}
 function isLauncher(id) { return id === cfg.launcherId || (homeTaken && id === HOME_ID); }
 // Apps that show something live: Aurora never jumps in front of these by itself (boot launch, deploys)
 const LIVE_APPS = /^com\.webos\.app\.(hdmi|livetv|externalinput|tvpassthrough|camera|screensaver)/;
@@ -586,6 +603,9 @@ subscribe('luna://com.webos.applicationManager/getForegroundAppInfo', {}, functi
   if (m.appId === CC_APP) return;      // the control-center overlay sits on top: the app below is still the one in front
   const prev = fgApp;
   fgApp = m.appId;
+  if (/^com\.webos\.app\.hdmi\d+$/.test(fgApp)) {
+    setTimeout(() => prepareHomeOnHdmi().catch(err => log('Home preload:', err.message)), 1500);
+  }
   // during a BACK hold that opened Recently opened: note it if something else takes the screen (logged, to see what webOS does)
   if (backDown && holdOpened) {
     log('during the BACK hold:', prev || '?', '->', fgApp, '(' + (Date.now() - holdOpened) + ' ms after opening recent apps)');
@@ -631,7 +651,7 @@ async function automaticScreensaver(expectedApp) {
     luna('luna://com.webos.media/getForegroundAppInfo', {}, 3000),
     luna('luna://com.webos.media/getActivePipelines', {}, 3000)
   ]);
-  if (!mediaIdle(results[0], results[1])) return;
+  if (!mediaIdle(results[0], results[1], expectedApp)) return;
   const current = await luna('luna://com.webos.applicationManager/getForegroundAppInfo', {}, 3000);
   if (current.returnValue !== true || current.appId !== expectedApp || fgApp !== expectedApp) return;
   if (fwApp || screenOffLatch || !idleSecs() || Date.now() - lastInput < idleSecs() * 1000) return;
@@ -702,7 +722,8 @@ async function uninstallApp(id) {
       const dock = readJSON(DOCK_FILE, null);
       if (Array.isArray(dock)) writeJSON(DOCK_FILE, dock.filter(function (item) { return item !== id; }));
       if (Array.isArray(settings.ccApps)) saveSettings({ ccApps: settings.ccApps.filter(function (item) { return item !== id; }) });
-      if (id === settings.tvAppId) saveSettings({ tvLaunchMode: 'browser', tvAppId: '' });
+      if (id === settings.tvAppId) saveSettings(settings.tvLaunchMode === 'app' ?
+        { tvLaunchMode: 'browser', tvAppId: '' } : { tvAppId: '' });
       if (id === 'com.beb.plxnative' && settings.plexPlayer === 'plxnative') saveSettings({ plexPlayer: 'aurora' });
       recent = recent.filter(function (item) { return item !== id; }); state.recent = recent; saveState();
       log('uninstalled app', id);
@@ -809,6 +830,45 @@ function get(url, asBuffer, redirects, headers) {
 
 // wpMeta = what is on screen now; wpList = recent Bing images (newest first)
 let wpMeta = readJSON(path.join(WP_DIR, 'meta.json'), null);
+// A packaged local image is available before the daemon or network answers a cold page load.
+async function publishWallpaper() {
+  if (!wpMeta || !fs.existsSync(wpMeta.file)) return;
+  const meta = wpMeta;
+  if (!/^\d{8}$/.test(meta.date)) return;
+  const previewFile = path.join(WP_DIR, meta.date + '.preview.jpg');
+  const splashFile = path.join(WP_DIR, meta.date + '.splash.png');
+  let preview;
+  try {
+    if (!fs.existsSync(previewFile) || !fs.existsSync(splashFile)) {
+      await new Promise((resolve, reject) => cp.execFile('python3',
+        [path.join(BASE, 'wallpaper.py'), meta.file, previewFile, splashFile],
+        { timeout: 30000 }, err => err ? reject(err) : resolve()));
+    }
+    preview = fs.readFileSync(previewFile);
+  } catch (err) { log('wallpaper preview:', err.message); }
+  if (wpMeta !== meta) return;
+  const dirs = [path.join(BASE, 'home-app'), '/media/developer/apps/usr/palm/applications/com.aurora.launcher'];
+  dirs.forEach(function (dir) {
+    if (!fs.existsSync(path.join(dir, 'index.html'))) return;
+    try {
+      const image = path.join(dir, 'wallpaper-local.jpg'), css = path.join(dir, 'wallpaper-local.css');
+      fs.copyFileSync(meta.file, image + '.tmp');
+      fs.renameSync(image + '.tmp', image);
+      if (fs.existsSync(splashFile)) {
+        const splash = path.join(dir, 'wallpaper-splash.png');
+        fs.copyFileSync(splashFile, splash + '.tmp');
+        fs.renameSync(splash + '.tmp', splash);
+      }
+      const background = preview ? 'url("data:image/jpeg;base64,' + preview.toString('base64') + '")' :
+        'url("wallpaper-local.jpg?d=' + meta.date + '")';
+      fs.writeFileSync(css + '.tmp', ':root{--wallpaper-day:' + meta.date + '}#bg{background:' + background + ' center/cover}\n');
+      fs.renameSync(css + '.tmp', css);
+    } catch (err) { log('local wallpaper:', err.message); }
+  });
+  fs.readdirSync(WP_DIR).filter(name => /^\d{8}\.(preview\.jpg|splash\.png)$/.test(name) &&
+    name.slice(0, 8) !== meta.date && !fs.existsSync(path.join(WP_DIR, name.slice(0, 8) + '.uhd.jpg')))
+    .forEach(name => fs.unlinkSync(path.join(WP_DIR, name)));
+}
 let wpList = readJSON(path.join(WP_DIR, 'list.json'), []);
 
 async function fetchBingList() {
@@ -868,6 +928,7 @@ function jpegSize(b) {
 /* Only Bing's 4K picture (UHD, 3840 pixels wide or more), never a smaller one: if Bing has no 4K file for a day, that day's
  * picture is skipped and the current wallpaper stays. 4K files are named <date>.uhd.jpg (older 1080p ones are removed). */
 const WP_MIN_WIDTH = 3840;
+publishWallpaper().catch(err => log('startup wallpaper:', err.message));
 async function useWallpaper(item, pinned) {
   fs.mkdirSync(WP_DIR, { recursive: true });
   const file = path.join(WP_DIR, item.id + '.uhd.jpg');
@@ -880,6 +941,7 @@ async function useWallpaper(item, pinned) {
   wpMeta = { date: item.id, file: file, title: item.title, copyright: item.copyright,
     pinned: !!pinned, latest: wpList.length ? wpList[0].id : item.id };
   writeJSON(path.join(WP_DIR, 'meta.json'), wpMeta);
+  publishWallpaper().catch(err => log('wallpaper launch image:', err.message));
   // keep the current image plus the 4 newest 4K ones; the old 1080p files go
   const keep = {}; keep[item.id + '.uhd.jpg'] = 1;
   fs.readdirSync(WP_DIR).filter(function (f) { return /^\d{8}\.jpg$/.test(f); })
@@ -933,6 +995,7 @@ setInterval(updateWallpaper, 10 * 60 * 1000);
 
 /* ---------------------------------------------------------- movie / show info */
 const media = require('./media')({ base: BASE, get: get, region: cfg.tmdbRegion, apiBase: process.env.AURORA_TMDB_API });
+const watched = require('./watched')(BASE);
 
 /* ---------------------------------------------------------- privacy: ad & telemetry blocker, privacy switches, background services
  * Ported from Glasshouse (MIT), see THIRD_PARTY_NOTICES.md. A failure here must never stop the launcher backend. */
@@ -999,6 +1062,10 @@ const COMMANDS = {
   'launcher': async function () {
     if (fwApp === CC_APP) await stopScreensaver();
     return launch(launcherId(), { home: true });
+  },
+  'prepare-home': async function () {
+    await prepareHomeOnHdmi();
+    return { ok: true };
   },
   'recents': function () { return openRecents(false); },
   // For a remote button: Aurora's control center when Aurora is in front, otherwise the TV settings
@@ -1163,6 +1230,12 @@ const server = http.createServer(async function (req, res) {
     }
     if (u.pathname === '/volume') return send(res, 200, await getVolume());
     if (u.pathname === '/wifi') return send(res, 200, { networks: await listNetworks() });
+    if (u.pathname.startsWith('/watched/') && req.method === 'POST') {
+      const body = await readBody(req);
+      if (!authorizedApp(body)) return send(res, 403, { error: 'Launcher authorization required' });
+      const out = await watched(u.pathname.slice('/watched/'.length), body);
+      return send(res, out[0], out[1]);
+    }
     if (u.pathname.indexOf('/media/') === 0) {
       const out = await media(u.pathname, Object.fromEntries(u.searchParams));
       return send(res, out[0], out[1]);
@@ -1201,7 +1274,9 @@ const server = http.createServer(async function (req, res) {
     if (u.pathname.indexOf('/plex/') === 0) {
       if (!plex) return send(res, 503, { error: 'plex module not running' });
       const b = req.method === 'POST' ? (await readBody(req) || {}) : null;
-      if (u.pathname === '/plex/play' && !authorizedApp(b)) return send(res, 403, { error: 'Launcher authorization required' });
+      if ((u.pathname === '/plex/play' || u.pathname === '/plex/subtitle') && !authorizedApp(b)) {
+        return send(res, 403, { error: 'Launcher authorization required' });
+      }
       const out = await plex.handle(u.pathname.slice(6), Object.fromEntries(u.searchParams), b);
       return send(res, out[0], out[1]);
     }
@@ -1245,7 +1320,10 @@ if (cfg.launchLauncherOnBoot && process.argv.indexOf('--boot') >= 0) {
   // an app: the TV may have gone back to the last input by itself, and a deploy also starts aurorad with --boot.
   setTimeout(async function () {
     const fg = fgApp || (await luna('luna://com.webos.applicationManager/getForegroundAppInfo', {}, 3000)).appId || '';
-    if (fg && !isLauncher(fg) && fg !== HOME_ID) { log('boot: ' + fg + ' is in front, not opening Aurora'); return; }
+    if (fg && !isLauncher(fg) && fg !== HOME_ID) {
+      await prepareHomeOnHdmi();
+      return;
+    }
     launch(launcherId(), { home: true });
   }, 25000);
 }

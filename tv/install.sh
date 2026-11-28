@@ -6,13 +6,15 @@ BASE=/media/developer/aurora
 mkdir -p "$BASE" /var/lib/webosbrew/init.d
 node --check "$SRC/tv/aurorad.js" || { echo "aurorad.js has a syntax error - nothing changed"; exit 1; }
 node --check "$SRC/tv/media.js" || { echo "media.js has a syntax error - nothing changed"; exit 1; }
+node --check "$SRC/tv/watched.js" || exit 1
 node --check "$SRC/tv/privacy.js" || { echo "privacy.js has a syntax error - nothing changed"; exit 1; }
 node --check "$SRC/tv/services.js" || { echo "services.js has a syntax error - nothing changed"; exit 1; }
 node --check "$SRC/tv/plex.js" || { echo "plex.js has a syntax error - nothing changed"; exit 1; }
 node --check "$SRC/tv/home.js" || { echo "home.js has a syntax error - nothing changed"; exit 1; }
 node --check "$SRC/tv/idle.js" || { echo "idle.js has a syntax error - nothing changed"; exit 1; }
 cp "$SRC/tv/aurorad.js" "$SRC/tv/media.js" "$SRC/tv/tvctl.sh" "$SRC/tv/hosts-block.txt" "$SRC/tv/plex.js" "$SRC/tv/home.js" "$BASE/"
-cp "$SRC/tv/idle.js" "$BASE/"
+cp "$SRC/tv/idle.js" "$SRC/tv/watched.js" "$BASE/"
+cp "$SRC/tv/wallpaper.py" "$BASE/"
 # Privacy: ad & telemetry blocker, privacy switches, background services (ported from Glasshouse, MIT)
 cp "$SRC/tv/privacy.js" "$SRC/tv/services.js" "$SRC/tv/privacyctl.sh" "$BASE/"
 chmod +x "$BASE/privacyctl.sh"
@@ -24,6 +26,11 @@ else
 fi
 # Your own TMDB key for search and Cinema Mode (optional, never committed)
 if [ -f "$SRC/tv/tmdb.key" ]; then tr -d '\r\n' < "$SRC/tv/tmdb.key" > "$BASE/tmdb.key"; chmod 600 "$BASE/tmdb.key"; fi
+if [ -f "$SRC/tv/watched.token" ]; then
+  (umask 077; cat "$SRC/tv/watched.token" > "$BASE/watched.token.new")
+  mv "$BASE/watched.token.new" "$BASE/watched.token"
+  rm -f "$SRC/tv/watched.token"
+fi
 # Copied only, never run from here: debloating is a separate, manual step
 cp "$SRC/tv/debloat.sh" "$SRC/tv/debloat.conf" "$BASE/"
 [ -f "$BASE/config.json" ] && cp "$BASE/config.json" "$BASE/config.json.bak"
@@ -57,12 +64,37 @@ fs.writeFileSync(file + '.tmp', JSON.stringify(bindings, null, 2) + '\n', { mode
 fs.renameSync(file + '.tmp', file);
 NODE
 fi
+if [ "${AURORA_MIC_BUTTON:-0}" = 1 ]; then
+  mkdir -p /home/root/.config/lginputhook
+  node - "$BASE" <<'NODE'
+const fs = require('fs');
+const file = '/home/root/.config/lginputhook/keybinds.json';
+const backup = process.argv[2] + '/keybinds-before-microphone.json';
+const exists = fs.existsSync(file);
+const bindings = exists ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
+if (exists && !fs.existsSync(backup)) fs.copyFileSync(file, backup);
+bindings['428'] = { action: 'ignore' };
+fs.writeFileSync(file + '.tmp', JSON.stringify(bindings, null, 2) + '\n', { mode: 0o600 });
+fs.renameSync(file + '.tmp', file);
+NODE
+fi
 cp "$SRC/tv/init.d/aurora" /var/lib/webosbrew/init.d/aurora
 chmod +x /var/lib/webosbrew/init.d/aurora
 
 # Install the launcher, overlay and Watched entry point.
+# A consolidated installation keeps Aurora directly under the Home identity.
+if [ -f "$BASE/home-standalone" ]; then
+  cp -r "$SRC/app/." "$BASE/home-app/"
+  node - "$BASE" <<'NODE'
+const fs = require('fs'), base = process.argv[2];
+const home = require(base + '/home');
+const instance = home();
+fs.writeFileSync(base + '/home-app/appinfo.json', JSON.stringify(instance.manifest(), null, 2) + '\n');
+NODE
+fi
 for IPK in "$SRC"/dist/*.ipk; do
   APPID=$(basename "$IPK" | sed 's/_.*//')
+  if [ -f "$BASE/home-standalone" ] && [ "$APPID" = com.aurora.launcher ]; then continue; fi
   echo "Installing $APPID ..."
   # Keep the subscription alive through "installed", then close it explicitly.
   cp "$IPK" /tmp/aurora.ipk
@@ -99,7 +131,8 @@ if (!/^[a-f0-9]{64}$/.test(key || '')) {
   fs.writeFileSync(keyFile, key, { mode: 0o600 });
 }
 fs.chmodSync(keyFile, 0o600);
-const app = '/media/developer/apps/usr/palm/applications/com.aurora.launcher/app-local.js';
+const app = fs.existsSync(path.join(process.argv[2], 'home-standalone')) ?
+  path.join(process.argv[2], 'home-app', 'app-local.js') : '/media/developer/apps/usr/palm/applications/com.aurora.launcher/app-local.js';
 fs.writeFileSync(app, 'window.auroraLocalKey = ' + JSON.stringify(key) + ';\n');
 NODE
 
@@ -128,6 +161,9 @@ case "$FG" in
     curl -s -m 5 http://127.0.0.1:7777/cmd/launcher >/dev/null
     echo "Aurora reopened with the new version." ;;
   *)
+    case "$FG" in
+      com.webos.app.hdmi[1-4]) curl -s -m 5 http://127.0.0.1:7777/cmd/prepare-home >/dev/null || true ;;
+    esac
     echo "$FG is on screen: left alone. The new Aurora opens with the next Home press." ;;
 esac
 rm -rf "$SRC"

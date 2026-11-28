@@ -3,14 +3,15 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const createPlex = require('../tv/plex');
 
-function fixture({ relay = false, englishFirst = true, subtitles = false } = {}) {
+function fixture({ relay = false, englishFirst = true, subtitles = false, text = false } = {}) {
   const requests = [];
   const english = { id: 2, streamType: 2, languageCode: 'eng', label: 'English' };
   const japanese = { id: 3, streamType: 2, languageCode: 'jpn', label: 'Japanese' };
   const first = englishFirst ? english : japanese;
   first.selected = true;
   const streams = [first, englishFirst ? japanese : english,
-    { id: 4, streamType: 3, displayTitle: 'English SDH', selected: subtitles }];
+    { id: 4, streamType: 3, displayTitle: 'English SDH', selected: subtitles,
+      codec: text ? 'srt' : 'pgs', key: text ? '/library/streams/4' : undefined }];
   const plex = createPlex({
     fs: { readFileSync: () => JSON.stringify({
       clientId: 'test', token: 'test', server: { uri: 'https://plex.example', token: 'test', local: !relay, relay }
@@ -18,6 +19,9 @@ function fixture({ relay = false, englishFirst = true, subtitles = false } = {})
     fetch: async (url, options) => {
       const parsed = new URL(url);
       if (options.method === 'PUT') requests.push(parsed);
+      else if (parsed.pathname === '/library/streams/4.srt') {
+        return new Response('1\n00:00:01,000 --> 00:00:02,000\nHello');
+      }
       else {
         assert.equal(parsed.pathname, '/library/metadata/10');
         return new Response(JSON.stringify({ MediaContainer: { Metadata: [{
@@ -31,7 +35,8 @@ function fixture({ relay = false, englishFirst = true, subtitles = false } = {})
     },
     log: () => {}
   });
-  return { requests, play: options => plex.handle('play', { key: '10' }, options) };
+  return { requests, play: options => plex.handle('play', { key: '10' }, options),
+    subtitle: id => plex.handle('subtitle', { key: '10' }, { id }) };
 }
 
 test('Original uses the file and keeps Plex resume position', async () => {
@@ -73,9 +78,22 @@ test('turns off a selected subtitle and rejects tracks from outside the file', a
   const p = fixture({ subtitles: true });
   const [, play] = await p.play({ subtitleId: '0' });
   assert.equal(p.requests[0].searchParams.get('subtitleStreamID'), '0');
-  assert.equal(new URL(play.hls).searchParams.has('subtitles'), false);
+  assert.equal(new URL(play.hls).searchParams.get('subtitles'), 'none');
   assert.equal((await p.play({ audioId: '999' }))[0], 400);
   assert.equal(p.requests.length, 1);
+});
+
+test('text subtitles and small sizes keep Original playback without burning', async () => {
+  const p = fixture({ text: true });
+  const [status, play] = await p.play({ subtitleId: '4', subtitleSize: 25 });
+  assert.equal(status, 200);
+  assert.ok(play.direct);
+  assert.equal(play.settings.subtitleSize, 25);
+  assert.equal(play.subtitles[0].text, true);
+  assert.equal(new URL(play.hls).searchParams.get('subtitleStreamID'), '0');
+  assert.equal(p.requests.length, 0);
+  assert.match((await p.subtitle('4'))[1].text, /Hello/);
+  assert.equal((await p.subtitle('999'))[0], 404);
 });
 
 test('Plex Relay offers lower-bandwidth modes', async () => {
@@ -84,4 +102,30 @@ test('Plex Relay offers lower-bandwidth modes', async () => {
   assert.equal(play.settings.quality, '720p');
   assert.equal(play.direct, null);
   assert.equal(new URL(play.hls).searchParams.get('maxVideoBitrate'), '2000');
+});
+
+test('Torrent poster pagination groups episodes before slicing and preserves episode order', async () => {
+  const entries = [
+    { ratingKey: '12', type: 'episode', title: 'Second', grandparentTitle: 'Example', parentIndex: 1, index: 2 },
+    { ratingKey: '20', type: 'movie', title: 'Separate movie' },
+    { ratingKey: '11', type: 'episode', title: 'First', grandparentTitle: 'Example', parentIndex: 1, index: 1 }
+  ];
+  const plex = createPlex({
+    fs: { readFileSync: () => JSON.stringify({ clientId: 'test', token: 'test', server: { uri: 'https://plex.example', token: 'test' } }) },
+    fetch: async (url) => {
+      const path = new URL(url).pathname;
+      assert.ok(path === '/library/sections' || path === '/library/sections/1/all');
+      return Response.json({ MediaContainer: path === '/library/sections'
+        ? { Directory: [{ key: '1', title: 'Torrent', type: 'movie' }] } : { Metadata: entries } });
+    },
+    log: () => {}
+  });
+  const [status, first] = await plex.handle('items', { section: '1', size: '1' });
+  assert.equal(status, 200);
+  assert.equal(first.total, 2);
+  assert.equal(first.items[0].title, 'Example');
+  const [, second] = await plex.handle('items', { section: '1', start: '1', size: '1' });
+  assert.equal(second.items[0].title, 'Separate movie');
+  const [, group] = await plex.handle('episodes', { section: '1', group: first.items[0].key });
+  assert.deepEqual(group.items.map(item => item.key), ['11', '12']);
 });
