@@ -164,35 +164,21 @@ const STATE_FILE = path.join(BASE, 'state.json');
 const state = readJSON(STATE_FILE, {});
 function saveState() { try { writeJSON(STATE_FILE, state); } catch (e) {} }
 
-/* The optical link carries audio. A soundbar with auto-wake can react to the signal. */
-function isOpticalOutput(output) {
-  return ['external_optical', 'tv_external_optical', 'tv_external_speaker', 'lgSoundSync'].indexOf(output) >= 0;
-}
-async function soundOutput() {
-  const audio = await luna('luna://com.webos.service.audio/getSoundOutput', {}, 2500);
-  if (audio.returnValue && typeof audio.soundOutput === 'string') return audio.soundOutput;
-  const r = await luna('luna://com.webos.settingsservice/getSystemSettings', { category: 'sound', keys: ['soundOutput'] }, 2500);
-  return r.settings && r.settings.soundOutput;
-}
 let soundbarQueue = Promise.resolve();
 function toggleSoundbar() {
-  soundbarQueue = soundbarQueue.then(switchSoundbar, switchSoundbar);
+  soundbarQueue = soundbarQueue.then(sendSoundbarPower, sendSoundbarPower);
   return soundbarQueue;
 }
-async function switchSoundbar() {
-  const current = await soundOutput();
-  if (typeof current !== 'string' || !/^[a-zA-Z_]{1,60}$/.test(current)) return { returnValue: false };
-  const optical = isOpticalOutput(current);
-  const target = optical ? state.soundbarPreviousOutput || 'tv_speaker' : state.soundbarOpticalOutput || 'external_optical';
-  let result = await luna('luna://com.webos.service.audio/setSoundOutput', { soundOutput: target }, 3000);
-  if (!result.returnValue) {
-    result = await luna('luna://com.webos.settingsservice/setSystemSettings', { category: 'sound', settings: { soundOutput: target } }, 3000);
-  }
-  if (!result.returnValue) return result;
-  if (optical) state.soundbarOpticalOutput = current;
-  else state.soundbarPreviousOutput = current;
-  saveState();
-  return { returnValue: true, soundbar: !optical };
+async function sendSoundbarPower() {
+  const service = 'luna://com.webos.service.irdbmanager/';
+  const devices = await luna(service + 'getDevices', {}, 3000);
+  const soundbar = devices.returnValue && Array.isArray(devices.deviceList) && devices.deviceList.some(function (device) {
+    return device.deviceType === 'audio' && device.connectedInput === 'OPTICAL' && device.hasPowerKey === true;
+  });
+  if (!soundbar) return { returnValue: false, errorText: 'Set up the optical soundbar in LG Universal Control' };
+  const result = await luna(service + 'sendIrCommand', { deviceType: 'audio', buttonState: 'single', keyCode: 'IR_KEY_POWER' }, 3000);
+  log('soundbar power', result.returnValue ? 'accepted' : result.errorText || 'failed');
+  return result;
 }
 
 /* Picture modes have one name per kind of picture: SDR "eco" / "cinema" / "normal" (Standard), HDR "hdrEco" / "hdrCinema"
@@ -1131,11 +1117,11 @@ const server = http.createServer(async function (req, res) {
       return send(res, 200, await getPicture());
     }
     if (u.pathname === '/status') {
-      const [w, output] = await Promise.all([luna('luna://com.webos.service.connectionmanager/getStatus', {}, 3000), soundOutput()]);
+      const w = await luna('luna://com.webos.service.connectionmanager/getStatus', {}, 3000);
       const wifi = w && w.wifi ? { on: w.wifi.state === 'connected', ssid: (w.wifi.ssid || '') } : { on: false, ssid: '' };
       const wired = !!(w && w.wired && w.wired.state === 'connected');
       return send(res, 200, { wifi: wifi, wired: wired, screensaverSeconds: idleSecs(), sleep: sleepInfo(),
-        weather: validWeather(settings.weather) || cfg.weather, soundbar: typeof output === 'string' ? isOpticalOutput(output) : null });
+        weather: validWeather(settings.weather) || cfg.weather });
     }
     if (u.pathname === '/sleep' && req.method === 'POST') {
       const b = await readBody(req);

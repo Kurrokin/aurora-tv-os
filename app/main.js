@@ -242,6 +242,7 @@
     bluetooth: SVG('<path d="M7 7.500l10 9-5 4.500V3l5 4.500-10 9"/>'),
     search: SVG('<circle cx="10.500" cy="10.500" r="6.500"/><path d="M15.500 15.500L21 21"/>'),
     volume: SVG('<path d="M4 9v6h4l5 4V5L8 9z"/><path d="M16.500 9a4 4 0 0 1 0 6M19 6.500a8 8 0 0 1 0 11"/>'),
+    soundbar: SVG('<rect x="3" y="8" width="18" height="8" rx="2"/><path d="M7 12h4M16 12h1"/>'),
     recent: SVG('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.500 2"/>'),
     user: SVG('<circle cx="12" cy="8.500" r="4"/><path d="M4.500 20c1.500-4 4-5.500 7.500-5.500s6 1.500 7.500 5.500"/>'),
     aurora: SVG('<path d="M4 7h16M4 12h16M4 17h16"/><circle cx="9" cy="7" r="2"/><circle cx="16" cy="12" r="2"/><circle cx="8" cy="17" r="2"/>'),
@@ -736,7 +737,7 @@
     search: 'Search movies and shows', input: 'Inputs', picture: 'Picture mode', apps: 'All apps', volume: 'Sound',
     screensaver: 'Fireworks speed · hold to start them or to move', eco: 'Eco, pressed again Cinema', recent: 'Recently opened apps',
     settings: 'TV settings', plex: 'Your PC library', aurora: 'Launcher settings: theme and features',
-    game: 'Game Optimizer on / off', dashboard: 'Open Game Dashboard', soundbar: 'Switch optical audio output',
+    game: 'Game Optimizer on / off', dashboard: 'Open Game Dashboard', soundbar: 'Soundbar power',
     plexSync: 'Sync PC: scan the libraries for new files',
     pictureCycle: '◀ ▶ changes picture mode · OK opens picture settings'
   };
@@ -814,9 +815,9 @@
   /* The round buttons are built from the launcher settings: the built-in buttons you switched on (CC_BUTTONS) and your app
    * shortcuts ("app:<id>", they open that app). The order is then applied from ccOrder. */
   var CC_BUTTONS = [['picture', 'picture'], ['volume', 'volume'], ['input', 'input'], ['settings', 'settings'], ['screensaver', 'spark'],
-    ['wallpaper', 'image'], ['eco', 'leaf'], ['aurora', 'aurora'], ['game', 'game'], ['plexSync', 'sync'], ['plex', 'plex'],
+    ['wallpaper', 'image'], ['eco', 'leaf'], ['aurora', 'aurora'], ['game', 'game'], ['plexSync', 'sync'], ['soundbar', 'soundbar'], ['plex', 'plex'],
     ['walls', 'walls'], ['search', 'search'], ['apps', 'apps'], ['recent', 'recent'], ['cinema', 'cinema'], ['screenOff', 'screenOff'], ['dnd', 'moon']];
-  var CC_DEFAULT = ['picture', 'volume', 'input', 'settings', 'screensaver', 'wallpaper', 'eco', 'aurora', 'game', 'plexSync'];
+  var CC_DEFAULT = ['picture', 'volume', 'input', 'settings', 'screensaver', 'wallpaper', 'eco', 'aurora', 'game', 'plexSync', 'soundbar'];
   function renderCcRound(shown, apps) {
     var box = document.querySelector('#cc .ccRound'), had = S.focus && box.contains(S.focus) ? S.focus.dataset.act : null;
     shown = Array.isArray(shown) ? shown : CC_DEFAULT;
@@ -840,7 +841,8 @@
   }
   var CC_NAMES = { picture: 'Picture mode', volume: 'Sound', input: 'Inputs', settings: 'TV settings', screensaver: 'Fireworks',
     wallpaper: 'Wallpaper', eco: 'Eco', aurora: 'Launcher settings', wifi: 'Wi-Fi', dnd: 'Do Not Disturb', bluetooth: 'Bluetooth',
-    sleep: 'Sleep', cinema: 'Cinema', game: 'Game Optimizer', dashboard: 'Dashboard', plexSync: 'Sync PC', walls: 'Wallpaper gallery', screenOff: 'Screen off', search: 'Search', apps: 'All apps', recent: 'Recently opened', plex: 'PC' };
+    sleep: 'Sleep', cinema: 'Cinema', game: 'Game Optimizer', dashboard: 'Dashboard', plexSync: 'Sync PC', soundbar: 'Soundbar power',
+    walls: 'Wallpaper gallery', screenOff: 'Screen off', search: 'Search', apps: 'All apps', recent: 'Recently opened', plex: 'PC' };
 
   // ccFrom: the app the Settings button opened the control center over (closing it with BACK goes back there)
   var ccFrom = '';
@@ -916,20 +918,14 @@
     });
   }
   function refreshStatus() {
-    var seq = sleepSeq, currentAudio = soundbarSeq;
+    var seq = sleepSeq;
     api('/status').then(function (s) {
       if (s.weather) { weatherCfg = s.weather; updateWeather(); }
       if (s.sleep && seq === sleepSeq) paintSleep(s.sleep.minutesLeft);
-      if (currentAudio === soundbarSeq) paintSoundbar(s.soundbar);
       var on = s.wired || (s.wifi && s.wifi.on);
       $('ccNet').textContent = s.wired ? 'Wired' : s.wifi && s.wifi.on ? (s.wifi.ssid || 'Wi-Fi') : 'Offline';
       document.querySelector('#cc [data-act="wifi"]').classList.toggle('on', !!on);
     }).catch(function () { $('ccNet').textContent = 'Unknown'; });
-  }
-  var soundbarSeq = 0;
-  function paintSoundbar(on) {
-    document.querySelector('#cc [data-act="soundbar"]').classList.toggle('on', on === true);
-    $('ccSoundbar').textContent = typeof on !== 'boolean' ? 'Optical output' : on ? 'Optical active' : 'Optical inactive';
   }
   var ACTIONS = {
     screenOff: function () { closeCC(); cmd('screen-off'); },
@@ -939,12 +935,9 @@
     eco: function () { picSeq++; cmd('eco').then(refreshPicture); },
     game: function () { picSeq++; cmd('game').then(refreshPicture); },
     soundbar: function () {
-      var seq = ++soundbarSeq;
-      return api('/cmd/soundbar', undefined, 15000).then(function (r) {
-        if (seq !== soundbarSeq) return;
-        if (r.returnValue) paintSoundbar(r.soundbar);
-        else toast('Could not switch the sound output');
-      }).catch(needBackend);
+      return cmd('soundbar').then(function (r) {
+        if (r && !r.returnValue) toast(r.errorText || 'Could not send soundbar power');
+      });
     },
     dashboard: function () {
       return api('/cmd/dashboard').then(function (r) {

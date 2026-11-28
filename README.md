@@ -45,7 +45,7 @@ For each button, choose **Add keybind**, enter the ID, pick **Execute**, paste t
 | BACK | 412 | taken over: a short press is sent on as BACK, holding it 0.45 s opens Recently opened (`back`) |
 | Channel List / Guide | 787 / 362 | switched off (`ignore`): one of them is the button left of 0 |
 | Blue (held 0.6 s) | 401 | Game Optimizer on / off (not a binding: aurorad reads the hook log; a short press stays the blue button) |
-| Red | 398 | Switch between optical soundbar output and the previous sound output (`soundbar`) |
+| Red | 398 | Send Power to the optical soundbar configured in LG Universal Control (`soundbar`) |
 
 `deploy.ps1` preserves the TV's current remote bindings. To apply Aurora's button layout, run `.\deploy.ps1 -RemoteButtons`.
 Use `.\deploy.ps1 -SoundbarButton` to update just the red button.
@@ -103,8 +103,9 @@ Fireworks, Wallpaper (OK = next), Eco, Launcher settings, Game Optimizer, Sync P
 **Aurora settings → Quick settings buttons**, including the optional **Do Not Disturb** shortcut. Hold OK on a button to Move or Remove it.
 Screen off and profiles are in the header.
 
-**Soundbar** switches optical audio and shows whether the TV has selected that output. Samsung HW-F450 Auto Power Link can wake
-the soundbar when optical audio becomes available. Samsung specifies a 20-minute standby delay after digital input stops.
+The round **Soundbar power** button beside **Sync PC** sends the configured LG Universal Control Power command while leaving
+the TV's audio output selected. Aim the Magic Remote at the soundbar if there is no connected IR blaster. The shortcut is also
+available in **Aurora settings → Quick settings buttons**.
 
 The larger **Picture mode** tile supports ◀ ▶ to cycle through the available modes. OK opens the mode list, including **Advanced picture
 settings**, which opens LG's settings for the current input and picture.
