@@ -237,7 +237,7 @@
         var option = button('row', undefined, function () { A.popLayer(dialog); item.run(); });
         option.appendChild(el('span', 'rLabel', item.label));
         if (item.value) option.appendChild(el('span', 'rValue', item.value));
-        if (item.id === selected) option.classList.add('current');
+        if (selected !== undefined && item.id === selected) option.classList.add('current');
         list.appendChild(option);
       });
       if (!rows.length) list.appendChild(el('p', 'help', 'This stream has no additional options.'));
