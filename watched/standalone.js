@@ -78,7 +78,17 @@
     var layer = top(); if (!layer) return;
     if (layer.onMedia && layer.onMedia(e.keyCode)) { e.preventDefault(); return; }
     if (e.keyCode === 461 || e.keyCode === 27) { e.preventDefault(); popLayer(layer); return; }
-    if (e.keyCode === 13 && e.target.run) { e.preventDefault(); if (!e.repeat) e.target.run(); return; }
+    if (e.keyCode === 13) {
+      var focused = state.focus;
+      if (focused && layer.el.contains(focused) && (focused.run || focused.tagName === 'BUTTON')) {
+        e.preventDefault();
+        if (!e.repeat) {
+          if (focused.run) focused.run();
+          else focused.click();
+        }
+        return;
+      }
+    }
     var dir = {37:'left',38:'up',39:'right',40:'down'}[e.keyCode];
     if (!dir || (e.target.tagName === 'INPUT' && (dir === 'left' || dir === 'right'))) return;
     e.preventDefault();
