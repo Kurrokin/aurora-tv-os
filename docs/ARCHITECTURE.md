@@ -27,7 +27,7 @@ No npm dependencies. Talks to webOS with `luna-send` subprocesses.
 |---|---|
 | `GET /apps` | visible installed apps `{id,title,icon,color,system,removable}`; icon is `/icon?p=<abs path>` |
 | `POST /apps/uninstall` | requires the installed launcher's local capability, verifies removability and asks webOS to uninstall the selected app |
-| `GET /cmd/soundbar` | toggles the TV's optical audio output and returns the selected state |
+| `GET /cmd/soundbar` | sends the native Universal Control Power command for a configured optical soundbar |
 | `GET /icon?p=` | serves an app icon (only under `/usr/palm`, `/media/cryptofs`, `/media/developer`, …) |
 | `GET/POST /dock` | dock order (`/media/developer/aurora/dock.json`) |
 | `POST /launch {id, params}` | launch an app |
@@ -110,6 +110,10 @@ buttons reach Aurora only as `/cmd/*` calls, so `/cmd/*` closes the fireworks fi
 `recents` and `back` handle dismissal themselves). `/screensaver` records which Aurora window opened or closed the fireworks.
 Aurora ignores keydown 1536/1537 (the Magic
 Remote pointer appearing / hiding), which used to close the fireworks after ~5 s.
+
+The red button and the round Soundbar shortcut use the same `/cmd/soundbar` handler. It checks LG's Universal Control device list
+and sends `IR_KEY_POWER` through its configured optical audio profile. The service acknowledges the command and the soundbar
+handles the toggle. The TV leaves its current sound output selected.
 
 ### Control center overlay (`com.aurora.cc`)
 `build.sh` packages `app/` a second time with `defaultWindowType: "overlay"` and `transparent: true` (like LG's own overlays).

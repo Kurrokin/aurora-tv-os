@@ -1,6 +1,6 @@
 # Handoff: Aurora TV OS
 
-_Last updated: 2026-11-28 (v1.9.0 deployed)_
+_Last updated: 2026-11-28 (v1.9.1 deployed)_
 
 This file tells whoever picks this up next (a person or an AI session) where things stand.
 **Read [RULES.md](RULES.md) first.** For current status, see [TASKS.md](TASKS.md). For how the parts
@@ -8,12 +8,15 @@ fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [R
 
 ## Where things stand (latest first)
 
-* **v1.9.0 is deployed.** Hold OK on a removable app in Apps to uninstall with confirmation. Aurora settings can select an installed
+* **v1.9.1 is deployed.** The red button was reaching Aurora, but the old handler only changed selected audio output. The TV reports
+  a Samsung optical Universal Control profile with a Power key. The red button and small round Soundbar shortcut now use that
+  native command. HDMI 3 stayed on screen. A software-triggered command was accepted without waking the soundbar. The owner then
+  aimed the Magic Remote at the soundbar and pressed red. The soundbar woke and the deployed Power handler logged acceptance.
+* **v1.9.0** added an uninstall confirmation for removable apps in Apps. Aurora settings can select an installed
   TV app or Watched in the browser, and can select Aurora player or PlxNative. Aurora playback has Original quality, English audio
   preference, track and subtitle controls, sizing and seeking. Browser tests used mocked playback and app uninstall.
-* **Soundbar controls** switch the selected optical output from Quick Settings or the red button. `deploy.ps1 -SoundbarButton`
-  updated that binding and preserved the others. The Samsung HW-F450 uses Auto Power Link for standby and wake. The TV reported
-  active optical audio after deployment. Physical soundbar power was not tested.
+* **The v1.9.0 installer** updated the red binding through `deploy.ps1 -SoundbarButton` and preserved the others. That binding also
+  invokes the native Power command in v1.9.1.
 * **v1.8.5 is deployed.** The round Game Optimizer shortcut beside Sync PC sets LG's `gameMode` on the current supported input and
   switches the picture preset. Dashboard and the shortcut show the same state. No functional test was run for this deployment.
 * **v1.8.4** enables the screensaver in Aurora and other apps after idle, pause or stop. HDMI remains excluded.

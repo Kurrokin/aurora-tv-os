@@ -2,7 +2,14 @@
 
 Status: ✅ done and verified on the TV · 🟡 done in code, not deployed or not verified · 🔨 in progress · ⬜ not started · ⛔ declined
 
-## Current deployed release v1.9.0
+## Current deployed release v1.9.1
+
+- ✅ A red-button press with the Magic Remote aimed at the Samsung HW-F450 woke the soundbar. The deployed Power handler logged
+  the press and LG's acceptance. The round Soundbar power shortcut uses the same handler and passed the browser check.
+- Installed over SSH while HDMI 3 remained on screen. The first remote software test did not wake the soundbar. The TV reported
+  no connected IR-blaster cable and no active Magic Remote connection during diagnostics.
+
+## Release v1.9.0
 
 - 🟡 Apps → hold OK includes **Uninstall app** for removable apps and asks for confirmation. The browser smoke test verified
   cancel and confirm against mocked app data. No installed TV apps were removed.
