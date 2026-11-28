@@ -9,7 +9,7 @@
    - clock, weather (Open-Meteo)                   │  /wallpaper(s) /picture /status         tvpower (screen off, state)
    - dock, views, control center                   │  /cmd/*                                 applicationManager (apps)
    - fireworks screensaver (fireworks.js)          │                                         media (is video playing?)
-                                                   ├─ idle watcher ─► launches Aurora {fireworks, returnTo}
+                                                   ├─ idle watcher ─► opens fireworks in Aurora or its overlay
                                                    ├─ screen-off latch (re-off if an app wakes the panel)
                                                    └─ Bing wallpaper cache (/media/developer/aurora/wallpaper)
 
@@ -25,7 +25,9 @@ No npm dependencies. Talks to webOS with `luna-send` subprocesses.
 
 | Endpoint | Purpose |
 |---|---|
-| `GET /apps` | visible installed apps `{id,title,icon,color,system}`; icon is `/icon?p=<abs path>` |
+| `GET /apps` | visible installed apps `{id,title,icon,color,system,removable}`; icon is `/icon?p=<abs path>` |
+| `POST /apps/uninstall` | requires the installed launcher's local capability, verifies removability and asks webOS to uninstall the selected app |
+| `GET /cmd/soundbar` | toggles the TV's optical audio output and returns the selected state |
 | `GET /icon?p=` | serves an app icon (only under `/usr/palm`, `/media/cryptofs`, `/media/developer`, …) |
 | `GET/POST /dock` | dock order (`/media/developer/aurora/dock.json`) |
 | `POST /launch {id, params}` | launch an app |
@@ -60,15 +62,18 @@ Every launch of Aurora (`com.aurora.launcher`, `com.webos.app.home`, `com.aurora
 launch once and ignores old ones, because webOS hands an app its previous launch parameters again on a relaunch without any.
 
 Idle detection uses these activity signals: the launcher's `/cmd/activity` pings (while Aurora is in front), `/dev/input/event*` key/pointer events, growth of the lginputhook log, and
-foreground-app changes (luna subscription). Automatic fireworks require Aurora in front, idle ≥ `idleSeconds`, active power state,
-a successful foreground-media reply with no playback, and a successful active-pipeline reply with no allocated resources.
-The foreground app and activity timestamp are checked again before launch. Other apps manage their own idle screens.
+foreground-app changes (luna subscription). Automatic start is available in Aurora and other foreground apps after `idleSeconds`,
+with active power and successful foreground-media and pipeline checks. HDMI IDs and any IDs in `idleIgnoreApps` are excluded.
+Allocated media resources block automatic start unless their pipeline ID matches a positively identified paused or stopped stream.
+An unfocused background HDMI receiver can retain its resources. The foreground app and activity timestamp are checked again before launch.
 The native LG screensaver replacement follows the same policy. Manually requested fireworks remain available from the remote.
 
 Requests whose `Origin` is an ordinary website are refused (the daemon runs as root). This is not full authentication: pages with
 a `null` origin and simple requests that send no origin headers still get through.
 
 State files in `/media/developer/aurora/`: `config.json`, `dock.json`, `inputs.json`, `settings.json`, `tmdb.key`, `state.json` (recent apps, last non-Game picture mode, `lgScreensaverWas`), `wallpaper/` (`<date>.uhd.jpg`, `uhd.json`), `plex.json` (token, 0600), `plex-posters.json`, `plex-cache/`, `home-app/`.
+The installer provisions a TV-local capability for app uninstall and embedded Plex playback. The backend copy is stored in
+`app-local-key`. The installed launcher and its staged Home copy load the matching generated `app-local.js`.
 
 ### `tv/privacy.js`, `tv/services.js` — privacy (ported from Glasshouse, MIT)
 Factory modules (`require('./privacy')({ luna, log, services, ...})`) with every outside dependency injectable (`fs`, `run`, `luna`,
@@ -90,7 +95,10 @@ network > internet > relay, LAN retried every 5 min while on the relay), section
 Movies), items, On Deck, episodes, play info (direct URL when container/codecs suit the TV and not on the relay, else HLS; 720p / 2 Mbit/s
 over the relay), timeline/scrobble, library scan. Posters: episodes use the show poster; files from libraries without an agent
 (`tv.plex.agents.none`) are parsed by name and matched to the user's own libraries, then to `discover.provider.plex.tv` search (cached in
-`plex-posters.json`). Launcher: the PC tab, poster grid (order and names from `plexLibs`), episodes screen and a `<video>` player layer.
+`plex-posters.json`). The PC tab handles browsing, including the poster grid and episodes screen. With Aurora player selected,
+`POST /plex/play?key=<ratingKey>` returns the stream options and track information for the authenticated local player. Aurora
+seeks and reports progress through the existing Plex timeline API. Selecting PlxNative uses `GET /plex/native?key=<ratingKey>` and
+launches `com.beb.plxnative` with the server identity and rating key. PlxNative handles its own sign-in.
 
 ### Global keys (aurorad watches `/tmp/lginput-hook-lginput2.log`: inotify + every 100 ms)
 Every press is activity for the idle screensaver. **BACK (412) is taken over**: lginputhook keeps it (`tvctl.sh back`); on release before
@@ -98,20 +106,24 @@ Every press is activity for the idle screensaver. **BACK (412) is taken over**: 
 input device: webOS reads it, the hook never sees it); held 450 ms it opens Recently opened and the app gets no BACK. webOS therefore
 never sees a held BACK, so its built-in long-BACK action (in `surface-manager`, no setting) cannot fire. If aurorad does not answer within
 1 s, `tvctl.sh` sends the BACK itself. Blue (401) held 600 ms toggles Game Optimizer (no binding: the short press passes). Hook-mapped
-buttons reach Aurora only as `/cmd/*` calls, so `/cmd/*` closes the fireworks first (except the screensaver commands, `launcher`,
-`recents` and `back`); `/screensaver` is how the launcher reports them open/closed. The launcher ignores keydown 1536/1537 (the Magic
+buttons reach Aurora only as `/cmd/*` calls, so `/cmd/*` closes the fireworks first (the screensaver commands, `launcher`,
+`recents` and `back` handle dismissal themselves). `/screensaver` records which Aurora window opened or closed the fireworks.
+Aurora ignores keydown 1536/1537 (the Magic
 Remote pointer appearing / hiding), which used to close the fireworks after ~5 s.
 
 ### Control center overlay (`com.aurora.cc`)
 `build.sh` packages `app/` a second time with `defaultWindowType: "overlay"` and `transparent: true` (like LG's own overlays).
-`main.js` detects it (`OVERLAY`, from `PalmSystem.identifier`, or `?overlay` in a browser): only `#cc` and its pop-ups are shown, the
-page is see-through, closing the drawer ends the app, launching something ends it, and full-screen things are handed to the launcher
+`main.js` detects it (`OVERLAY`, from `PalmSystem.identifier`, or `?overlay` in a browser). It draws the drawer, its pop-ups, recents
+and the fireworks canvas. The page is see-through, closing the drawer ends the app, launching something ends it, and other full-screen
+views are handed to the launcher
 (`launch {view}` / `{open}`). aurorad's `control-center` command opens it over any app other than Aurora and falls back to the
 launcher's own control center if the overlay does not open. aurorad ignores it in the foreground-app subscription.
 
-The overlay starts at generated `overlay.html`, which loads only `main.js` and `features.js`. It skips app-list, dock, input,
-wallpaper, weather, notification and recent-library startup. It paints the drawer immediately, with a transparent page background
-set before scripts run and no slide or backdrop filter. Full-screen actions are forwarded to the launcher.
+The overlay starts at generated `overlay.html`, which loads `fireworks.js`, `main.js` and `features.js`. It skips launcher startup work
+and paints the drawer immediately. Recently opened launches this same transparent app over HDMI and other apps with the current
+app and recent IDs in its launch parameters. It resolves app and HDMI labels after drawing, so it can open before those calls
+complete. BACK closes the overlay and a successful selection switches directly to the chosen app. Within the launcher, Quick
+Settings scrolls the drawer itself when remote focus moves beyond its visible rows.
 
 ### `tv/tvctl.sh`
 Called by lginputhook. Hits `/cmd/<name>`; if aurorad is down, falls back to calling luna directly for the simple commands.
@@ -119,10 +131,21 @@ Called by lginputhook. Hits `/cmd/<name>`; if aurorad is down, falls back to cal
 ### `app/` — launcher web app (`com.aurora.launcher`)
 Plain HTML/CSS/JS at 1920×1080: four views (home, apps, wallpapers, PC), a control center, spatial focus navigation (every focusable element has
 class `f`; the dock moves by index, everything else by on-screen rectangles). Backdrop blur is used only on `#tabs`, `#dockBar`, `#cc`, notification banners and the greeting. If aurorad isn't reachable it falls back to calling luna through `PalmServiceBridge`
-(works on non-rooted TVs, minus the root-only features). Launch params: `{fireworks:true, returnTo:"<appId>"}` or `{controlCenter:true}`.
+(works on non-rooted TVs, minus the root-only features). The backend passes `{fireworks:true, fwSpeed:"off"}` for the zero-firework
+mode. The canvas stays black without scheduling animation frames. Dismissing the screensaver closes its overlay and leaves the
+original app running underneath. `{controlCenter:true}` opens Quick Settings.
+Its date comes from the TV clock, and its temperature comes from the same Open-Meteo location used by Aurora's weather notifications.
 
-The TV header shortcut uses the standard app-launch path to open `com.webos.app.browser` with `{target:"https://watched.cx/"}`.
-Watched runs as a top-level page in LG Web Browser, which handles navigation and playback.
+The TV header opens the user-selected installed app or `https://watched.cx/tvui` in `com.webos.app.browser`. The standalone Aurora
+Watched shortcut opens the browser's site session for sign-in, navigation and playback.
+
+The Game Optimizer shortcut and Dashboard read LG's `other/gameMode` for the current `gameInput` through `/picture`. `/cmd/game`
+toggles the native setting for that input, keeps the other entries in LG's settings map, and switches the picture preset.
+Aurora remembers the prior picture preset per input. `/cmd/dashboard` checks the setting again and sends the native Settings key
+to open LG's Game Dashboard. When Game Optimizer is off or the key cannot be sent, it opens LG's Game Optimizer panel.
+
+On a TV with a configured `plex-lan-route` file, Aurora's startup hook adds a route for the configured Plex IPv4 host through the
+configured LAN gateway when that gateway is the active default. Direct connectivity lets either player reach the source stream.
 
 | File | Contents |
 |---|---|

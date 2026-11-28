@@ -147,7 +147,7 @@
 .shelf .strip { min-height: 232px; }
 .shelf .help { margin: 0; }
 .shelf .attribution { margin-top: 2px; }
-body.shelfOpen #clock, body.shelfOpen #focusTitle, body.shelfOpen #credit { visibility: hidden; }
+body.shelfOpen #focusTitle, body.shelfOpen #credit { visibility: hidden; }
 
 /* ---------- Cinema Mode ---------- */
 .cinemaMode.full { background-color: #000; padding: 0; animation: dim 1.9s ease both; }
@@ -180,19 +180,22 @@ body.shelfOpen #clock, body.shelfOpen #focusTitle, body.shelfOpen #credit { visi
 #intro.done { opacity: 0; backdrop-filter: blur(0); -webkit-backdrop-filter: blur(0); pointer-events: none; }
 
 /* ============================================================ Glass theme */
-body[data-theme="glass"] #qsBtn, body[data-theme="glass"] #clock, body[data-theme="glass"] #credit { display: none; }
+body[data-theme="glass"] #qsBtn, body[data-theme="glass"] #credit { display: none; }
 body[data-theme="glass"] #shade { background: linear-gradient(180deg, rgba(0,0,0,.22), transparent 20%, transparent 62%, rgba(0,0,0,.34)); }
 body[data-theme="glass"]:not([data-view="home"]) #shade { background: rgba(8,10,22,.74); }
 body[data-theme="glass"] .glass { background: linear-gradient(160deg, rgba(150,165,210,.20), rgba(30,36,62,.46)); border-color: rgba(255,255,255,.22); box-shadow: inset 0 1px 0 rgba(255,255,255,.18); }
 body[data-theme="glass"] #cc { background: linear-gradient(160deg, rgba(60,70,104,.76), rgba(18,22,38,.84)); }
-body[data-theme="glass"] #dockBar { bottom: 36px; height: 196px; border-radius: 46px; }
-body[data-theme="glass"] #dock { gap: 26px; padding: 0 30px; }
-body[data-theme="glass"] #dock .tile { width: 250px; }
-body[data-theme="glass"] #dock .tile .face { border-radius: 24px; }
-body[data-theme="glass"] #hdmiRow { bottom: 292px; }
-body[data-theme="glass"] #focusTitle { bottom: 244px; }
-body[data-theme="glass"] #hint { bottom: 372px; }
-body[data-theme="glass"] .shelf { bottom: 372px; }
+body[data-theme="glass"] #tabs { height: 52px; padding: 5px; }
+body[data-theme="glass"] .tab { padding: 0 22px; line-height: 40px; }
+body[data-theme="glass"] #timePill { height: 52px; padding: 0 18px; line-height: 50px; }
+body[data-theme="glass"] #dockBar { bottom: 36px; max-width: 1720px; height: 156px; border-radius: 38px; }
+body[data-theme="glass"] #dock { gap: 22px; padding: 0 26px; }
+body[data-theme="glass"] #dock .tile { width: 198px; }
+body[data-theme="glass"] #dock .tile .face { border-radius: 20px; }
+body[data-theme="glass"] #hdmiRow { bottom: 252px; }
+body[data-theme="glass"] #focusTitle { bottom: 204px; }
+body[data-theme="glass"] #hint { bottom: 332px; }
+body[data-theme="glass"] .shelf { bottom: 332px; }
 body[data-theme="glass"][data-view="apps"] #hint { bottom: 36px; }
 body[data-theme="glass"] .viewTitle { display: none; }
 body[data-theme="glass"] .gridWrap { top: 118px; bottom: 40px; left: 80px; right: 80px; }
@@ -292,20 +295,28 @@ body[data-theme="glass"] .tab.on { background: rgba(255,255,255,.2); }
 .epWrap { top: 150px; bottom: 50px; left: 120px; right: 120px; }
 .epWrap .rows { padding: 12px; }
 .row.ep .rValue { min-width: 120px; text-align: right; }
-.plexPlayer.full { background: #000; padding: 0; z-index: 40; }
-.plexPlayer video { position: absolute; inset: 0; width: 100%; height: 100%; background: #000; }
-.pBar { position: absolute; left: 0; right: 0; bottom: 0; padding: 60px 90px 46px; background: linear-gradient(transparent, rgba(0,0,0,.75)); transition: opacity .35s ease, transform .35s var(--ease); }
-.pBar.hide { opacity: 0; transform: translateY(20px); }
-.pTitle { font-size: 30px; font-weight: 500; }
-.pTrack { margin-top: 18px; height: 8px; border-radius: 6px; background: rgba(255,255,255,.25); overflow: hidden; }
-.pFill { height: 100%; background: #e5a00d; transform-origin: 0 50%; transform: scaleX(0); transition: transform .3s linear; }
-.pTimes { margin-top: 10px; font-size: 18px; opacity: .85; font-variant-numeric: tabular-nums; }
-.pState { position: absolute; right: 90px; bottom: 46px; font-size: 17px; opacity: .7; }
-.pSpin { position: absolute; left: 50%; top: 50%; width: 64px; height: 64px; margin: -32px 0 0 -32px; border-radius: 50%; border: 5px solid rgba(255,255,255,.2); border-top-color: #fff; opacity: 0; transition: opacity .2s; animation: spin .9s linear infinite; }
-.pSpin.on { opacity: 1; }
-@keyframes spin { to { transform: rotate(360deg); } }
-.pFocus { position: absolute; width: 1px; height: 1px; opacity: 0; }
-
+.plexPlayer.full { padding: 0; background: #000; }
+.plexPlayer video { position: absolute; inset: 0; width: 100%; height: 100%; }
+.pBar {
+  position: absolute; inset: auto 0 0; padding: 112px 92px 54px;
+  background: linear-gradient(transparent, rgba(0,0,0,.88) 52%, #080808);
+  transition: opacity .2s ease;
+}
+.pBar.hide { opacity: 0; pointer-events: none; }
+.pTitle { font-size: 38px; font-weight: 500; margin-bottom: 20px; }
+.pTrack { height: 6px; border-radius: 3px; overflow: hidden; background: rgba(255,255,255,.35); }
+.pFill { height: 100%; background: #f0b12c; transform: scaleX(0); transform-origin: left; }
+.pTimes, .pState, .pDetails { font-size: 17px; color: #dedede; margin-top: 10px; }
+.pTimes { float: right; font-variant-numeric: tabular-nums; }
+.pActions { display: flex; gap: 14px; margin-top: 22px; clear: both; }
+.pSpin {
+  display: none; position: absolute; left: calc(50% - 22px); top: calc(50% - 22px); width: 44px; height: 44px;
+  border: 4px solid rgba(255,255,255,.25); border-top-color: #fff; border-radius: 50%; animation: pSpin .8s linear infinite;
+}
+.pSpin.on { display: block; }
+@keyframes pSpin { to { transform: rotate(360deg); } }
+.pSettings { max-height: 760px; height: 760px; }
+.pSettingsWrap { top: 78px; right: 20px; bottom: 20px; left: 20px; }
 /* ============================================================ round 9: long lists in panels, app shortcuts in quick settings */
 .panel.tall { height: 1024px; }
 .panelWrap { top: 84px; bottom: 60px; left: 22px; right: 22px; }
@@ -316,11 +327,12 @@ body[data-theme="glass"] .tab.on { background: rgba(255,255,255,.2); }
 .settings .rows { gap: 7px; margin-top: 30px; }
 .settings .row { min-height: 54px; }
 
-/* ============================================================ overlay app (com.aurora.cc): only the control center, over the app below */
+/* ============================================================ overlay app (com.aurora.cc), over the app below */
 html.overlay, html.overlay body, html.overlay #bg { background: transparent !important; }
-html.overlay body > :not(#cc):not(#layers):not(#menu):not(#toast):not(#hint) { display: none !important; }
+html.overlay body > :not(#cc):not(#layers):not(#menu):not(#toast):not(#hint):not(#fw) { display: none !important; }
 html.overlay #cc { background: rgba(18, 22, 36, .94) !important; background-image: none !important; box-shadow: 0 18px 44px rgba(0,0,0,.45); }
 html.overlay #cc, html.overlay #cc.hidden { transition: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+html.overlay .recentsCard { background: rgba(18,22,36,.94); }
 
 /* ============================================================ profiles off (launcher settings): just the time, no profile circle */
 body.noProfiles #pillAvatar, body.noProfiles #ccAvatar { display: none; }

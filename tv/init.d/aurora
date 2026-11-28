@@ -19,6 +19,32 @@ fi
 # 2) Background services you switched off (services-disabled.json): the mask lives in /run, so it is applied again at every boot.
 [ -f "$BASE/services.js" ] && UV_THREADPOOL_SIZE=8 node "$BASE/services.js" apply >> /tmp/aurorad.log 2>&1
 
+# A device may need to use its LAN gateway to reach the Plex server on another segment.
+# An explicit host/gateway pair keeps this route scoped to one server and this network.
+if [ -r "$BASE/plex-lan-route" ]; then
+  (
+    read -r plex_host plex_gateway extra < "$BASE/plex-lan-route"
+    [ -z "$extra" ] || exit 0
+    printf '%s\n%s\n' "$plex_host" "$plex_gateway" | awk -F. '
+      NF != 4 {exit 1}
+      {for (i = 1; i <= 4; i++) if ($i !~ /^[0-9]+$/ || $i > 255) exit 1}
+    ' || exit 0
+    retries=15
+    while [ "$retries" -gt 0 ]; do
+      interface=$(ip -4 route show default | awk -v gateway="$plex_gateway" '$2=="via" && $3==gateway && $4=="dev" {print $5; exit}')
+      if [ -n "$interface" ]; then
+        if ip -4 route show "$plex_host/32" | grep -q .; then break; fi
+        if ip -4 route add "$plex_host/32" via "$plex_gateway" dev "$interface" proto static; then
+          echo "Plex LAN route installed: $plex_host via $plex_gateway"
+        fi
+        break
+      fi
+      retries=$((retries - 1))
+      sleep 2
+    done
+  ) </dev/null >> /tmp/aurorad.log 2>&1 &
+fi
+
 # 3) Start aurorad under a tiny supervisor (restarts it if it crashes).
 if [ -f /tmp/aurora.loop ] && kill -0 "$(cat /tmp/aurora.loop)" 2>/dev/null; then
   exit 0

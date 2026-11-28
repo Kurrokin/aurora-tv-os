@@ -4,3 +4,5 @@ dist/
 tools/askpass.exe
 tv/tmdb.key
 plex.json
+app-local-key
+app-local.js

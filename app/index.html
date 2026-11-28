@@ -15,7 +15,7 @@
     <nav id="tabs" class="glass pill">
       <div class="tab f" data-view="home">Home</div>
       <div class="tab f" data-view="plex">PC</div>
-      <button id="tvTab" class="tab f" type="button" aria-label="TV, open Watched">TV</button>
+      <button id="tvTab" class="tab f" type="button" aria-label="Open TV">TV</button>
       <div class="tab f" data-view="apps">Apps</div>
       <div class="tab f" data-view="walls">Wallpapers</div>
     </nav>
@@ -27,11 +27,6 @@
 
   <!-- HOME -->
   <section id="viewHome" class="view">
-    <div id="clock">
-      <div class="time"><span id="hm">--:--</span><span id="ampm"></span></div>
-      <div id="date"></div>
-      <div id="weather"><span id="wIcon"></span><span id="wText"></span></div>
-    </div>
     <div id="credit"></div>
     <div id="hdmiRow"></div>
     <div id="focusTitle"></div>
@@ -56,7 +51,10 @@
   <!-- CONTROL CENTER -->
   <aside id="cc" class="glass hidden">
     <div class="ccHead">
-      <div id="ccTime">--:--</div>
+      <div class="ccClock">
+        <div id="ccTime">--:--</div>
+        <div class="ccClockDetails"><div id="ccDate"></div><div id="ccTemp">--°</div></div>
+      </div>
       <div class="ccHeadBtns">
         <div class="cbtn f" data-act="screenOff" data-icon="screenOff"></div>
         <div class="cbtn f avatar" data-act="profile" id="ccAvatar"></div>
@@ -66,9 +64,10 @@
     <div class="ccGrid">
       <div class="tile f pictureCycle" data-act="pictureCycle"><div class="tIcon" data-icon="picture"></div><div><div class="tLabel">Picture mode</div><div class="tSub" id="ccPictureMode">Loading…</div></div><span class="pictureArrows">◀ ▶</span></div>
       <div class="tile f" data-act="wifi"><div class="tIcon" data-icon="wifi"></div><div><div class="tLabel">Wi-Fi</div><div class="tSub" id="ccNet">…</div></div></div>
-      <div class="tile f" data-act="dnd"><div class="tIcon" data-icon="moon"></div><div><div class="tLabel">Do Not Disturb</div><div class="tSub" id="ccDnd">Off</div></div></div>
       <div class="tile f" data-act="bluetooth"><div class="tIcon" data-icon="bluetooth"></div><div><div class="tLabel">Bluetooth</div><div class="tSub" id="ccBt">TV settings</div></div></div>
       <div class="tile f" data-act="sleep"><div class="tIcon" data-icon="recent"></div><div><div class="tLabel">Sleep</div><div class="tSub" id="ccSleep">Off</div></div></div>
+      <div class="tile f" data-act="dashboard"><div class="tIcon" data-icon="game"></div><div><div class="tLabel">Dashboard</div><div class="tSub" id="ccDashboardState">Game Optimizer off</div></div></div>
+      <div class="tile f" data-act="soundbar"><div class="tIcon" data-icon="volume"></div><div><div class="tLabel">Soundbar</div><div class="tSub" id="ccSoundbar">Optical output</div></div></div>
     </div>
     <div class="slider f" data-act="brightness">
       <div class="tIcon" data-icon="sun"></div>
@@ -97,6 +96,7 @@
   <div id="toast" class="hidden"></div>
   <canvas id="fw" class="hidden"></canvas>
 
+  <script src="app-local.js"></script>
   <script src="fireworks.js"></script>
   <script src="main.js"></script>
   <script src="features.js"></script>

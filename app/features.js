@@ -21,7 +21,7 @@
 
   /* ------------------------------------------------------------ settings */
   var DEFAULTS = { theme: 'glass', intro: false, notifications: true, dnd: false, profiles: null, activeProfile: 'p1', fwSpeed: 'slow',
-    profilesOff: false };
+    profilesOff: false, tvLaunchMode: 'browser', tvAppId: '', plexPlayer: 'aurora' };
   // Profiles off: no profile circle next to the clock, no profile button in the control center
   function applyProfiles() { document.body.classList.toggle('noProfiles', !!cfg.profilesOff); }
   var cfg = Object.assign({}, DEFAULTS, A.load('settings', {}));
@@ -267,12 +267,12 @@
   /* ------------------------------------------------------------ screensaver: how fast the fireworks go */
   var screensaverPanel = function () {
     var p = listPanel('Screensaver'), L;
-    var speeds = window.Fireworks ? window.Fireworks.SPEEDS : { calm: { label: 'Calm, one at a time' }, slow: { label: 'One at a time' }, normal: { label: 'Normal' }, lively: { label: 'Lively' } }, cur = cfg.fwSpeed || 'slow';
+    var speeds = window.Fireworks.SPEEDS, cur = cfg.fwSpeed || 'slow';
     Object.keys(speeds).forEach(function (name) {
       var r = row(speeds[name].label, name === cur ? '✓' : '', function () {
         save({ fwSpeed: name }).then(function (ok) {
           if (!ok || A.topLayer() !== L) return;
-          A.popLayer(L); A.startFireworks('');
+          A.popLayer(L); A.startFireworks();
         });
       });
       if (name === cur) r.classList.add('current');
@@ -282,7 +282,7 @@
       ssTimePanel(function () { when.querySelector('.rValue').textContent = ssLabel(ssSeconds()); help.textContent = ssHelp(); });
     });
     p.list.appendChild(when);
-    p.list.appendChild(row('Start now', '›', function () { A.popLayer(L); A.closeCC(); A.startFireworks(''); }));
+    p.list.appendChild(row('Start now', '›', function () { A.popLayer(L); A.startFireworks(); }));
     var help = el('p', 'help', ssHelp());
     p.box.appendChild(help);
     L = A.pushLayer({ el: p.box, first: '.current' });
@@ -296,7 +296,7 @@
   function ssLabel(s) { var t = SS_TIMES.filter(function (x) { return x[0] === s; })[0]; return t ? t[1] : s + ' s'; }
   function ssHelp() {
     var s = ssSeconds();
-    return (s ? 'Starts after ' + ssLabel(s) + ' without a button press. ' : 'Never starts by itself. ') + 'The Movies button starts and stops it.';
+    return (s ? 'Starts after ' + ssLabel(s) + ' with no media playing. HDMI is excluded. ' : 'Never starts by itself. ') + 'The Movies button starts and stops it.';
   }
   function ssTimePanel(after) {
     var p = listPanel('Screensaver starts after'), L, cur = ssSeconds();
@@ -321,7 +321,7 @@
 
   /* ------------------------------------------------------------ which buttons the quick settings show */
   // Built-in buttons on / off, and app shortcuts (a button that opens the app). Saved as ccShown and ccApps.
-  function applyCc() { A.renderCcRound(cfg.ccShown, cfg.ccApps); A.applyCcOrder(cfg.ccOrder); }
+  function applyCc() { A.renderCcRound(cfg.ccShown, cfg.ccApps); A.applyCcOrder(cfg.ccOrder); paintDnd(); }
   function ccButtonsPanel() {
     var p = scrollPanel('Quick settings buttons'), L;
     function draw(focusKey) {
@@ -556,8 +556,8 @@
     if (!quiet) A.toast('Do Not Disturb ' + (on ? 'on' : 'off'));
   }
   function paintDnd() {
-    $('ccDnd').textContent = cfg.dnd ? 'On' : 'Off';
-    document.querySelector('#cc [data-act="dnd"]').classList.toggle('on', !!cfg.dnd);
+    var button = document.querySelector('#cc [data-act="dnd"]');
+    if (button) button.classList.toggle('on', !!cfg.dnd);
   }
   A.setDnd = setDnd;
 
@@ -575,13 +575,13 @@
   }
   var recents = function (list, opts) {
     if (A.topLayer() || S.mode !== 'nav') return;
-    A.closeCC();
+    A.closeCC(true);
     if (Array.isArray(list)) { recentIds = list; A.store('recent', list); }
     var ready = Array.isArray(list) || recentIds.length ? Promise.resolve(recentIds) : fetchRecent();
     ready.then(function (got) {
       if (A.topLayer()) return;
-      var ids = (got || []).filter(function (id) { return S.apps[id] || A.inputById(id); }).slice(0, 7);
-      var glass = S.theme === 'glass';
+      var ids = (got || []).filter(function (id) { return typeof id === 'string' && id; }).slice(0, 7);
+      var glass = A.overlay || S.theme === 'glass';
       var box = el('div', 'full recents ' + (glass ? 'recentsGlass' : 'recentsClassic')), L;
       var card = glass ? el('div', 'recentsCard glass glassbg') : box;
       if (glass) box.appendChild(card);
@@ -589,7 +589,7 @@
       var strip = el('div', 'strip hscroll'), help = el('p', 'help', '');
       function empty() {
         help.textContent = 'Nothing open. Apps you open appear here.';
-        strip.appendChild(button('btn', 'Back', function () { A.popLayer(L); }));
+        strip.appendChild(button('btn', 'Back', dismiss));
         if (A.topLayer() === L) A.setFocus(strip.querySelector('.f'));
       }
       // Each app: a close button (×) above it, then the app. Closing stops the app on the TV (an HDMI input is only taken
@@ -603,16 +603,33 @@
         col.classList.add('gone');
         setTimeout(function () { col.remove(); if (!strip.children.length && A.topLayer() === L) empty(); }, 230);
       }
-      ids.forEach(function (id) {
+      function dismiss() {
+        A.popLayer(L);
+        if (A.overlay) A.endOverlay();
+      }
+      var tiles = {};
+      function recentTile(id) {
         var input = A.inputById(id), tile;
         if (input) {
           tile = el('div', 'tile f'); var face = el('div', 'face'), ico = el('div', 'inputFace');
           A.inputIcon(input, ico); face.appendChild(ico); tile.appendChild(face);
           tile.appendChild(el('div', 'label', A.inputName(input)));
-        } else tile = A.makeTile(id);
+        } else {
+          tile = A.makeTile(id);
+          if (id === 'com.aurora.watched') tile.querySelector('.label').textContent = 'Watched';
+        }
         delete tile.dataset.app;
-        // a quick fade to black, then the app: no glimpse of the home screen in between
-        tile.run = function () { A.blackout(function () { A.popLayer(L); A.launch(id); }); };
+        tile.run = function () {
+          if (A.overlay) {
+            if (opts && opts.returnTo === id) return dismiss();
+            return A.tryLaunch(id).then(function (ok) { if (!ok) A.toast('Could not open ' + A.titleOf(id)); });
+          }
+          A.blackout(function () { A.popLayer(L); A.launch(id); });
+        };
+        return tile;
+      }
+      ids.forEach(function (id) {
+        var tile = tiles[id] = recentTile(id);
         var col = el('div', 'rcol');
         var x = button('rclose', undefined, function () { closeApp(id, col); });
         x.innerHTML = A.SVG('<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>');
@@ -622,7 +639,27 @@
       card.appendChild(strip);
       help.textContent = 'OK opens · ▲ to the × closes an app · BACK goes back · hold BACK in any app to come here';
       card.appendChild(help);
-      L = A.pushLayer({ el: box, first: '.tile', instant: !!(opts && opts.instant) });
+      L = A.pushLayer({ el: box, first: '.tile', instant: !!(opts && opts.instant),
+        onBack: function () { dismiss(); return true; } });
+      if (A.overlay && ids.length) {
+        var refreshApps = A.api('/apps').then(function (r) {
+          (r.apps || []).forEach(function (app) { S.apps[app.id] = app; });
+          A.store('apps', r.apps || []);
+        }).catch(function () {});
+        var refreshInputs = ids.some(function (id) { return /^com\.webos\.app\.hdmi[1-4]$/.test(id); })
+          ? A.api('/inputs').then(function (r) { S.inputs = r.inputs || []; S.logos = r.logos || {}; }).catch(function () {})
+          : Promise.resolve();
+        Promise.all([refreshApps, refreshInputs]).then(function () {
+          if (A.topLayer() !== L) return;
+          ids.forEach(function (id) {
+            var old = tiles[id];
+            if (!old.isConnected || old.parentNode.classList.contains('gone')) return;
+            var next = recentTile(id);
+            old.replaceWith(next);
+            if (S.focus === old) A.setFocus(next);
+          });
+        });
+      }
       if (!ids.length) empty();
       A.placeGlass();
     }).catch(A.needBackend);
@@ -647,6 +684,36 @@
     }, 28);
   }
 
+  /* ------------------------------------------------------------ TV tab and PC player */
+  function tvTargetPanel(after) {
+    var p = listPanel('TV tab'), L;
+    p.list.appendChild(row('Browser', cfg.tvLaunchMode === 'browser' ? '✓' : '', function () {
+      save({ tvLaunchMode: 'browser' }); A.popLayer(L); after();
+    }));
+    p.list.appendChild(row('Installed app', cfg.tvLaunchMode === 'app' ? '✓' : '›', function () {
+      var picker = scrollPanel('Choose an app for the TV tab'), apps = S.all.filter(function (app) {
+        return !app.store && app.id !== 'com.webos.app.browser' && app.id !== 'com.aurora.watched';
+      });
+      if (!apps.length) picker.list.appendChild(el('p', 'help', 'No compatible apps are installed.'));
+      apps.forEach(function (app) {
+        picker.list.appendChild(row(app.title, app.id === cfg.tvAppId ? '✓' : '', function () {
+          save({ tvLaunchMode: 'app', tvAppId: app.id }); A.popLayer(L); after();
+        }));
+      });
+      A.pushLayer({ el: picker.box });
+    }));
+    L = A.pushLayer({ el: p.box, first: cfg.tvLaunchMode === 'app' ? '.row:nth-child(2)' : '.row' });
+  }
+  function plexPlayerPanel(after) {
+    var p = listPanel('PC player'), L;
+    [['aurora', 'Aurora player'], ['plxnative', 'PlxNative']].forEach(function (choice) {
+      p.list.appendChild(row(choice[1], cfg.plexPlayer === choice[0] ? '✓' : '', function () {
+        save({ plexPlayer: choice[0] }); A.popLayer(L); after();
+      }));
+    });
+    L = A.pushLayer({ el: p.box, first: cfg.plexPlayer === 'plxnative' ? '.row:nth-child(2)' : '.row' });
+  }
+
   /* ------------------------------------------------------------ Aurora settings */
   var settingsScreen = function () {
     A.closeCC();
@@ -668,6 +735,8 @@
         ['Weather location', (A.weatherPlace() || {}).city || '', function () { askWeatherPlace(function () { if (A.topLayer() === L) draw('Weather location'); }); }],
         ['Screensaver starts after', ssLabel(ssSeconds()), function () { ssTimePanel(function () { if (A.topLayer() === L) draw('Screensaver starts after'); }); }],
         ['Quick settings buttons', '›', function () { ccButtonsPanel(); }],
+        ['TV tab', cfg.tvLaunchMode === 'app' ? A.titleOf(cfg.tvAppId) : 'Browser', function () { tvTargetPanel(function () { draw('TV tab'); }); }],
+        ['PC player', cfg.plexPlayer === 'plxnative' ? 'PlxNative' : 'Aurora player', function () { plexPlayerPanel(function () { draw('PC player'); }); }],
         ['PC libraries: order and names', '›', function () { libsPanel(); }],
         ['Restart the TV', '›', function () {
           confirmBox('Restart the TV now? It turns fully off, closes everything and starts again. Nothing is deleted.', 'Restart', function () {
@@ -693,6 +762,13 @@
   };
 
   Object.assign(hooks, {
+    confirmUninstall: function (title, run) { confirmBox('Uninstall “' + title + '” from this TV?', 'Uninstall', run); },
+    appUninstalled: function (id) {
+      if (Array.isArray(cfg.ccApps)) cfg.ccApps = cfg.ccApps.filter(function (app) { return app !== id; });
+      if (id === cfg.tvAppId) { cfg.tvLaunchMode = 'browser'; cfg.tvAppId = ''; }
+      if (id === 'com.beb.plxnative') cfg.plexPlayer = 'aurora';
+      A.store('settings', cfg); applyCc();
+    },
     profile: profilePanel,
     sleep: sleepPicker,
     volume: volumePanel,
