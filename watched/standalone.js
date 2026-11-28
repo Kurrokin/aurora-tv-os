@@ -26,7 +26,7 @@
     if (top() && !layer.keepBelow) top().el.hidden = true;
     layers.push(layer);
     document.getElementById('layers').appendChild(layer.el);
-    setFocus(layer.el.querySelector(layer.first || '.f'));
+    setFocus((layer.first && layer.el.querySelector(layer.first)) || layer.el.querySelector('.f'));
     return layer;
   }
   function popLayer(layer) {

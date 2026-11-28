@@ -33,12 +33,15 @@
       }
       if (pending) pending.cancelCaption();
       return new Promise(function (resolve, reject) {
-        var node = document.createElement('track'), timer;
+        var node = document.createElement('track'), timer, finished = false;
         node.kind = 'subtitles';
         node.src = URL.createObjectURL(new Blob([text], { type: 'text/vtt' }));
         pending = node;
         function finish(error) {
+          if (finished) return;
+          finished = true;
           clearTimeout(timer);
+          node.onload = node.onerror = null;
           if (pending === node) pending = null;
           if (error) { release(node); reject(error); return; }
           release(current); current = node;
