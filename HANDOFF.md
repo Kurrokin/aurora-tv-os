@@ -1,6 +1,6 @@
 # Handoff: Aurora TV OS
 
-_Last updated 2026-11-29 for v1.14.1_
+_Last updated 2026-11-29 for True 1.0_
 
 This file tells whoever picks this up next (a person or an AI session) where things stand.
 **Read [RULES.md](RULES.md) first.** For current status, see [TASKS.md](TASKS.md). For how the parts
@@ -8,6 +8,11 @@ fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [R
 
 ## Where things stand (latest first)
 
+* **True 1.0 is deployed.** The three packages use webOS version `1.15.0` so TVs can upgrade from `1.14.1`.
+  Earlier named releases are beta builds. The TV stayed on HDMI 3. The backend detected HDMI 1 off, HDMI 2 connected
+  and idle with no video signal, HDMI 3 on, and HDMI 4 unplugged.
+  The desktop release checks covered category ordering, overall themes, picker settings and Home HDMI independence, the Apps
+  hide and delete actions, Recents, PC libraries and grouped episodes. The Watched player was checked against a live on-demand stream.
 * **v1.14.1 is deployed.** The Home dock displays `youtube.leanback.v4` as YouTube. The Magic Remote's Input button
   opens the same HDMI-only picker as Quick Settings. The picker skips disconnected ports and ports without a video
   signal. HDMI shortcuts on Home keep their existing rules. The release checks ran on the TV's Node and the

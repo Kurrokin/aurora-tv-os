@@ -89,6 +89,8 @@ body.idle #credit { opacity: .65; }
 .hdmi .name { font-size: 18px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hdmi .port { font-size: 12px; opacity: .65; white-space: nowrap; }
 .hdmi .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #55d68a; margin-left: 6px; vertical-align: 1px; }
+.hdmi .dot.off { background: #f36b74; }
+.hiddenAppsButton { align-self: center; }
 .hdmi.focus { background: rgba(255,255,255,.94); color: #10131c; transform: scale(1.07); }
 .hdmi.focus .ico svg { filter: invert(1); }
 

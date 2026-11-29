@@ -92,10 +92,12 @@ const SETTINGS_FILE = path.join(BASE, 'settings.json');
 const SETTING_TYPES = { theme: 'string', intro: 'boolean', notifications: 'boolean', dnd: 'boolean', profiles: 'object', activeProfile: 'string',
   fwSpeed: 'string', ccOrder: 'object', weather: 'object', idleSeconds: 'number', ccShown: 'object', ccApps: 'object', profilesOff: 'boolean',
   plexLibs: 'object', tvLaunchMode: 'string', tvAppId: 'string', plexPlayer: 'string', pcTheme: 'string',
-  headerHidden: 'object', ccGridShown: 'object', hideInactiveInputs: 'boolean' };
+  headerHidden: 'object', ccGridShown: 'object', hiddenLauncherApps: 'object', settingsOrder: 'object',
+  overallTheme: 'string', inputPickerTheme: 'string', inputPickerSize: 'string' };
 const PC_THEMES = ['aurora', 'classic', 'native', 'cinema', 'fusion', 'showcase'];
 const OPTIONAL_TABS = ['plex', 'tv', 'apps', 'walls'];
 const LARGE_SHORTCUTS = ['pictureCycle', 'wifi', 'bluetooth', 'sleep', 'dashboard', 'wallpaperCycle'];
+const SETTINGS_CATEGORIES = ['appearance', 'home', 'quick', 'inputs', 'streaming', 'pc', 'apps', 'screensaver', 'profiles', 'privacy', 'system'];
 // Screensaver start time: the launcher's setting (seconds, 0 = never) wins over config.json
 function idleSecs() {
   const s = settings.idleSeconds;
@@ -110,6 +112,15 @@ function saveSettings(change) {
   if (settings.tvAppId && !/^[\w.-]{1,180}$/.test(settings.tvAppId)) delete settings.tvAppId;
   if (settings.plexPlayer !== 'aurora' && settings.plexPlayer !== 'plxnative') delete settings.plexPlayer;
   if (!PC_THEMES.includes(settings.pcTheme)) delete settings.pcTheme;
+  if (!['aurora', 'glass'].includes(settings.overallTheme)) delete settings.overallTheme;
+  if (!['overall', 'regular', 'aurora', 'glass'].includes(settings.inputPickerTheme)) delete settings.inputPickerTheme;
+  if (!['small', 'medium', 'large'].includes(settings.inputPickerSize)) delete settings.inputPickerSize;
+  if (Array.isArray(settings.settingsOrder))
+    settings.settingsOrder = [...new Set(settings.settingsOrder.filter(id => SETTINGS_CATEGORIES.includes(id)))];
+  else delete settings.settingsOrder;
+  if (Array.isArray(settings.hiddenLauncherApps))
+    settings.hiddenLauncherApps = [...new Set(settings.hiddenLauncherApps.filter(id => typeof id === 'string' && /^[\w.-]{1,180}$/.test(id)))];
+  else delete settings.hiddenLauncherApps;
   [['headerHidden', OPTIONAL_TABS], ['ccGridShown', LARGE_SHORTCUTS]].forEach(function ([key, allowed]) {
     if (Array.isArray(settings[key])) settings[key] = allowed.filter(value => settings[key].includes(value));
     else delete settings[key];
@@ -590,6 +601,33 @@ function noteRecent(id) {
   recent = [id].concat(recent.filter(function (x) { return x !== id; })).slice(0, 10);
   state.recent = recent; saveState();
 }
+function removeRecent(ids) {
+  recent = recent.filter(id => !ids.includes(id));
+  state.recent = recent; saveState();
+}
+async function stopRecentApp(id) {
+  let result = await luna('luna://com.webos.applicationManager/closeByAppId', { id }, 5000);
+  if (!result.returnValue) result = await luna('luna://com.palm.webappmanager/killApp', { appId: id }, 5000);
+  return result;
+}
+async function closeAllRecent() {
+  const previous = recent.slice();
+  const [running, apps] = await Promise.all([
+    luna('luna://com.webos.applicationManager/running', {}, 3000), listApps()
+  ]);
+  if (!Array.isArray(running.running) || !apps.length) throw new Error('Could not read the running apps');
+  const launchable = new Set(apps.map(app => app.id));
+  const toStop = [...new Set(running.running.map(app => app.id))].filter(id =>
+    !isLauncher(id) && id !== HOME_ID && id !== CC_APP && !INPUT_ID.test(id) && launchable.has(id));
+  if (!isLauncher(fgApp)) {
+    const home = await launch(launcherId(), { home: true });
+    if (!home.returnValue) throw new Error('Could not switch away from the current input or app');
+  }
+  const results = await Promise.all(toStop.map(id => stopRecentApp(id)));
+  const failed = toStop.filter((id, index) => !results[index].returnValue);
+  removeRecent(previous.filter(id => !failed.includes(id)));
+  return { ok: !failed.length, failed: failed.length, recent };
+}
 
 // Activity signal #3: switching apps/inputs restarts the idle timer
 let fgApp = '';
@@ -787,9 +825,21 @@ function logoURLs() {
   });
   return out;
 }
+function hdmiState(device) {
+  const plugged = typeof device.hdmiPlugIn === 'boolean' ? device.hdmiPlugIn : device.connected;
+  if (plugged === false) return 'unplugged';
+  if (device.hdmiSignalExist === true) return 'on';
+  const cec = (Array.isArray(device.subList) ? device.subList : []).find(item => item.id === 'SIMPLINK' && item.cecPower);
+  const power = cec ? String(cec.cecPower).toLowerCase() : '';
+  if (power === 'on') return 'on';
+  if (power === 'off' || power === 'standby') return 'off';
+  if (device.activate === true) return 'idle'; // A live port can lose video when a PC blanks its display.
+  if (device.hdmiSignalExist === false) return 'no-signal';
+  return 'unknown';
+}
 async function listInputs() {
   const saved = readJSON(INPUTS_FILE, {});
-  // Cable detection drives the Home indicators; active video signal filters the input picker.
+  // Distinguish unplugged, active video, CEC power and an active port with a blank picture.
   const r = await luna('luna://com.webos.service.eim/getAllInputStatus', {}, 3000);
   const devices = (r && r.devices) || [];
   return {
@@ -807,6 +857,7 @@ async function listInputs() {
         id: id, port: port, label: label, tvIcon: icon,
         connected: typeof dev.connected === 'boolean' ? dev.connected : null,
         signalActive: typeof dev.hdmiSignalExist === 'boolean' ? dev.hdmiSignalExist : null,
+        deviceState: hdmiState(dev),
         kind: kind, shown: kind === 'auto' ? guessKind(label) : kind, hidden: !!mine.hidden
       };
     })
@@ -1242,15 +1293,16 @@ const server = http.createServer(async function (req, res) {
     if (u.pathname === '/recent/close' && req.method === 'POST') {
       const b = await readBody(req);
       if (!b || typeof b.id !== 'string' || !/^[\w.-]+$/.test(b.id)) return send(res, 400, { error: 'expected {id}' });
-      recent = recent.filter(function (x) { return x !== b.id; }); state.recent = recent; saveState();
+      removeRecent([b.id]);
       let r = { returnValue: true, skipped: true };
       if (!isLauncher(b.id) && b.id !== cfg.launcherId && b.id !== HOME_ID && !INPUT_ID.test(b.id)) {
-        r = await luna('luna://com.webos.applicationManager/closeByAppId', { id: b.id }, 5000);
-        if (!r.returnValue) r = await luna('luna://com.palm.webappmanager/killApp', { appId: b.id }, 5000);
+        r = await stopRecentApp(b.id);
       }
       log('recent: closed', b.id, r.skipped ? '(list only)' : r.returnValue ? '' : 'could not stop it: ' + r.errorText);
       return send(res, 200, { ok: true, stopped: !r.skipped && !!r.returnValue, recent: recent });
     }
+    if (u.pathname === '/recent/close-all' && req.method === 'POST')
+      return send(res, 200, await closeAllRecent());
     if (u.pathname === '/recent') return send(res, 200, { recent: recent });
     if (u.pathname === '/volume' && req.method === 'POST') {
       const b = await readBody(req) || {};

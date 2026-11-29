@@ -132,7 +132,8 @@
     timeline.type = 'range'; timeline.min = 0; timeline.max = 0; timeline.step = 1;
     timeline.setAttribute('aria-label', 'Playback position');
     var source, stream = {}, variants = [], loading = false, resolving = false, failed = false, closed = false;
-    var timer, startTimer, lastActivity = 0, fallback = [], previous, seekTo = 0, autoplay = true, captionRequest = 0;
+    var timer, startTimer, seekTimer, pendingPosition = null, lastActivity = 0;
+    var fallback = [], previous, seekTo = 0, autoplay = true, captionRequest = 0;
     var speed = 1, fit = 'Fit', captionId = '', captionSize = 100, autoNext = false;
     box.appendChild(video);
     var captions = window.auroraCaptions(video, box);
@@ -151,10 +152,13 @@
       return (hour ? hour + ':' + String(min).padStart(2, '0') : min) + ':' + String(rest).padStart(2, '0');
     }
     function paint() {
-      var duration = isFinite(video.duration) ? video.duration : 0;
-      timeline.max = Math.floor(duration);
-      timeline.value = Math.min(Number(timeline.max), Math.floor(video.currentTime || 0));
-      times.textContent = clock(video.currentTime) + ' / ' + clock(duration);
+      var ranges = video.seekable, live = !isFinite(video.duration);
+      var position = pendingPosition === null ? video.currentTime : pendingPosition;
+      var start = live && ranges.length ? ranges.start(0) : 0;
+      var end = live ? (ranges.length ? ranges.end(ranges.length - 1) : 0) : video.duration;
+      timeline.min = Math.floor(start); timeline.max = Math.ceil(end);
+      timeline.value = Math.max(start, Math.min(end, Math.floor(position || 0)));
+      times.textContent = clock(position) + ' / ' + (live && end ? 'Live' : clock(end));
       toggle.textContent = failed ? 'Retry' : video.paused ? 'Play' : 'Pause';
     }
     function reveal() {
@@ -167,11 +171,35 @@
         A.setFocus(timeline);
       }, 4500);
     }
-    function seek(seconds) {
-      if (video.readyState && isFinite(video.duration)) {
-        video.currentTime = Math.max(0, Math.min(video.duration, video.currentTime + seconds));
+    function clearSeek() {
+      clearTimeout(seekTimer);
+      pendingPosition = null;
+    }
+    function seekPosition(position) {
+      if (video.readyState && isFinite(position)) {
+        var ranges = video.seekable;
+        if (ranges.length && ranges.end(ranges.length - 1) > ranges.start(0)) {
+          var closest = NaN;
+          for (var i = 0; i < ranges.length; i++) {
+            var clamped = Math.max(ranges.start(i), Math.min(ranges.end(i), position));
+            if (!isFinite(closest) || Math.abs(clamped - position) < Math.abs(closest - position)) closest = clamped;
+          }
+          position = closest;
+        } else if (isFinite(video.duration) && video.duration > 0) {
+          position = Math.max(0, Math.min(video.duration, position));
+        } else {
+          reveal(); return;
+        }
+        try {
+          clearSeek(); pendingPosition = position;
+          video.currentTime = position;
+          seekTimer = setTimeout(function () { clearSeek(); paint(); }, 2000);
+        } catch (_) { clearSeek(); }
       }
       reveal();
+    }
+    function seek(seconds) {
+      seekPosition((pendingPosition === null ? video.currentTime : pendingPosition) + seconds);
     }
     function unavailable(message) {
       clearTimeout(startTimer);
@@ -188,7 +216,7 @@
       });
     }
     function openSource(candidate, position, paused) {
-      clearTimeout(startTimer);
+      clearTimeout(startTimer); clearSeek();
       source = candidate; seekTo = position; autoplay = !paused; loading = true; failed = false;
       status.textContent = 'Opening stream…'; reveal();
       video.src = source.url;
@@ -337,6 +365,10 @@
     };
     video.onplaying = function () { if (document.hidden) video.pause(); else reveal(); };
     video.onpause = reveal;
+    video.onseeked = function () {
+      if (pendingPosition === null || Math.abs(video.currentTime - pendingPosition) < 1.5) clearSeek();
+      paint();
+    };
     video.ontimeupdate = function () {
       if (!bar.classList.contains('hide')) paint();
       if (A.reportActivity && !video.paused && !document.hidden && Date.now() - lastActivity > 5000) {
@@ -347,12 +379,12 @@
     box.addEventListener('pointermove', function () { if (A.topLayer() === layer) reveal(); });
     bar.appendChild(el('div', 'pTitle', title)); bar.appendChild(timeline); bar.appendChild(times); bar.appendChild(status);
     timeline.run = togglePlayback;
-    timeline.oninput = function () { if (video.readyState) video.currentTime = Number(timeline.value); reveal(); };
+    timeline.oninput = function () { seekPosition(Number(timeline.value)); };
     actions.appendChild(button('btn', '−10 s', function () { seek(-10); }));
     actions.appendChild(toggle);
     actions.appendChild(button('btn', '+10 s', function () { seek(10); }));
     if (nextEpisode) actions.appendChild(button('btn', 'Next episode', advance));
-    actions.appendChild(button('btn', 'Restart', function () { seek(-video.currentTime); }));
+    actions.appendChild(button('btn', 'Restart', function () { seekPosition(0); }));
     actions.appendChild(gear);
     actions.appendChild(button('btn', 'Back', function () { A.popLayer(layer); }));
     bar.appendChild(actions); box.appendChild(bar);
@@ -369,12 +401,20 @@
         seek(dir === 'left' ? -10 : 10); return true;
       }
       if (dir === 'down' && A.S.focus === timeline) { A.setFocus(toggle); return true; }
-      if (dir === 'up' && actions.contains(A.S.focus)) { A.setFocus(timeline); return true; }
+      if (actions.contains(A.S.focus)) {
+        if (dir === 'up') A.setFocus(timeline);
+        else if (dir === 'left' || dir === 'right') {
+          var next = dir === 'left' ? A.S.focus.previousElementSibling : A.S.focus.nextElementSibling;
+          if (next) A.setFocus(next);
+        }
+        return true;
+      }
       return false;
     }, onClose: function () {
-      closed = true; clearTimeout(timer); clearTimeout(startTimer); captions.clear();
+      closed = true; clearTimeout(timer); clearTimeout(startTimer); clearSeek(); captions.clear();
       document.removeEventListener('visibilitychange', visibility);
-      video.onerror = video.onended = video.onpause = video.onplaying = video.ontimeupdate = video.oncanplay = video.onloadedmetadata = null;
+      video.onerror = video.onended = video.onpause = video.onplaying = video.ontimeupdate = video.oncanplay =
+        video.onloadedmetadata = video.onseeked = null;
       video.pause(); video.removeAttribute('src'); video.load();
     } });
     document.addEventListener('visibilitychange', visibility);
