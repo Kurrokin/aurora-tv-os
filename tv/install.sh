@@ -23,8 +23,9 @@ node --check "$SRC/tv/services.js" || { echo "services.js has a syntax error - n
 node --check "$SRC/tv/plex.js" || { echo "plex.js has a syntax error - nothing changed"; exit 1; }
 node --check "$SRC/tv/home.js" || { echo "home.js has a syntax error - nothing changed"; exit 1; }
 node --check "$SRC/tv/idle.js" || { echo "idle.js has a syntax error - nothing changed"; exit 1; }
+node --check "$SRC/tv/wallpapers.js" || { echo "wallpapers.js has a syntax error - nothing changed"; exit 1; }
 cp "$SRC/tv/aurorad.js" "$SRC/tv/media.js" "$SRC/tv/tvctl.sh" "$SRC/tv/hosts-block.txt" "$SRC/tv/plex.js" "$SRC/tv/home.js" "$BASE/"
-cp "$SRC/tv/idle.js" "$SRC/tv/watched.js" "$BASE/"
+cp "$SRC/tv/idle.js" "$SRC/tv/watched.js" "$SRC/tv/wallpapers.js" "$BASE/"
 cp "$SRC/tv/wallpaper.py" "$BASE/"
 # Privacy: ad & telemetry blocker, privacy switches, background services (ported from Glasshouse, MIT)
 cp "$SRC/tv/privacy.js" "$SRC/tv/services.js" "$SRC/tv/privacyctl.sh" "$BASE/"

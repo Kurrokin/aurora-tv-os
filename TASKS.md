@@ -2,6 +2,16 @@
 
 Status: ✅ done and verified on the TV · 🟡 done in code, not deployed or not verified · 🔨 in progress · ⬜ not started · ⛔ declined
 
+## Aurora 1.1 checkpoint
+
+- 🟡 Added Live TV as an OS Settings TV-tab target. Desktop testing checked the native app ID.
+- 🟡 Added random selection to the small Wallpaper shortcut and a manual gallery refresh.
+- 🟡 Imported 50 verified 4K Bing images across eight regions in a live check. Automated tests cover favorite retention,
+  eviction, persistence, permanent removal and rotation after restarting the service.
+- 🟡 Added wallpaper categories, favorite and removal actions on hold, and rotation with interval, category and random order.
+- 🟡 Added the appearance reset and long-press resets for visual settings. Desktop checks confirmed unrelated TV and rotation
+  preferences survive a restore.
+
 ## True 1.0 checkpoint
 
 - 🟡 Grouped launcher settings into reorderable categories and added Aurora and Liquid Glass overall themes.

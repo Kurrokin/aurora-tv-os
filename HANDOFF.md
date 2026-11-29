@@ -1,6 +1,6 @@
 # Handoff: Aurora TV OS
 
-_Last updated 2026-11-29 for True 1.0_
+_Last updated 2026-11-29 for Aurora 1.1_
 
 This file tells whoever picks this up next (a person or an AI session) where things stand.
 **Read [RULES.md](RULES.md) first.** For current status, see [TASKS.md](TASKS.md). For how the parts
@@ -8,6 +8,10 @@ fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [R
 
 ## Where things stand (latest first)
 
+* **Aurora 1.1** uses webOS package version `1.16.0`. The wallpaper library imports verified 4K Bing photos across regional
+  feeds, tracks favorites and removals, and rotates by category and interval. A live import found 50 images from eight
+  regions. Desktop navigation checks covered refresh, filters, long-press actions, rotation, Live TV and the appearance reset.
+  The last release installed on the TV is True 1.0.
 * **True 1.0 is deployed.** The three packages use webOS version `1.15.0` so TVs can upgrade from `1.14.1`.
   Earlier named releases are beta builds. The TV stayed on HDMI 3. The backend detected HDMI 1 off, HDMI 2 connected
   and idle with no video signal, HDMI 3 on, and HDMI 4 unplugged.

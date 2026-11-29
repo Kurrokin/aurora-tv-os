@@ -43,7 +43,22 @@
 
   <!-- WALLPAPERS -->
   <section id="viewWalls" class="view hidden">
-    <h2 class="viewTitle">Bing wallpapers <span class="sub">OK sets the wallpaper</span></h2>
+    <header class="wallHeader">
+      <h2>Bing wallpapers</h2>
+      <nav id="wallFilters" class="wallFilters" aria-label="Wallpaper categories">
+        <button type="button" class="btn f" data-filter="all" aria-pressed="true">All</button>
+        <button type="button" class="btn f" data-filter="nature">Nature</button>
+        <button type="button" class="btn f" data-filter="animals">Animals</button>
+        <button type="button" class="btn f" data-filter="city">City</button>
+        <button type="button" class="btn f" data-filter="others">Others</button>
+        <button type="button" class="btn f" data-filter="favorites" aria-label="Favorites" title="Favorites">★</button>
+      </nav>
+      <div class="wallActions">
+        <button type="button" class="btn f" id="wallRefresh">Refresh</button>
+        <button type="button" class="btn f" id="wallRotation">Rotation</button>
+      </div>
+    </header>
+    <p id="wallStatus" class="wallStatus" role="status"></p>
     <div class="gridWrap"><div id="wallGrid" class="grid walls"></div></div>
   </section>
 

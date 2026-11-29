@@ -2,6 +2,7 @@
   --ease: cubic-bezier(.2, .8, .2, 1);
   --glass: rgba(22, 26, 40, .46);
   --soft: rgba(255, 255, 255, .10);
+  --wallpaper-fallback: linear-gradient(180deg, #0b1a3c 0%, #1d3a63 45%, #d9805d 72%, #2a2450 100%);
 }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body {
@@ -14,7 +15,8 @@ html, body {
 
 /* ---------- wallpaper (still image: no endless animation) ---------- */
 html, body { background-color: transparent; }
-#bg { position: absolute; inset: 0; background: linear-gradient(180deg, #0b1a3c 0%, #1d3a63 45%, #d9805d 72%, #2a2450 100%); }
+#bg { position: absolute; inset: 0; background: var(--wallpaper-fallback); }
+.wallpaperEmpty #bg { background: var(--wallpaper-fallback); }
 .wp { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity .3s ease; }
 .wp.on { opacity: 1; }
 .wp.instant { transition: none; }
@@ -120,7 +122,20 @@ body.idle #credit { opacity: .65; }
 .grid .label { margin-top: 12px; text-align: center; font-size: 16px; opacity: .82; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .grid .focus .label { opacity: 1; font-weight: 500; }
 .grid.walls { grid-template-columns: repeat(4, 1fr); }
+#viewWalls .gridWrap { top: 208px; bottom: 48px; }
+.wallHeader { position: absolute; inset: 116px 120px auto; display: flex; align-items: center; gap: 25px; }
+.wallHeader h2 { font-size: 29px; font-weight: 500; flex: none; }
+.wallFilters, .wallActions { display: flex; align-items: center; gap: 8px; }
+.wallActions { margin-left: auto; flex: none; }
+.wallHeader .btn { height: 43px; line-height: 41px; padding: 0 19px; font-size: 18px; font-family: inherit;
+  color: inherit; border: 1px solid rgba(255,255,255,.15); }
+.wallHeader .btn.on { background: #4269ab; }
+.wallHeader .btn.focus { background: #edf6ff; color: #132844; }
+.wallStatus { position: absolute; top: 176px; left: 120px; color: #c9def7; font-size: 16px; }
+body[data-view="walls"] #notes { top: auto; bottom: 38px; }
 .wall { position: relative; min-width: 0; }
+.wallFavorite { position: absolute; top: 10px; left: 10px; display: grid; place-items: center;
+  width: 30px; height: 30px; border-radius: 50%; color: #ffdf80; background: #182033e8; font-size: 19px; }
 .wall .thumb { aspect-ratio: 5 / 3; border-radius: 18px; overflow: hidden; background: #17171d; transition: transform .25s var(--ease); }
 .wall .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .wall.focus .thumb { transform: scale(1.06); box-shadow: 0 0 0 4px #fff, 0 12px 28px rgba(0,0,0,.5); }

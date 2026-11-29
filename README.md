@@ -1,7 +1,7 @@
 # Aurora: launcher and remote tweaks for an LG C4 (webOS, rooted)
 
-**Aurora True 1.0** is the first stable checkpoint. Earlier release numbers are retained as beta versions.
-The webOS package uses version `1.15.0` so existing TVs can upgrade from the beta packages.
+**Aurora 1.1** is the wallpaper library and appearance reset checkpoint. It uses webOS package version `1.16.0` to upgrade
+from True 1.0 on existing TVs. Releases before the True 1.0 checkpoint retain their original beta version numbers.
 
 Records: [HANDOFF.md](HANDOFF.md) (where things stand), [TASKS.md](TASKS.md) (done and open work), [RULES.md](RULES.md) (how to work
 on this project), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/PRIVACY.md](docs/PRIVACY.md).
@@ -103,6 +103,8 @@ LG's own clock screensaver is switched off by aurorad
 Open **Aurora settings → Appearance → Overall theme** to choose **Aurora** or **Liquid Glass**. Aurora keeps the existing appearance
 and offers Classic and Glass Home layouts. Liquid Glass applies across Aurora Home, Quick Settings, settings categories,
 pickers, dialogs, Recents, the PC interface and Watched’s catalog and player.
+Hold OK on **Aurora** or **Liquid Glass** in **Overall theme** to restore that theme’s default appearance. The reset covers
+Home layout, the input picker’s theme and size, and the PC theme. Hold OK on one of those setting rows to reset it individually.
 
 ### Basics
 * **OK** opens an app. **BACK** goes back. **Hold BACK** shows Recently opened over the current app or HDMI input.
@@ -120,7 +122,7 @@ pickers, dialogs, Recents, the PC interface and Watched’s catalog and player.
 Opened by the remote's Settings button (over any app, as an overlay) or the time pill. The header shows the time, date and current
 temperature for the configured weather location. Tiles include Wi-Fi list (view only),
 Bluetooth (opens TV settings), sleep time picker, brightness. Round buttons by default: Picture mode, Sound, Inputs, TV settings,
-Fireworks, Wallpaper (OK = next), Eco, Launcher settings, Game Optimizer, Sync PC. Choose the buttons and add app shortcuts in
+Fireworks, Wallpaper (OK picks a random wallpaper), Eco, Launcher settings, Game Optimizer, Sync PC. Choose the buttons and add app shortcuts in
 **Aurora settings → Quick Settings → Quick settings buttons**, including the optional **Do Not Disturb** shortcut. Hold OK on a button to Move or Remove it.
 Screen off and profiles are in the header. Press Screen off to turn off the panel. Hold it to open the restart confirmation.
 **Launcher settings** opens in the overlay when Quick Settings is over another app or input.
@@ -139,6 +141,18 @@ The round **Game Optimizer** button beside **Sync PC** controls LG Game Optimize
 and the **Dashboard** tile both follow LG's switch. Turning Game Optimizer off restores the previous picture preset when available.
 **Dashboard** is gray when LG Game Optimizer is off for the current input and blue when it is on. OK opens the native
 Game Dashboard when it is available. When Game Optimizer is off, OK opens its settings panel.
+
+### Wallpapers
+**Refresh** looks for up to 50 new 4K wallpapers from Bing’s regional editions. Aurora uses the recent regional feeds and
+fills a small library from the monthly [Bing Wallpaper Archive](https://github.com/npanuhin/Bing-Wallpaper-Archive) indexes.
+It downloads image files from Bing when selected and verifies a minimum resolution of 3840 × 2160.
+
+Use **All**, **Nature**, **Animals**, **City**, **Others**, or the **★** favorites filter. Hold OK on a wallpaper to mark it
+as a favorite or remove it from the library. Removed images stay out after a refresh. At the 150-item limit Aurora clears
+the oldest eligible entries and their cached images, preserving favorites and the wallpaper on screen.
+
+**Rotation** saves its interval, category, and sequential or random order. Intervals range from one minute to one day.
+The timer runs on the TV independently of the launcher screen.
 
 ### Aurora settings
 Related settings are grouped in categories. In **Reorder categories**, press OK to pick up a category, move it with Up or Down,
@@ -162,6 +176,7 @@ deploy with both `-PlexServerAddress` and `-PlexGatewayAddress` to save a route 
 
 ### Watched and the TV tab
 
+Choose **Aurora settings → TV & streaming → TV tab → Live TV** to open LG’s Live TV app from the TV tab.
 Open **Watched** from the apps list, or choose **Aurora settings → TV & streaming → TV tab → Installed app → Watched** to open it from the
 TV tab. Its IPK includes its own catalog service and player. Browse collections, search by title, or choose a season
 and episode. **OK** pauses or resumes, **Left** and **Right** seek ten seconds, and **Back** returns to your selection.
@@ -185,8 +200,7 @@ For this integrated mode, if Watched issued you a device session token, you can 
   Turning it off puts both settings back. “With the kids” and “Family” apply a kid-friendly filter based on TMDB's data.
   That data is not guaranteed.
 * `tvctl.sh control-center` can be bound to a remote button.
-* The wallpaper is Bing's image of the day, in 4K only (pictures without a 4K file are left out of the gallery).
-  The time pill and Quick Settings clock use 24-hour time.
+* The time pill and Quick Settings clock use 24-hour time.
 * Weather uses Open-Meteo for the city chosen in Aurora settings (Tel Aviv by default).
 
 ### Search and Cinema Mode setup

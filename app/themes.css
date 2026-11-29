@@ -208,7 +208,7 @@ body[data-theme="glass"] #appGrid { grid-template-columns: repeat(6, 1fr); gap: 
 body[data-theme="glass"] #appGrid .face { border-radius: 24px; }
 body[data-theme="glass"] #appGrid .label { opacity: 0; }
 body[data-theme="glass"] #appGrid .focus .label { opacity: 1; }
-body[data-theme="glass"] #viewWalls .gridWrap { top: 150px; }
+body[data-theme="glass"] #viewWalls .gridWrap { top: 208px; }
 
 /* ============================================================ motion: transform + opacity only (composited, no layout) */
 .view.enter { animation: viewIn .26s var(--ease) both; }
