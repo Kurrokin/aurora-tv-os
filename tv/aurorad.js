@@ -108,7 +108,7 @@ function saveSettings(change) {
   Object.keys(SETTING_TYPES).forEach(function (k) {
     if (typeof change[k] === SETTING_TYPES[k] && change[k] !== null) settings[k] = change[k];
   });
-  if (!['app', 'browser', 'watched', 'plxnative'].includes(settings.tvLaunchMode)) delete settings.tvLaunchMode;
+  if (!['app', 'browser', 'watched', 'plxnative', 'livetv'].includes(settings.tvLaunchMode)) delete settings.tvLaunchMode;
   if (settings.tvAppId && !/^[\w.-]{1,180}$/.test(settings.tvAppId)) delete settings.tvAppId;
   if (settings.plexPlayer !== 'aurora' && settings.plexPlayer !== 'plxnative') delete settings.plexPlayer;
   if (!PC_THEMES.includes(settings.pcTheme)) delete settings.pcTheme;
@@ -873,34 +873,18 @@ function saveInput(change) {
 }
 
 /* ---------------------------------------------------------- bing wallpaper */
-function get(url, asBuffer, redirects, headers) {
-  return new Promise(function (resolve, reject) {
-    const lib = url.indexOf('http://') === 0 ? require('http') : https;     // http only for a local test server
-    const req = lib.get(url, { headers: Object.assign({ 'User-Agent': 'Mozilla/5.0 (Web0S; SmartTV)' }, headers || {}), timeout: 20000 }, function (res) {
-      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && (redirects || 0) < 5) {
-        res.resume();
-        return resolve(get(new URL(res.headers.location, url).toString(), asBuffer, (redirects || 0) + 1));
-      }
-      if (res.statusCode !== 200) { res.resume(); return reject(new Error('HTTP ' + res.statusCode)); }
-      const chunks = [];
-      res.on('data', function (c) { chunks.push(c); });
-      res.on('end', function () {
-        const b = Buffer.concat(chunks);
-        resolve(asBuffer ? b : b.toString('utf8'));
-      });
-    });
-    req.on('timeout', function () { req.destroy(new Error('timeout')); });
-    req.on('error', reject);
-  });
-}
-
-// wpMeta = what is on screen now; wpList = recent Bing images (newest first)
-let wpMeta = readJSON(path.join(WP_DIR, 'meta.json'), null);
 // A packaged local image is available before the daemon or network answers a cold page load.
-async function publishWallpaper() {
-  if (!wpMeta || !fs.existsSync(wpMeta.file)) return;
-  const meta = wpMeta;
-  if (!/^\d{8}$/.test(meta.date)) return;
+async function publishWallpaper(meta) {
+  const dirs = [path.join(BASE, 'home-app'), '/media/developer/apps/usr/palm/applications/com.aurora.launcher'];
+  if (!meta) {
+    for (const dir of dirs) {
+      for (const name of ['wallpaper-local.jpg', 'wallpaper-local.css', 'wallpaper-splash.png']) {
+        try { fs.unlinkSync(path.join(dir, name)); } catch (err) { if (err.code !== 'ENOENT') log('wallpaper preview:', err.message); }
+      }
+    }
+    return;
+  }
+  if (!/^\d{8}(?:-[a-z0-9-]{1,96})?$/.test(meta.date) || !fs.existsSync(meta.file)) return;
   const previewFile = path.join(WP_DIR, meta.date + '.preview.jpg');
   const splashFile = path.join(WP_DIR, meta.date + '.splash.png');
   let preview;
@@ -912,8 +896,6 @@ async function publishWallpaper() {
     }
     preview = fs.readFileSync(previewFile);
   } catch (err) { log('wallpaper preview:', err.message); }
-  if (wpMeta !== meta) return;
-  const dirs = [path.join(BASE, 'home-app'), '/media/developer/apps/usr/palm/applications/com.aurora.launcher'];
   dirs.forEach(function (dir) {
     if (!fs.existsSync(path.join(dir, 'index.html'))) return;
     try {
@@ -931,137 +913,31 @@ async function publishWallpaper() {
       fs.renameSync(css + '.tmp', css);
     } catch (err) { log('local wallpaper:', err.message); }
   });
-  fs.readdirSync(WP_DIR).filter(name => /^\d{8}\.(preview\.jpg|splash\.png)$/.test(name) &&
-    name.slice(0, 8) !== meta.date && !fs.existsSync(path.join(WP_DIR, name.slice(0, 8) + '.uhd.jpg')))
-    .forEach(name => fs.unlinkSync(path.join(WP_DIR, name)));
 }
-let wpList = readJSON(path.join(WP_DIR, 'list.json'), []);
-
-async function fetchBingList() {
-  const base = 'https://www.bing.com/HPImageArchive.aspx?format=js&mkt=' + encodeURIComponent(cfg.bingMarket);
-  const seen = {}, out = [];
-  for (const idx of [0, 8]) {
-    try {
-      const j = JSON.parse(await get(base + '&idx=' + idx + '&n=8'));
-      (j.images || []).forEach(function (im) {
-        if (seen[im.startdate]) return; seen[im.startdate] = 1;
-        out.push({
-          id: im.startdate, title: im.title || '', copyright: im.copyright || '',
-          urlbase: im.urlbase, thumb: 'https://www.bing.com' + im.urlbase + '_400x240.jpg'
-        });
-      });
-    } catch (e) { if (idx === 0) throw e; }
-  }
-  out.sort(function (a, b) { return b.id.localeCompare(a.id); });
-  // only pictures Bing has in 4K are offered (checked once per picture, remembered in uhd.json)
-  const checked = await Promise.all(out.map(function (it) { return hasUhd(it).then(function (ok) { return ok ? it : null; }); }));
-  writeJSON(UHD_FILE, uhdKnown);
-  return checked.filter(Boolean);
-}
-const UHD_FILE = path.join(WP_DIR, 'uhd.json');
-const uhdKnown = readJSON(UHD_FILE, {});
-// Reads the first 32 KB of the picture's 4K file (its size is in the JPEG header) instead of downloading 3-4 MB
-function hasUhd(item) {
-  if (typeof uhdKnown[item.id] === 'boolean') return Promise.resolve(uhdKnown[item.id]);
-  return new Promise(function (resolve) {
-    const req = https.get('https://www.bing.com' + item.urlbase + '_UHD.jpg',
-      { headers: { 'User-Agent': 'Mozilla/5.0 (Web0S; SmartTV)', Range: 'bytes=0-32767' }, timeout: 15000 }, function (res) {
-        if (res.statusCode !== 200 && res.statusCode !== 206) { res.resume(); uhdKnown[item.id] = false; return resolve(false); }
-        const chunks = []; let got = 0;
-        res.on('data', function (c) { chunks.push(c); got += c.length; if (got >= 32768) res.destroy(); });
-        const done = function () {
-          const size = jpegSize(Buffer.concat(chunks));
-          if (size) uhdKnown[item.id] = size.w >= WP_MIN_WIDTH;
-          resolve(!!size && size.w >= WP_MIN_WIDTH);
-        };
-        res.on('end', done); res.on('close', done);
-      });
-    req.on('timeout', function () { req.destroy(); resolve(false); });
-    req.on('error', function () { resolve(false); });
-  });
-}
-
-// Width and height from a JPEG's frame header (SOF0-SOF15), or null
-function jpegSize(b) {
-  let i = 2;
-  while (i + 9 < b.length && b[i] === 0xFF) {
-    const m = b[i + 1], len = b.readUInt16BE(i + 2);
-    if (m >= 0xC0 && m <= 0xCF && m !== 0xC4 && m !== 0xC8 && m !== 0xCC) return { h: b.readUInt16BE(i + 5), w: b.readUInt16BE(i + 7) };
-    i += 2 + len;
-  }
-  return null;
-}
-/* Only Bing's 4K picture (UHD, 3840 pixels wide or more), never a smaller one: if Bing has no 4K file for a day, that day's
- * picture is skipped and the current wallpaper stays. 4K files are named <date>.uhd.jpg (older 1080p ones are removed). */
-const WP_MIN_WIDTH = 3840;
-publishWallpaper().catch(err => log('startup wallpaper:', err.message));
-async function useWallpaper(item, pinned) {
-  fs.mkdirSync(WP_DIR, { recursive: true });
-  const file = path.join(WP_DIR, item.id + '.uhd.jpg');
-  if (!fs.existsSync(file)) {
-    const buf = await get('https://www.bing.com' + item.urlbase + '_UHD.jpg', true);
-    const size = jpegSize(buf);
-    if (!size || size.w < WP_MIN_WIDTH) throw new Error('Bing has no 4K picture for ' + item.id + (size ? ' (' + size.w + 'x' + size.h + ')' : ''));
-    fs.writeFileSync(file, buf);
-  }
-  wpMeta = { date: item.id, file: file, title: item.title, copyright: item.copyright,
-    pinned: !!pinned, latest: wpList.length ? wpList[0].id : item.id };
-  writeJSON(path.join(WP_DIR, 'meta.json'), wpMeta);
-  publishWallpaper().catch(err => log('wallpaper launch image:', err.message));
-  // keep the current image plus the 4 newest 4K ones; the old 1080p files go
-  const keep = {}; keep[item.id + '.uhd.jpg'] = 1;
-  fs.readdirSync(WP_DIR).filter(function (f) { return /^\d{8}\.jpg$/.test(f); })
-    .forEach(function (f) { try { fs.unlinkSync(path.join(WP_DIR, f)); } catch (e) {} });
-  fs.readdirSync(WP_DIR).filter(function (f) { return /^\d{8}\.uhd\.jpg$/.test(f); }).sort().reverse()
-    .forEach(function (f, i) { if (i >= 4 && !keep[f]) { try { fs.unlinkSync(path.join(WP_DIR, f)); } catch (e) {} } });
-  log('wallpaper ->', item.id, item.title, pinned ? '(picked)' : '(daily)');
-  return { ok: true, id: item.id, title: item.title };
-}
-
-/* Bing's daily image: checked every 10 minutes (one small JSON request; the picture is downloaded only when Bing has a new
- * one), and again 1, 2, 4... minutes after a failure, so a TV that starts before its network still gets today's image. */
-let wpBusy = false, wpFails = 0, wpRetry = 0;
-async function updateWallpaper() {
-  if (wpBusy) return;
-  wpBusy = true;
-  clearTimeout(wpRetry);
-  try {
-    wpList = await fetchBingList();
-    writeJSON(path.join(WP_DIR, 'list.json'), wpList);
-    if (!wpList.length) return;
-    const newest = wpList[0];
-    const onScreenOk = wpMeta && /\.uhd\.jpg$/.test(wpMeta.file || '') && fs.existsSync(wpMeta.file);
-    wpFails = 0;
-    // a wallpaper from before the 4K-only rule: the same picture again, in 4K
-    if (wpMeta && !onScreenOk) {
-      const same = wpList.find(function (x) { return x.id === wpMeta.date; });
-      if (same && wpMeta.pinned && wpMeta.latest === newest.id) { await useWallpaper(same, true); return; }
-    }
-    // A picked wallpaper stays until Bing publishes a new daily image
-    if (onScreenOk && wpMeta.pinned && wpMeta.latest === newest.id) return;
-    if (onScreenOk && !wpMeta.pinned && wpMeta.date === newest.id) return;
-    await useWallpaper(newest, false);
-  } catch (e) {
-    wpFails++;
-    const wait = Math.min(10, Math.pow(2, wpFails - 1)) * 60000;
-    log('wallpaper update failed:', e.message, '- retrying in', wait / 60000, 'min');
-    wpRetry = setTimeout(updateWallpaper, wait);
-  } finally {
-    wpBusy = false;
-  }
-}
-function nextWallpaper(direction) {
-  if (!wpList.length) return Promise.resolve({ ok: false });
-  const i = wpMeta ? wpList.findIndex(function (x) { return x.id === wpMeta.date; }) : -1;
-  const next = i < 0 ? (direction === -1 ? wpList.length - 1 : 0)
-    : (i + (direction === -1 ? -1 : 1) + wpList.length) % wpList.length;
-  return useWallpaper(wpList[next], true);
-}
-fs.mkdirSync(WP_DIR, { recursive: true });
-updateWallpaper();
-setInterval(updateWallpaper, 10 * 60 * 1000);
+const wallpapers = require('./wallpapers')({ dir: WP_DIR, market: cfg.bingMarket, publish: publishWallpaper, log });
+wallpapers.start();
 
 /* ---------------------------------------------------------- movie / show info */
+function get(url, asBuffer, redirects, headers) {
+  return new Promise(function (resolve, reject) {
+    const lib = url.indexOf('http://') === 0 ? http : https;     // http only for a local test server
+    const req = lib.get(url, { headers: Object.assign({ 'User-Agent': 'Mozilla/5.0 (Web0S; SmartTV)' }, headers || {}), timeout: 20000 }, function (res) {
+      if (res.statusCode >= 300 && res.statusCode < 400 && res.headers.location && (redirects || 0) < 5) {
+        res.resume();
+        return resolve(get(new URL(res.headers.location, url).toString(), asBuffer, (redirects || 0) + 1));
+      }
+      if (res.statusCode !== 200) { res.resume(); return reject(new Error('HTTP ' + res.statusCode)); }
+      const chunks = [];
+      res.on('data', function (chunk) { chunks.push(chunk); });
+      res.on('end', function () {
+        const body = Buffer.concat(chunks);
+        resolve(asBuffer ? body : body.toString('utf8'));
+      });
+    });
+    req.on('timeout', function () { req.destroy(new Error('timeout')); });
+    req.on('error', reject);
+  });
+}
 const media = require('./media')({ base: BASE, get: get, region: cfg.tmdbRegion, apiBase: process.env.AURORA_TMDB_API });
 const watched = require('./watched')(BASE);
 
@@ -1164,7 +1040,7 @@ const COMMANDS = {
   'activity': function () { noteActivity(); return { ok: true }; },
   // The hook's command for BACK (tvctl.sh back): only says aurorad is alive; the press and release come from the hook log
   'back': function () { return { ok: true, taken: backTaken() }; },
-  'wallpaper-next': nextWallpaper
+  'wallpaper-next': function () { return wallpapers.pick({ direction: 1 }); }
 };
 
 /* ---------------------------------------------------------- http */
@@ -1240,22 +1116,16 @@ const server = http.createServer(async function (req, res) {
       return sendFile(res, p);
     }
     if (u.pathname === '/wallpaper' && req.method === 'POST') {
-      const b = await readBody(req) || {};
-      if (b.next || b.direction === 1 || b.direction === -1) return send(res, 200, await nextWallpaper(b.direction));
-      const item = wpList.find(function (x) { return x.id === b.id; });
-      if (!item) return send(res, 404, { error: 'unknown wallpaper' });
-      return send(res, 200, await useWallpaper(item, true));
+      const body = await readBody(req) || {};
+      if (!body.id && body.random !== true && !body.next && ![-1, 1].includes(body.direction))
+        return send(res, 400, { error: 'Expected wallpaper id, direction, or random' });
+      const result = await wallpapers.pick(body);
+      return send(res, result.ok ? 200 : 404, result);
     }
-    if (u.pathname === '/wallpaper') {
-      // "-4k" in the link: not the 1080p picture the launcher may still have cached for the same day
-      return send(res, 200, wpMeta ? { id: wpMeta.date, url: '/wallpaper.jpg?d=' + wpMeta.date + '-4k', title: wpMeta.title, copyright: wpMeta.copyright } : {});
-    }
-    if (u.pathname === '/wallpapers') {
-      return send(res, 200, {
-        current: wpMeta ? wpMeta.date : '',
-        list: wpList.map(function (x) { return { id: x.id, title: x.title, copyright: x.copyright, thumb: x.thumb }; })
-      });
-    }
+    if (u.pathname === '/wallpaper') return send(res, 200, wallpapers.current());
+    if (u.pathname === '/wallpapers' && req.method === 'POST')
+      return send(res, 200, await wallpapers.edit(await readBody(req) || {}));
+    if (u.pathname === '/wallpapers') return send(res, 200, wallpapers.snapshot());
     if (u.pathname === '/picture' && req.method === 'GET') return send(res, 200, await getPicture());
     if (u.pathname === '/picture' && req.method === 'POST') {
       const b = await readBody(req) || {};
@@ -1322,8 +1192,8 @@ const server = http.createServer(async function (req, res) {
       return send(res, out[0], out[1]);
     }
     if (u.pathname === '/wallpaper.jpg') {
-      if (!wpMeta) return send(res, 404, { error: 'no wallpaper yet' });
-      return sendFile(res, wpMeta.file);
+      const file = wallpapers.file(u.searchParams.get('id'));
+      return file ? sendFile(res, file) : send(res, 404, { error: 'Wallpaper not found' });
     }
     // The app window reports when its own fireworks open and close.
     if (u.pathname === '/screensaver' && req.method === 'POST') {

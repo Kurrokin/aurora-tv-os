@@ -90,7 +90,11 @@
   // keep the active profile's dock and theme up to date
   function rememberInProfile() {
     var p = profiles(), a = activeProfile();
-    p.list.forEach(function (x) { if (x.id === a.id) { x.dock = S.dock.slice(); x.theme = cfg.theme; } });
+    p.list.forEach(function (x) {
+      if (x.id !== a.id) return;
+      if (!A.overlay) x.dock = S.dock.slice();
+      x.theme = cfg.theme;
+    });
     saveProfiles(p);
   }
   function switchProfile(id) {
@@ -238,8 +242,8 @@
     var list = el('div', 'rows'); box.appendChild(list);
     return { box: box, list: list };
   }
-  function row(label, value, run) {
-    var r = button('row', undefined, run);
+  function row(label, value, run, hold) {
+    var r = button('row', undefined, run, hold);
     r.appendChild(el('span', 'rLabel', label));
     r.appendChild(el('span', 'rValue', value || ''));
     return r;
@@ -887,6 +891,9 @@
     p.list.appendChild(row('PlxNative', cfg.tvLaunchMode === 'plxnative' ? '✓' : '›', function () {
       save({ tvLaunchMode: 'plxnative' }); A.popLayer(L); after();
     }));
+    p.list.appendChild(row('Live TV', cfg.tvLaunchMode === 'livetv' ? '✓' : '', function () {
+      save({ tvLaunchMode: 'livetv' }); A.popLayer(L); after();
+    }));
     p.list.appendChild(row('Installed app', cfg.tvLaunchMode === 'app' ? '✓' : '›', function () {
       var picker = scrollPanel('Choose an app for the TV tab'), apps = S.all.filter(function (app) {
         return !app.store && app.id !== 'com.webos.app.browser';
@@ -899,7 +906,7 @@
       });
       A.pushLayer({ el: picker.box });
     }));
-    var selected = { watched: 1, browser: 2, plxnative: 3, app: 4 };
+    var selected = { watched: 1, browser: 2, plxnative: 3, livetv: 4, app: 5 };
     L = A.pushLayer({ el: p.box, first: '.row:nth-child(' + (selected[cfg.tvLaunchMode] || 1) + ')' });
   }
   function plexPlayerPanel(after) {
@@ -918,15 +925,79 @@
       A.api('/reboot', {}).then(function () { A.toast('Restarting the TV…'); }).catch(A.needBackend);
     });
   }
-  function settingChoices(label, values, selected, change) {
+  function settingChoices(label, values, selected, change, hold) {
     var p = listPanel(label), L;
+    function close() { A.popLayer(L); }
     Object.keys(values).forEach(function (id) {
-      var r = row(values[id], id === selected ? '✓' : '', function () { A.popLayer(L); change(id); });
+      var r = row(values[id], id === selected ? '✓' : '', function () { close(); change(id); },
+        hold ? function () { hold(id, close); } : undefined);
       if (id === selected) r.classList.add('current');
       p.list.appendChild(r);
     });
+    if (hold) p.box.appendChild(el('p', 'help', 'Hold OK on a theme to restore its default appearance.'));
     L = A.pushLayer({ el: p.box, first: '.current' });
   }
+  function resetOption(label, run) {
+    confirmBox('Reset ' + label + ' to defaults?', 'Reset', run);
+  }
+  function resetAppearance(id, done) {
+    resetOption(OVERALL_THEMES[id] + ' appearance', function () {
+      save({ overallTheme: id, theme: DEFAULTS.theme, inputPickerTheme: DEFAULTS.inputPickerTheme,
+        inputPickerSize: DEFAULTS.inputPickerSize, pcTheme: 'classic' });
+      applyTheme(cfg.theme);
+      if (A.pcThemes) A.pcThemes.apply(cfg.pcTheme);
+      rememberInProfile();
+      done();
+    });
+  }
+
+  function wallpaperRotation() {
+    var p = listPanel('Wallpaper rotation'), layer, config = S.walls.rotation, writes = Promise.resolve();
+    var times = { 1: '1 minute', 5: '5 minutes', 15: '15 minutes', 30: '30 minutes', 60: '1 hour',
+      180: '3 hours', 360: '6 hours', 720: '12 hours', 1440: '1 day' };
+    var categories = { all: 'All', nature: 'Nature', animals: 'Animals', city: 'City', others: 'Others', favorites: 'Favorites' };
+    function update(key, value) {
+      var rotation = Object.assign({}, config);
+      rotation[key] = value;
+      config = rotation; draw(key);
+      writes = writes.then(function () { return A.wallpaperEdit({ action: 'rotation', rotation: rotation }); }).then(function (data) {
+        if (config === rotation) config = data.rotation;
+      }, function () {
+        if (config === rotation) {
+          config = S.walls.rotation;
+          if (A.topLayer() === layer) draw(key);
+        }
+        A.needBackend();
+      });
+    }
+    function draw(focus) {
+      p.list.textContent = '';
+      if (!config) { p.list.appendChild(el('p', 'help', 'Loading wallpaper rotation…')); return; }
+      var options = [
+        ['enabled', 'Rotate wallpapers', config.enabled ? 'On' : 'Off', function () { update('enabled', !config.enabled); }],
+        ['minutes', 'Change every', times[config.minutes], function () {
+          settingChoices('Change every', times, String(config.minutes), function (id) { update('minutes', Number(id)); });
+        }],
+        ['category', 'Wallpaper category', categories[config.category], function () {
+          settingChoices('Wallpaper category', categories, config.category, function (id) { update('category', id); });
+        }],
+        ['random', 'Random order', config.random ? 'On' : 'Off', function () { update('random', !config.random); }]
+      ];
+      options.forEach(function (option) {
+        var item = row(option[1], option[2], option[3]); p.list.appendChild(item);
+        if (focus === option[0]) A.setFocus(item);
+      });
+    }
+    draw();
+    layer = A.pushLayer({ el: p.box });
+    if (!config) A.api('/wallpapers').then(function (data) {
+      if (A.topLayer() !== layer) return;
+      config = data.rotation;
+      if (config) draw('enabled');
+      else p.list.textContent = 'Wallpaper rotation needs the Aurora backend.';
+    }).catch(function () { p.list.textContent = 'Could not load wallpaper rotation.'; });
+  }
+
   var settingsScreen = function () {
     var fromQuickSettings = S.cc;
     A.closeCC(true);
@@ -946,11 +1017,16 @@
         ['Overall theme', OVERALL_THEMES[cfg.overallTheme], function () {
           settingChoices('Overall theme', OVERALL_THEMES, cfg.overallTheme, function (id) {
             save({ overallTheme: id }); applyTheme(cfg.theme); draw('Overall theme');
+          }, function (id, close) {
+            resetAppearance(id, function () { close(); draw('Overall theme'); });
           });
+        }, function () { resetAppearance(DEFAULTS.overallTheme, function () { draw('Overall theme'); }); }],
+        ['Restore default appearance', '›', function () {
+          resetAppearance(cfg.overallTheme, function () { draw('Restore default appearance'); });
         }],
         cfg.overallTheme !== 'glass' ? ['Home layout', THEMES[cfg.theme], function () {
           settingChoices('Home layout', THEMES, cfg.theme, function (id) { setTheme(id); draw('Home layout'); });
-        }] : null,
+        }, function () { resetOption('Home layout', function () { setTheme(DEFAULTS.theme); draw('Home layout'); }); }] : null,
         ['Weather location', (A.weatherPlace() || {}).city || '', function () {
           askWeatherPlace(function () { draw('Weather location'); });
         }]
@@ -970,18 +1046,22 @@
           settingChoices('Input picker theme', PICKER_THEMES, cfg.inputPickerTheme, function (id) {
             save({ inputPickerTheme: id }); draw('Input picker theme');
           });
-        }],
+        }, function () { resetOption('Input picker theme', function () {
+          save({ inputPickerTheme: DEFAULTS.inputPickerTheme }); draw('Input picker theme');
+        }); }],
         ['Liquid Glass picker size', PICKER_SIZES[cfg.inputPickerSize], function () {
           settingChoices('Liquid Glass picker size', PICKER_SIZES, cfg.inputPickerSize, function (id) {
             save({ inputPickerSize: id }); draw('Liquid Glass picker size');
           });
-        }],
+        }, function () { resetOption('Liquid Glass picker size', function () {
+          save({ inputPickerSize: DEFAULTS.inputPickerSize }); draw('Liquid Glass picker size');
+        }); }],
         ['Preview input picker', '›', function () { inputMenu(false); }],
         ['Manage picker inputs', '›', function () { inputMenu(true); }]
       ]; },
       streaming: function (draw) { return [
         ['TV tab', cfg.tvLaunchMode === 'app' ? A.titleOf(cfg.tvAppId) :
-          cfg.tvLaunchMode === 'browser' ? 'Browser' : cfg.tvLaunchMode === 'plxnative' ? 'PlxNative' : 'Watched in Aurora',
+          ({ browser: 'Browser', plxnative: 'PlxNative', livetv: 'Live TV' })[cfg.tvLaunchMode] || 'Watched in Aurora',
           function () { tvTargetPanel(function () { draw('TV tab'); }); }],
         ['Search & Cinema Mode', tmdb, function () { A.toast('Save your TMDB key as tv/tmdb.key, then deploy'); }]
       ]; },
@@ -990,6 +1070,8 @@
           function () { plexPlayerPanel(function () { draw('PC player'); }); }],
         A.pcThemes ? ['PC theme', A.pcThemes.label(), function () { A.pcThemes.pick(function (id) {
           save({ pcTheme: id }); A.pcThemes.apply(id); draw('PC theme');
+        }); }, function () { resetOption('PC theme', function () {
+          save({ pcTheme: 'classic' }); A.pcThemes.apply(cfg.pcTheme); draw('PC theme');
         }); }] : null,
         hooks.plexPlayerPreferences ? ['PC playback defaults', '›', hooks.plexPlayerPreferences] : null,
         ['PC libraries: order and names', '›', libsPanel]
@@ -1006,7 +1088,7 @@
       privacy: function () { return [['Privacy & ads', '›', function () { if (hooks.privacy) hooks.privacy(); }]]; },
       system: function () { return [
         ['TV settings', '›', function () { A.launchFirst(['com.palm.app.settings'], 'Settings'); }],
-        ['Aurora version', 'True 1.0', function () { A.toast('Aurora True 1.0'); }]
+        ['Aurora version', '1.1', function () { A.toast('Aurora 1.1'); }]
       ]; }
     };
     function category(id) {
@@ -1020,7 +1102,7 @@
         if (layer && A.topLayer() !== layer) return;
         rows.textContent = '';
         pages[id](draw).filter(Boolean).forEach(function (d) {
-          var r = row(d[0], d[1], function () { d[2](); if (A.topLayer() === layer) draw(d[0]); });
+          var r = row(d[0], d[1], function () { d[2](); if (A.topLayer() === layer) draw(d[0]); }, d[3]);
           if (d[0] === 'Search & Cinema Mode') mediaRow = r.querySelector('.rValue');
           rows.appendChild(r);
           if (focus === d[0]) A.setFocus(r);
@@ -1087,6 +1169,7 @@
   };
 
   Object.assign(hooks, {
+    wallRotation: wallpaperRotation,
     hideApp: hideApp,
     hiddenApps: hiddenAppsPanel,
     confirmUninstall: function (title, run) { confirmBox('Uninstall “' + title + '” from this TV?', 'Uninstall', run); },

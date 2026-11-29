@@ -35,6 +35,16 @@ The backend publishes the cached UHD JPEG locally. `tv/wallpaper.py` derives a 3
 and a 1920×1080 PNG for the webOS splash. The page gives the preview time to paint before loading the UHD JPEG into the
 active wallpaper layer. The same image supplies the glass texture. On HDMI, aurorad can preload Home in the background.
 
+### `tv/wallpapers.js` — gallery and rotation
+The gallery reads regional Bing daily feeds. It uses a bounded monthly archive lookup to fill a smaller collection and requests
+original Bing image URLs. JPEG dimensions are checked before an import and again on download. The scene identifier deduplicates
+translated copies of a photo and retains distinct regional releases. Existing daily selections and cached files migrate by date ID.
+
+`wallpaper/library.json` stores entries, favorites, removals and the next rotation deadline. The active picture and its cached file are in
+`meta.json`. The daemon serializes library edits, selection and rotation. It saves the catalog before evicting old files, preserving
+favorites and the current wallpaper. Current image URLs contain the library ID. A visible launcher polls local metadata to update
+the background after a timer fires.
+
 ### `tv/aurorad.js` — backend daemon (runs as root)
 No npm dependencies. Talks to webOS with `luna-send` subprocesses.
 
@@ -46,9 +56,10 @@ No npm dependencies. Talks to webOS with `luna-send` subprocesses.
 | `GET /icon?p=` | serves an app icon (only under `/usr/palm`, `/media/cryptofs`, `/media/developer`, …) |
 | `GET/POST /dock` | dock order (`/media/developer/aurora/dock.json`) |
 | `POST /launch {id, params}` | launch an app |
-| `GET /wallpaper`, `GET /wallpaper.jpg` | current wallpaper meta + image |
-| `GET /wallpapers` | last ~16 Bing images `{id,title,copyright,thumb}` |
-| `POST /wallpaper {id}` or `{next:true}` | pick a wallpaper (stays until Bing's next daily image) |
+| `GET /wallpaper`, `GET /wallpaper.jpg?id=...` | current wallpaper metadata and the cached UHD JPEG by ID |
+| `GET /wallpapers` | categorized library, favorites, rotation settings and refresh status |
+| `POST /wallpapers` | refresh the catalog, favorite or remove a specific image, or save rotation preferences |
+| `POST /wallpaper` | select an ID, cycle by direction, or pick a random wallpaper |
 | `GET/POST /picture` | `{backlight, pictureMode}` |
 | `GET /status` | network status and sleep timer for the control center |
 | `GET /sleep`, `POST /sleep {minutes}` | sleep timer (max 1440, `0` cancels; kept in memory only) |
@@ -166,6 +177,7 @@ The launcher posts to aurorad’s `/watched/home`, `search`, `seasons`, `episode
 `/media/developer/aurora/watched.token`. The video element receives the direct HTTPS media URLs and fetches the stream itself.
 `browser` opens the website in LG Web Browser. The `app` mode launches the selected installed app, including Watched.
 `plxnative` opens the installed PlxNative client for its native player and Plex libraries.
+`livetv` opens LG's native `com.webos.app.livetv` from the TV header.
 `com.aurora.watched` packages the shared catalog and player with its own focus navigation and
 `com.aurora.watched.service`. The standalone page requests catalog data and playback URLs through this Luna service.
 The service uses the same HTTPS client as the launcher. The video element streams media directly. The shared player uses
@@ -181,7 +193,8 @@ catalog and web player from `app/pc-themes.js` and `app/pc-themes.css`.
 
 The Quick Settings overlay handles Launcher Settings directly. Header tabs, input visibility and large shortcut visibility use
 the shared settings data. The Wallpaper tile has an adjustment mode with Left and Right assigned to cycling.
-The second OK opens the gallery even with the Wallpapers header tab hidden.
+The second OK opens the gallery even with the Wallpapers header tab hidden. The small Wallpaper control selects a
+random entry. A long press on an overall theme option shows a confirmation before resetting the appearance preferences.
 
 The Game Optimizer shortcut and Dashboard read LG's `other/gameMode` for the current `gameInput` through `/picture`. `/cmd/game`
 toggles the native setting for that input, keeps the other entries in LG's settings map, and switches the picture preset.

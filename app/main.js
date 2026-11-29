@@ -21,7 +21,7 @@
     okDown: false, hold: null, mouseHold: null, swallowClick: false,
     dockOffset: 0,
     pic: { backlight: NaN, pictureMode: '' },
-    walls: { current: '', list: [] },
+    walls: { current: '', list: [], rotation: null, refreshing: false },
     inputs: [], logos: {},
     layers: [],              // pop-up screens (panels, search, cinema...), top one has the focus
     theme: 'classic', backHold: 0
@@ -239,6 +239,7 @@
     wifi: SVG('<path d="M3 9.5a13 13 0 0 1 18 0M6.2 13a8.4 8.4 0 0 1 11.6 0M9.4 16.4a3.8 3.8 0 0 1 5.2 0"/><path d="M12 19.5h.01"/>'),
     leaf: SVG('<path d="M5 19C5 10 10 5 20 5c0 10-5 14-12 13M5 19c2-5 5-7 9-9"/>'),
     spark: SVG('<path d="M12 3l2 7 7 2-7 2-2 7-2-7-7-2 7-2z"/>'),
+    star: SVG('<path d="M12 3l2.7 5.5 6.1.9-4.4 4.2 1 6-5.4-2.8-5.4 2.8 1-6-4.4-4.2 6.1-.9z"/>'),
     image: SVG('<rect x="3" y="4.5" width="18" height="15" rx="2"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M4 17.5l5-5 4 4 3-3 4 4"/>'),
     sun: ICONS.sun,
     moon: ICONS.moon,
@@ -304,9 +305,10 @@
    * on screen; before, a failed first load left the plain background until the next day. */
   var wpFront = 'wpA', wpShown = '', wpLoading = '', wpFails = 0, wpRetryT = 0;
   var localDay = OVERLAY ? '' : getComputedStyle(document.documentElement).getPropertyValue('--wallpaper-day').trim();
+  var wallId = /^\d{8}(?:-[a-z0-9-]{1,96})?$/;
   // A full preload can run while HDMI is visible. Let webOS present the tiny local
   // preview before decoding the UHD image or reading pixels for the glass effect.
-  var waitingForPreview = /^\d{8}$/.test(localDay);
+  var waitingForPreview = wallId.test(localDay);
   var pendingWallpaper = null;
   if (waitingForPreview) {
     document.body.classList.add('wallpaperPreview');
@@ -338,6 +340,7 @@
       var firstImage = !wpShown;
       if (firstImage) $(back).classList.add('instant');
       img.classList.add('on');
+      document.body.classList.remove('wallpaperEmpty');
       $(wpFront).classList.remove('instant', 'on');
       wpFront = back;
       wpShown = url; store('wpUrl', url);
@@ -358,33 +361,55 @@
     };
     img.src = localImage || url;
   }
+  var wallpaperRead = null, fallbackAt = 0, wallpaperRevision = 0;
   function updateWallpaper() {
     if (OVERLAY) return Promise.resolve();          // the overlay shows no wallpaper (the app below stays visible)
+    if (wallpaperRead) return wallpaperRead;
     clearTimeout(wpRetryT);
-    return api('/wallpaper').then(function (j) {
+    var revision = wallpaperRevision;
+    wallpaperRead = api('/wallpaper').then(function (j) {
+      if (revision !== wallpaperRevision) return;
+      if (j.id === '' && !j.url) {
+        wpShown = ''; wpLoading = ''; pendingWallpaper = null;
+        $('wpA').classList.remove('on'); $('wpB').classList.remove('on');
+        document.body.classList.remove('bakedGlass', 'wallpaperPreview');
+        document.body.classList.add('wallpaperEmpty');
+        $('credit').textContent = ''; store('wpUrl', '');
+        S.walls.current = ''; paintWallCurrent();
+        return;
+      }
       if (!j.url) throw new Error('none');
       setWallpaper(API + j.url);
       $('credit').textContent = j.copyright || '';
+      if (j.id && S.walls.current !== j.id) { S.walls.current = j.id; paintWallCurrent(); }
     }).catch(function () {
       if (!wpShown) wpRetryT = setTimeout(updateWallpaper, Math.min(120000, 5000 * Math.pow(2, wpFails++)));
+      if (wpShown || Date.now() < fallbackAt) return;
+      fallbackAt = Date.now() + 120000;
       return directWallpaper().then(function (w) {
         if (!wpShown) { setWallpaper(w.url); $('credit').textContent = w.copyright; }
       });
-    }).catch(function () {});
+    }).catch(function () {}).then(function () { wallpaperRead = null; });
+    return wallpaperRead;
   }
   var wpBusy = false, queuedWallpaperStep = 0;
-  function changeWallpaper(body) {
+  function changeWallpaper(body, quiet) {
     if (wpBusy) {
       if (body.direction) queuedWallpaperStep = body.direction;
       return;
     }
-    wpBusy = true; toast('Changing wallpaper…');
-    api('/wallpaper', body).then(function (r) {
+    wpBusy = true;
+    wallpaperRevision++;
+    if (!quiet) toast('Changing wallpaper…');
+    api('/wallpaper', body, 15000).then(function (r) {
       if (!r || !r.ok) throw new Error('failed');
-      toast(r.title || 'Wallpaper changed');
+      if (!quiet) toast(r.title || 'Wallpaper changed');
       S.walls.current = r.id; paintWallCurrent();
-      updateWallpaper();
-    }).catch(function () { toast('Could not change the wallpaper'); })
+      if (!OVERLAY && r.url) {
+        setWallpaper(API + r.url);
+        $('credit').textContent = r.copyright || '';
+      } else updateWallpaper();
+    }).catch(function () { if (!quiet) toast('Could not change the wallpaper'); })
       .then(function () {
         wpBusy = false;
         var step = queuedWallpaperStep;
@@ -395,34 +420,98 @@
   function paintWallCurrent() {
     all('#wallGrid .wall').forEach(function (el) { el.classList.toggle('in', el.dataset.wall === S.walls.current); });
   }
+  var wallFilter = 'all', wallPoll = 0, wallListSignature = '', wallRevision = 0, manualWallRefresh = false;
   function renderWalls() {
     var g = $('wallGrid');
     var had = S.focus && g.contains(S.focus) ? S.focus.dataset.wall : null;
     g.innerHTML = '';
-    if (!S.walls.list.length) {
+    var list = S.walls.list.filter(function (item) {
+      return wallFilter === 'all' || (wallFilter === 'favorites' ? item.favorite : (item.category || 'others') === wallFilter);
+    });
+    if (!list.length) {
       var p = document.createElement('p'); p.className = 'empty';
-      p.textContent = 'No wallpapers yet. The gallery needs the Aurora backend.';
-      g.appendChild(p); return;
+      p.textContent = S.walls.refreshing ? 'Looking for wallpapers…' : wallFilter === 'favorites' ?
+        'Hold OK on a wallpaper to mark it as a favorite.' : 'No wallpapers in this category.';
+      g.appendChild(p);
     }
-    S.walls.list.forEach(function (w) {
+    list.forEach(function (w) {
       var el = document.createElement('div'); el.className = 'wall f'; el.dataset.wall = w.id;
       var th = document.createElement('div'); th.className = 'thumb';
-      var img = document.createElement('img'); img.src = w.thumb; img.alt = ''; th.appendChild(img);
+      var img = document.createElement('img'); img.src = w.thumb; img.alt = ''; img.loading = 'lazy'; img.decoding = 'async'; th.appendChild(img);
       var c = document.createElement('div'); c.className = 'check'; c.textContent = '✓';
       var l = document.createElement('div'); l.className = 'label'; l.textContent = w.title || w.copyright || w.id;
       el.appendChild(th); el.appendChild(c); el.appendChild(l); g.appendChild(el);
+      if (w.favorite) {
+        var star = document.createElement('span'); star.className = 'wallFavorite'; star.textContent = '★';
+        star.setAttribute('aria-label', 'Favorite'); el.appendChild(star);
+      }
       if (had === w.id) setFocus(el);
     });
     paintWallCurrent();
+    if (had && (!S.focus || !S.focus.isConnected)) setFocus(g.querySelector('.f') || $('wallFilters').querySelector('.on'));
+  }
+  function applyWalls(data) {
+    if (!Array.isArray(data.list)) return;
+    S.walls = data;
+    var signature = JSON.stringify(data.list);
+    if (signature !== wallListSignature || !data.list.length) { wallListSignature = signature; renderWalls(); }
+    else paintWallCurrent();
+    $('wallRefresh').textContent = data.refreshing ? 'Refreshing…' : 'Refresh';
+    $('wallRotation').classList.toggle('on', !!(data.rotation && data.rotation.enabled));
+    $('wallStatus').textContent = data.refreshing ? 'Checking Bing for 4K wallpapers…' :
+      data.refresh && data.refresh.error ? 'Bing could not refresh the gallery.' :
+      data.refresh && data.refresh.added ? data.refresh.added + (data.refresh.added === 1 ? ' new wallpaper' : ' new wallpapers') :
+      data.refresh && manualWallRefresh ? 'No new 4K wallpapers.' : '';
+    clearTimeout(wallPoll);
+    if (data.refreshing && S.view === 'walls') wallPoll = setTimeout(loadWalls, 1800);
   }
   function loadWalls() {
-    return api('/wallpapers').then(function (j) {
-      S.walls = { current: j.current || '', list: j.list || [] };
-    }).catch(function () { S.walls = { current: '', list: [] }; }).then(function () {
-      renderWalls();
-      if (S.view === 'walls' && !S.cc && (!S.focus || !S.focus.isConnected || S.focus.dataset.view === 'walls')) focusFirstInView();
+    var revision = wallRevision;
+    return api('/wallpapers').then(function (result) {
+      if (revision === wallRevision) applyWalls(result);
+    }).catch(function () {
+      $('wallStatus').textContent = 'Could not reach the wallpaper library.';
     });
   }
+  function wallpaperEdit(body) {
+    var revision = ++wallRevision;
+    if (body.action === 'remove') wallpaperRevision++;
+    return api('/wallpapers', body, 15000).then(function (result) {
+      if (result.ok === false) throw new Error('Wallpaper unavailable');
+      if (revision === wallRevision) applyWalls(result);
+      if (body.action === 'remove') Promise.resolve(wallpaperRead).then(updateWallpaper);
+      return result;
+    });
+  }
+  function wallMenu(el) {
+    var w = S.walls.list.find(function (item) { return item.id === el.dataset.wall; });
+    if (!w) return;
+    showMenu(el, w.title || 'Wallpaper', [
+      { t: w.favorite ? 'Remove from favorites' : 'Add to favorites', icon: UI.star, run: function () {
+        wallpaperEdit({ action: 'favorite', id: w.id, favorite: !w.favorite }).catch(needBackend);
+      } },
+      { t: 'Remove wallpaper', icon: MI.remove, run: function () {
+        wallpaperEdit({ action: 'remove', id: w.id }).catch(needBackend);
+      } }
+    ]);
+  }
+  all('#wallFilters [data-filter]').forEach(function (button) {
+    button.run = function () {
+      wallFilter = button.dataset.filter;
+      all('#wallFilters [data-filter]').forEach(function (other) {
+        var selected = other === button;
+        other.classList.toggle('on', selected); other.setAttribute('aria-pressed', String(selected));
+      });
+      $('wallGrid').parentNode.scrollTop = 0; renderWalls();
+    };
+  });
+  $('wallFilters').firstElementChild.classList.add('on');
+  $('wallRefresh').run = function () {
+    if (S.walls.refreshing) return;
+    manualWallRefresh = true;
+    wallpaperEdit({ action: 'refresh' }).catch(needBackend);
+  };
+  $('wallRotation').run = function () { hook('wallRotation'); };
 
   /* ------------------------------------------------------------ tiles */
   function letterFace(face, title) {
@@ -612,6 +701,7 @@
     var cfg = window.Aurora && window.Aurora.cfg;
     if (cfg && cfg.tvLaunchMode === 'watched') return hook('watched');
     if (cfg && cfg.tvLaunchMode === 'plxnative') return launchFirst(['com.beb.plxnative'], 'PlxNative');
+    if (cfg && cfg.tvLaunchMode === 'livetv') return launchFirst(['com.webos.app.livetv'], 'Live TV');
     var appMode = cfg && cfg.tvLaunchMode === 'app';
     var id = appMode ? cfg.tvAppId : 'com.webos.app.browser';
     if (!id || (appMode && !S.apps[id])) {
@@ -812,7 +902,7 @@
   var CC_HINTS = {
     cinema: 'Dim the TV and get help picking something', wifi: 'Wi-Fi networks', dnd: 'Silence notifications',
     bluetooth: 'Open the TV settings', sleep: 'Choose when the TV turns off', brightness: '◀ ▶ changes the brightness',
-    wallpaper: 'Next wallpaper · hold for the gallery or to move', screenOff: 'Screen off', profile: 'Profiles',
+    wallpaper: 'Random wallpaper · hold for the gallery or to move', screenOff: 'Screen off', profile: 'Profiles',
     wallpaperCycle: 'OK to adjust the wallpaper',
     search: 'Search movies and shows', input: 'Inputs', picture: 'Picture mode', apps: 'All apps', volume: 'Sound',
     screensaver: 'Fireworks speed · hold to start them or to move', eco: 'Eco, pressed again Cinema', recent: 'Recently opened apps',
@@ -1063,7 +1153,7 @@
       }).catch(function () { toast('Could not reach the PC'); });
     },
     screensaver: function () { return HOOKS.screensaverPanel ? hook('screensaverPanel') : startFireworks(); },
-    wallpaper: function () { changeWallpaper({ next: true }); },
+    wallpaper: function () { changeWallpaper({ random: true }, true); },
     brightness: function () {},
     input: function () { hook('inputMenu'); },
     apps: function () { closeCC(); showView('apps'); },
@@ -1103,6 +1193,7 @@
     if (el.dataset.act === 'screenOff') return function () { hook('restartTv'); };
     if (el.dataset.app && !(S.picking && el.closest('#appGrid'))) return function () { openMenu(el); };
     if (el.dataset.input) return function () { openInputMenu(el); };
+    if (el.dataset.wall) return function () { wallMenu(el); };
     if (el.closest('#cc') && ccGroup(el)) return function () { ccItemMenu(el); };     // Move (+ the button's extra)
     return null;
   }
@@ -1582,15 +1673,15 @@
   S.dock = load('dock', []);
   document.body.dataset.view = 'home';
   all('#tabs .tab')[0].classList.add('on');
-  if (/^\d{8}$/.test(localDay)) {
-    setWallpaper(API + '/wallpaper.jpg?d=' + localDay + '-4k', 'wallpaper-local.jpg?d=' + localDay);
+  if (wallId.test(localDay)) {
+    setWallpaper(API + '/wallpaper.jpg?id=' + localDay, 'wallpaper-local.jpg?d=' + localDay);
   } else setWallpaper(load('wpUrl', ''));
   tick(); poke();
   redrawApps();
   refreshedAt = Date.now();
   refresh().then(updateWeather);
   updateWallpaper();
-  setInterval(updateWallpaper, 10 * 60 * 1000);     // the backend checks Bing every 10 minutes too
+  setInterval(function () { if (!document.hidden) updateWallpaper(); }, 5000);
   setInterval(updateWeather, WEATHER_REFRESH_MS);
   setInterval(function () {
     if (!document.hidden && S.view === 'home' && !S.cc && !topLayer() && S.mode === 'nav') loadInputs();
@@ -1610,6 +1701,7 @@
     renderInputs: renderInputs, loadInputs: loadInputs, changeInput: changeInput, launchParams: launchParams,
     closeOverlays: closeOverlays, scrollDock: scrollDock,
     goHome: goHome, applyCcOrder: applyCcOrder, blackout: blackout, renderCcRound: renderCcRound, renderCcGrid: renderCcGrid,
+    wallpaperEdit: wallpaperEdit,
     renderTabs: renderTabs, OPTIONAL_TABS: OPTIONAL_TABS, CC_GRID_DEFAULT: CC_GRID_DEFAULT,
     CC_BUTTONS: CC_BUTTONS, CC_DEFAULT: CC_DEFAULT, ccName: ccName,
     weatherPlace: function () { return weatherCfg; },
