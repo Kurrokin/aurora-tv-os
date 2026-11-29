@@ -22,35 +22,11 @@ body[data-pc-theme="showcase"], [data-preview="showcase"] { --pc-accent:#cdbbff;
 [data-preview="native"] .pcThemeSwatch > span > span { width: 52px; height: 29px; }
 [data-preview="showcase"] .pcThemeSwatch > span > span { border-radius: 10px; height: 52px; }
 
-.pcFeatured { padding: 10px 20px 50px; }
-.pcFeature { isolation: isolate; position: relative; min-height: 405px; overflow: hidden;
-  border-radius: var(--pc-radius); background: var(--pc-surface); display: flex; align-items: flex-end; }
-.pcFeatureArt { position: absolute; inset: 0 0 0 auto; width: 73%; height: 100%; object-fit: cover; z-index: -2; }
-.pcFeature::after { content: ''; position: absolute; inset: 0; z-index: -1;
-  background: linear-gradient(90deg,var(--pc-surface) 9%,#09121edd 35%,#0e172346 75%),
-    linear-gradient(0deg,#080b13b8,transparent 68%); }
-.pcFeatureInfo { max-width: 870px; padding: 38px 44px; }
-.pcFeatureInfo h2 { font-size: 65px; line-height: 1.02; letter-spacing: -.03em; }
-.pcFeatureInfo p, .pcDetailHead p { margin: 14px 0 22px; color: #e1e8f4; font-size: 24px; line-height: 1.35;
+.pcDetailHead p { margin: 14px 0 22px; color: #e1e8f4; font-size: 24px; line-height: 1.35;
   display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.pcPrimary.btn { background: var(--pc-accent); color: #111b2b; margin-top: 18px; }
-.pcPrimary.btn.focus { background: white; }
-.pcShelf { margin: 24px 0 10px; }
-.pcShelfHeading { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
-.pcShelfHeading h3 { font-size: 32px; font-weight: 550; }
-.pcShelfHeading .btn { font-size: 19px; }
-.pcRail { position: relative; overflow: auto hidden; display: grid; grid-auto-flow: column; grid-auto-columns: 185px;
-  gap: 20px; padding: 14px; margin: 0 -14px; scrollbar-width: none; }
-.pcRail::-webkit-scrollbar { display: none; }
-.pcRail .poster .pPic, body:not([data-pc-theme="classic"]) #viewPlex .pPic { border-radius: calc(var(--pc-radius) * .65); }
+body:not([data-pc-theme="classic"]) #viewPlex .pPic { border-radius: calc(var(--pc-radius) * .65); }
 body:not([data-pc-theme="classic"]) #viewPlex .pProg > div { background: var(--pc-accent); }
 body:not([data-pc-theme="classic"]) #viewPlex .pillBtn.on { background-color: var(--pc-accent); color: #0f121e; }
-body[data-pc-theme="aurora"] .pcFeatureInfo { max-width: 770px; }
-body[data-pc-theme="aurora"] .pcFeatureArt { object-position: right 32%; }
-body[data-pc-theme="native"] .pcFeature { min-height: 325px; }
-body[data-pc-theme="native"] .pcFeatureInfo h2 { font-size: 52px; }
-body[data-pc-theme="native"] .pcFeatureInfo { padding: 24px 33px; }
-body[data-pc-theme="native"] .pcRail { grid-auto-columns: 149px; }
 body[data-pc-theme="native"] #viewPlex .grid.posters { grid-template-columns: repeat(10,minmax(0,1fr)); gap: 26px 20px; }
 body[data-pc-theme="cinema"] .plexBar { top: 132px; left: 75px; right: auto; width: 258px; max-height: 860px;
   overflow-y: auto; flex-direction: column; justify-content: flex-start; align-items: stretch; border-radius: 18px;
@@ -58,15 +34,7 @@ body[data-pc-theme="cinema"] .plexBar { top: 132px; left: 75px; right: auto; wid
 body[data-pc-theme="cinema"] .plexBar .pillBtn { text-align: left; border-radius: 8px; min-height: 48px; }
 body[data-pc-theme="cinema"] .plexWrap { left: 350px !important; top: 130px !important; }
 body[data-pc-theme="cinema"] #viewPlex .grid.posters { grid-template-columns: repeat(6,minmax(0,1fr)); }
-body[data-pc-theme="cinema"] .pcFeature { min-height: 490px; }
 body[data-pc-theme="fusion"] .plexBar { justify-content: flex-start; padding-left: 88px; }
-body[data-pc-theme="fusion"] .pcFeature { min-height: 365px; }
-body[data-pc-theme="fusion"] .pcFeatureInfo { max-width: 620px; }
-body[data-pc-theme="fusion"] .pcRail { grid-auto-columns: 210px; }
-body[data-pc-theme="showcase"] .pcFeature { min-height: 500px; }
-body[data-pc-theme="showcase"] .pcFeatureArt { width: 86%; }
-body[data-pc-theme="showcase"] .pcFeatureInfo h2 { font-size: 76px; }
-body[data-pc-theme="showcase"] .pcRail { grid-auto-columns: 230px; gap: 24px; }
 body[data-pc-theme="showcase"] #viewPlex .grid.posters { grid-template-columns: repeat(7,minmax(0,1fr)); }
 
 .pcEpisodes .pcDetailHead { width: 700px; padding: 66px 15px 0 0; }

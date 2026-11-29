@@ -488,15 +488,24 @@
   function renderAppGrid() {
     var g = $('appGrid');
     var had = S.focus && g.contains(S.focus) ? S.focus.dataset.app : null;
+    var hidden = (window.Aurora && window.Aurora.cfg.hiddenLauncherApps) || [];
     g.innerHTML = '';
     // the app stores first: LG's App Store (Netflix, Prime Video...) and the Homebrew Channel
-    var stores = S.all.filter(function (a) { return a.store || a.id === 'com.webos.app.discovery'; });
-    stores.concat(S.all.filter(function (a) { return stores.indexOf(a) < 0; })).forEach(function (a) {
+    var visible = S.all.filter(function (a) { return hidden.indexOf(a.id) < 0; });
+    var stores = visible.filter(function (a) { return a.store || a.id === 'com.webos.app.discovery'; });
+    stores.concat(visible.filter(function (a) { return stores.indexOf(a) < 0; })).forEach(function (a) {
       var t = makeTile(a.id);
       t.classList.toggle('in', S.dock.indexOf(a.id) >= 0);
       g.appendChild(t);
       if (had === a.id) setFocus(t);
     });
+    if (S.all.some(function (a) { return hidden.indexOf(a.id) >= 0; }) && !S.picking) {
+      var manage = document.createElement('button');
+      manage.className = 'btn f hiddenAppsButton'; manage.textContent = 'Hidden apps';
+      manage.run = function () { hook('hiddenApps'); };
+      g.appendChild(manage);
+    }
+    if (had && (!S.focus || !S.focus.isConnected)) setFocus(g.querySelector('.f') || activeTab());
   }
   function paintAppGrid() {
     all('#appGrid .tile').forEach(function (t) { t.classList.toggle('in', S.dock.indexOf(t.dataset.app) >= 0); });
@@ -531,23 +540,32 @@
     var row = $('hdmiRow');
     var had = S.focus && row.contains(S.focus) ? S.focus.dataset.input : null;
     row.innerHTML = '';
-    S.inputs.filter(inputVisible).forEach(function (i) {
+    S.inputs.filter(function (i) { return /^com\.webos\.app\.hdmi[1-3]$/.test(i.id); }).forEach(function (i) {
       var c = document.createElement('div'); c.className = 'hdmi f'; c.dataset.input = i.id;
       var ico = document.createElement('div'); ico.className = 'ico'; inputIcon(i, ico);
       var txt = document.createElement('div'); txt.className = 'txt';
       var name = document.createElement('div'); name.className = 'name'; name.textContent = inputName(i);
       var port = document.createElement('div'); port.className = 'port'; port.textContent = 'HDMI ' + i.port;
-      if (i.connected === true) { var dot = document.createElement('span'); dot.className = 'dot'; port.appendChild(dot); }
+      var state = inputState(i);
+      if (state !== 'unplugged' && state !== 'unknown') {
+        var dot = document.createElement('span');
+        dot.className = 'dot' + (state === 'off' || state === 'no-signal' ? ' off' : '');
+        dot.title = INPUT_STATES[state]; dot.setAttribute('aria-label', dot.title);
+        port.appendChild(dot);
+      }
       txt.appendChild(name); txt.appendChild(port); c.appendChild(ico); c.appendChild(txt); row.appendChild(c);
     });
     if (had) { if (inputChip(had)) setFocus(inputChip(had)); else focusDock(); }
   }
-  function inputVisible(input) {
-    var cfg = window.Aurora && window.Aurora.cfg;
-    return !input.hidden && !(cfg && cfg.hideInactiveInputs && input.connected === false);
+  var INPUT_STATES = { on: 'On', idle: 'Connected · display idle', off: 'Off', 'no-signal': 'No signal',
+    unplugged: 'Unplugged', unknown: 'Status unavailable' };
+  function inputState(input) {
+    return input.deviceState || (input.connected === false ? 'unplugged' :
+      input.signalActive === false ? 'no-signal' : input.connected === true ? 'on' : 'unknown');
   }
   function applyInputs(r) {
     if (!r || !r.inputs) return;
+    if (JSON.stringify(r.inputs) === JSON.stringify(S.inputs) && JSON.stringify(r.logos || {}) === JSON.stringify(S.logos)) return;
     S.inputs = r.inputs; S.logos = r.logos || {};
     store('inputs', { inputs: S.inputs, logos: S.logos });
     renderInputs();
@@ -565,8 +583,6 @@
       if (c[0] === 'tv' && !i.tvIcon) return;
       items.push({ k: 'kind', v: c[0], t: c[1] + (i.kind === c[0] ? '  ✓' : ''), icon: KIND_ICONS[c[0]] || KIND_ICONS.hdmi });
     });
-    items.push({ t: 'Hide this shortcut', icon: MI.remove,
-      run: function () { changeInput({ id: i.id, hidden: true }).catch(needBackend); } });
     items.push({ t: 'Manage inputs', icon: UI.input, run: function () { hook('inputMenu', true); } });
     S.menuInput = i.id;
     showMenu(el, 'HDMI ' + i.port, items);
@@ -599,7 +615,7 @@
     var appMode = cfg && cfg.tvLaunchMode === 'app';
     var id = appMode ? cfg.tvAppId : 'com.webos.app.browser';
     if (!id || (appMode && !S.apps[id])) {
-      toast('Choose an installed app under Aurora settings → TV tab');
+      toast('Choose an installed app in Aurora settings → TV & streaming');
       return;
     }
     openingWatched = true;
@@ -783,8 +799,8 @@
     if (!keepFocus) focusFirstInView();
   }
   function startPicking() {
-    showView('apps');
     S.picking = true;
+    showView('apps');
     hint('OK adds or removes an app  ·  BACK when done');
   }
   function goBack() {
@@ -1105,8 +1121,9 @@
       ? [{ k: 'open', t: 'Open' }, { k: 'move', t: 'Move' }, { k: 'remove', t: 'Remove from dock' }, { k: 'add', t: 'Add apps…' }]
       : [{ k: 'open', t: 'Open' }, docked ? { k: 'remove', t: 'Remove from dock' } : { k: 'dockadd', t: 'Add to dock' }];
     items.forEach(function (it) { it.icon = MI[it.k === 'dockadd' ? 'add' : it.k]; });
+    if (!inDock) items.push({ t: 'Hide from Apps', icon: MI.remove, run: function () { hook('hideApp', id); } });
     if ($('appGrid').contains(el) && S.apps[id] && S.apps[id].removable && window.auroraLocalKey) {
-      items.push({ t: 'Uninstall app', icon: MI.remove, run: function () { confirmUninstall(id); } });
+      items.push({ t: 'Delete app', icon: MI.remove, run: function () { confirmUninstall(id); } });
     }
     showMenu(el, titleOf(id), items);
   }
@@ -1575,6 +1592,9 @@
   updateWallpaper();
   setInterval(updateWallpaper, 10 * 60 * 1000);     // the backend checks Bing every 10 minutes too
   setInterval(updateWeather, WEATHER_REFRESH_MS);
+  setInterval(function () {
+    if (!document.hidden && S.view === 'home' && !S.cc && !topLayer() && S.mode === 'nav') loadInputs();
+  }, 5000);
   } else {
     tick();
   }
@@ -1585,7 +1605,8 @@
     setFocus: setFocus, focusDock: focusDock, activeTab: activeTab, pushLayer: pushLayer, popLayer: popLayer, closeLayers: closeLayers, topLayer: topLayer,
     showMenu: showMenu, showView: showView, openCC: openCC, closeCC: closeCC, tryLaunch: tryLaunch, launch: launch, launchFirst: launchFirst,
     renderDock: renderDock, saveDock: saveDock, setMode: setMode, refreshPicture: refreshPicture, setSleep: setSleep, needBackend: needBackend,
-    inputById: inputById, inputName: inputName, inputIcon: inputIcon, inputVisible: inputVisible,
+    inputById: inputById, inputName: inputName, inputIcon: inputIcon, inputState: inputState, INPUT_STATES: INPUT_STATES,
+    renderAppGrid: renderAppGrid,
     renderInputs: renderInputs, loadInputs: loadInputs, changeInput: changeInput, launchParams: launchParams,
     closeOverlays: closeOverlays, scrollDock: scrollDock,
     goHome: goHome, applyCcOrder: applyCcOrder, blackout: blackout, renderCcRound: renderCcRound, renderCcGrid: renderCcGrid,

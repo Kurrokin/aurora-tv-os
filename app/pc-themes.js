@@ -3,12 +3,12 @@
   'use strict';
   var A = window.Aurora, el = A.el, button = A.button;
   var themes = [
-    { id: 'aurora', label: 'Aurora Night', description: 'A featured title and wide shelves on a dedicated PC home.', home: true },
-    { id: 'classic', label: 'Classic', description: 'The familiar PC library grid with updated playback controls.', home: false },
-    { id: 'native', label: 'Native Stage', description: 'Compact navigation and a focused transport layout.', home: true },
-    { id: 'cinema', label: 'Home Theater', description: 'Amber accents, a library rail, and full-width artwork.', home: true },
-    { id: 'fusion', label: 'Cinema Mix', description: 'Library rails and compact player controls together.', home: true },
-    { id: 'showcase', label: 'Showcase', description: 'A wide feature, large posters, and a detached player panel.', home: true }
+    { id: 'aurora', label: 'Aurora Night', description: 'Blue and violet accents with a rounded transport panel.' },
+    { id: 'classic', label: 'Classic', description: 'The familiar PC library grid and playback controls.' },
+    { id: 'native', label: 'Native Stage', description: 'Compact navigation and a focused transport layout.' },
+    { id: 'cinema', label: 'Home Theater', description: 'Amber accents, a library rail, and full-width artwork.' },
+    { id: 'fusion', label: 'Cinema Mix', description: 'Library rails and compact player controls together.' },
+    { id: 'showcase', label: 'Showcase', description: 'Large posters and a detached player panel.' }
   ];
   var active;
   function resolve(id) { return themes.find(function (theme) { return theme.id === id; }) || themes[1]; }
@@ -17,7 +17,6 @@
     if (active === theme) return;
     active = theme;
     document.body.dataset.pcTheme = theme.id;
-    if (A.hooks.plexThemeChanged) A.hooks.plexThemeChanged(theme);
   }
   function pick(onChange) {
     var box = el('div', 'panel pcThemePicker'), wrap = el('div', 'gridWrap panelWrap'), list = el('div', 'pcThemeChoices'), layer;
@@ -38,6 +37,6 @@
     wrap.appendChild(list); box.appendChild(wrap);
     layer = A.pushLayer({ el: box, first: '.current' });
   }
-  A.pcThemes = { current: function () { return active; }, label: function () { return active.label; }, pick: pick, apply: apply };
+  A.pcThemes = { label: function () { return active.label; }, pick: pick, apply: apply };
   apply(A.cfg.pcTheme);
 })();

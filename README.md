@@ -1,5 +1,8 @@
 # Aurora: launcher and remote tweaks for an LG C4 (webOS, rooted)
 
+**Aurora True 1.0** is the first stable checkpoint. Earlier release numbers are retained as beta versions.
+The webOS package uses version `1.15.0` so existing TVs can upgrade from the beta packages.
+
 Records: [HANDOFF.md](HANDOFF.md) (where things stand), [TASKS.md](TASKS.md) (done and open work), [RULES.md](RULES.md) (how to work
 on this project), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/PRIVACY.md](docs/PRIVACY.md).
 
@@ -73,7 +76,7 @@ lginputhook's log (`/tmp/lginput-hook-lginput2.log`, `uinput_code=N`). To give B
 
 ## 3. Screensaver
 `aurorad` starts the screensaver after **15 seconds** without remote input in Aurora or other apps when media is idle, paused or stopped.
-Change the delay in **Aurora settings → Screensaver starts after** or in the Fireworks panel. HDMI inputs are excluded from automatic
+Change the delay in **Aurora settings → Screensaver → Screensaver starts after** or in the Fireworks panel. HDMI inputs are excluded from automatic
 start. The TV's media and pipeline checks must confirm that playback is idle. When the screensaver covers an app, any key closes
 the overlay and reveals the app underneath.
 Choose **0 fireworks · black screen** in the Fireworks panel for a static black screen. The default shows one firework at a time.
@@ -81,7 +84,7 @@ LG's own clock screensaver is switched off by aurorad
 (`"lgScreensaver": true` in `tv/config.json` gives it back).
 
 ## 4. Privacy, ACR and ad blocking
-**Aurora settings → Privacy & ads** (or `privacyctl.sh` over ssh). Full details: [docs/PRIVACY.md](docs/PRIVACY.md).
+**Aurora settings → Privacy → Privacy & ads** (or `privacyctl.sh` over ssh). Full details: [docs/PRIVACY.md](docs/PRIVACY.md).
 * **Ad & telemetry blocker** (on by default): LG's ad, ACR (Alphonso), usage-report and remote-diagnostics servers are blocked in
   `/etc/hosts`, including the copies in app sandboxes. HDMI, eARC, SIMPLINK/CEC and the LG Content Store are not touched.
 * **Screen recognition (ACR)**, **agreements**, **Limit ad tracking**, LG's **on-screen ads** and **diagnostics uploads** can each be
@@ -97,38 +100,38 @@ LG's own clock screensaver is switched off by aurorad
 
 ## Using the launcher
 ### Themes
-Pick one in **Aurora settings** (the last round button in the control center).
-* **Classic:** Home / Apps / Wallpapers tabs and app dock.
-* **Glass:** based on the reference video. Large app tiles and a time + profile pill. ▼ from the dock opens a six-column app grid.
-  With a TMDB key, ▲ past the HDMI shortcuts opens a shelf of popular titles for the streaming app you were on.
+Open **Aurora settings → Appearance → Overall theme** to choose **Aurora** or **Liquid Glass**. Aurora keeps the existing appearance
+and offers Classic and Glass Home layouts. Liquid Glass applies across Aurora Home, Quick Settings, settings categories,
+pickers, dialogs, Recents, the PC interface and Watched’s catalog and player.
 
 ### Basics
 * **OK** opens an app. **BACK** goes back. **Hold BACK** shows Recently opened over the current app or HDMI input.
 * **Hold OK** (or hold the pointer click) opens a menu. In the dock: Open, Move, Remove, Add apps…
-* In **Apps**, hold OK on a removable app and choose **Uninstall app**. Confirm the app name to uninstall it from the TV.
-* **HDMI shortcuts** sit above the app bar. Icons are picked from the TV's input names (PS5, PC, streamer).
-  Hold OK on a shortcut to change its icon or hide it. **Quick Settings → Inputs → Manage inputs** can hide inactive HDMI
-  ports, hide individual inputs, or restore them. The same controls are available under **Aurora settings → Inputs**.
-  You can use your own images by following `tv/logos/README.txt`.
-* **Input** on the remote and **Quick Settings → Inputs** open the HDMI picker. The picker omits ports the TV reports
-  disconnected or without a video signal. The Home shortcuts follow their own visibility settings.
+* In **Apps**, hold OK to hide a tile or select **Delete app** for an uninstallable app. The **Hidden apps** tile restores
+  hidden entries. Deleting an app requires confirmation.
+* The first three HDMI shortcuts stay above the Home app bar. Their indicators are green for on or connected and idle,
+  red for off or inactive, and absent when unplugged. Hold OK on a shortcut to change its icon.
+* The remote's **Input** button and **Quick Settings → Inputs** open the HDMI picker. It shows available ports, including a
+  connected PC whose display is blank when the TV still marks its port active. **Manage inputs** changes picker visibility.
+  Select its style and Liquid Glass size in **Aurora settings → Inputs**.
+* **Close all** in Recently opened closes running user apps, exits the active input to Aurora Home, and clears input history.
 
 ### Control center
 Opened by the remote's Settings button (over any app, as an overlay) or the time pill. The header shows the time, date and current
 temperature for the configured weather location. Tiles include Wi-Fi list (view only),
 Bluetooth (opens TV settings), sleep time picker, brightness. Round buttons by default: Picture mode, Sound, Inputs, TV settings,
 Fireworks, Wallpaper (OK = next), Eco, Launcher settings, Game Optimizer, Sync PC. Choose the buttons and add app shortcuts in
-**Aurora settings → Quick settings buttons**, including the optional **Do Not Disturb** shortcut. Hold OK on a button to Move or Remove it.
+**Aurora settings → Quick Settings → Quick settings buttons**, including the optional **Do Not Disturb** shortcut. Hold OK on a button to Move or Remove it.
 Screen off and profiles are in the header. Press Screen off to turn off the panel. Hold it to open the restart confirmation.
 **Launcher settings** opens in the overlay when Quick Settings is over another app or input.
 
-**Aurora settings → Large quick settings shortcuts** controls the large tiles. On the large **Wallpaper** tile,
+**Aurora settings → Quick Settings → Large quick settings shortcuts** controls the large tiles. On the large **Wallpaper** tile,
 press OK once to enable adjustment. Left and Right change the wallpaper, and OK again opens the gallery.
 Back leaves adjustment mode. This shortcut also opens the gallery when the Wallpapers tab is hidden.
 
 The round **Soundbar power** button beside **Sync PC** sends the configured LG Universal Control Power command while leaving
 the TV's audio output selected. Aim the Magic Remote at the soundbar if there is no connected IR blaster. The shortcut is also
-available in **Aurora settings → Quick settings buttons**.
+available in **Aurora settings → Quick Settings → Quick settings buttons**.
 
 The larger **Picture mode** tile supports ◀ ▶ to cycle through the available modes. OK opens the mode list, including **Advanced picture
 settings**, which opens LG's settings for the current input and picture.
@@ -138,27 +141,28 @@ and the **Dashboard** tile both follow LG's switch. Turning Game Optimizer off r
 Game Dashboard when it is available. When Game Optimizer is off, OK opens its settings panel.
 
 ### Aurora settings
-**Header tabs** shows or hides PC, TV, Apps and Wallpapers. **Restart the TV** is the last item.
+Related settings are grouped in categories. In **Reorder categories**, press OK to pick up a category, move it with Up or Down,
+and press OK to save. **Home & header → Header tabs** shows or hides PC, TV, Apps and Wallpapers. **Restart the TV** remains last.
 
 ### PC (Plex) tab
-Sign in by code at plex.tv/link to browse your libraries and Continue Watching. Change library names and order in Aurora settings.
-**Aurora settings → PC player** lets you choose the built-in Aurora player or an installed PlxNative player signed in with access
+Sign in by code at plex.tv/link to browse your libraries. Change library names and order in Aurora settings.
+**Aurora settings → PC → PC player** lets you choose the built-in Aurora player or an installed PlxNative player signed in with access
 to the server. The Aurora player has separate controls for audio, subtitles, subtitle size, quality and screen fit.
-Open **Aurora settings → PC playback defaults** to configure the same preferences before a stream. Subtitle size uses
+Open **Aurora settings → PC → PC playback defaults** to configure the same preferences before a stream. Subtitle size uses
 a 25–125% slider or named sizes. Text subtitles render over the current stream. Image subtitles use Plex's video transcoder.
 Aurora defaults to Original quality on direct connections and prefers English audio when available. Plex Relay offers
 lower-bandwidth quality options. Files recognized as episodes in flat Torrent libraries share a show poster.
 Dolby Vision titles at Original quality open in the installed PlxNative player when available. Aurora uses its web player
 when the native app is unavailable. The Aurora player also offers chapters and Skip Intro or Skip Credits when Plex supplies markers.
 
-**Aurora settings → PC theme** offers Aurora Night, Classic, Native Stage, Home Theater, Cinema Mix and Showcase.
-Classic keeps the existing library grid. Aurora Night opens a PC Home with a featured title and library shelves.
+**Aurora settings → PC → PC theme** offers Aurora Night, Classic, Native Stage, Home Theater, Cinema Mix and Showcase.
+The PC tab opens directly to libraries. Grouped Torrent shows use a plain episode list with the title in the heading.
 If only the TV needs to reach its server through the LAN router,
 deploy with both `-PlexServerAddress` and `-PlexGatewayAddress` to save a route for that server on the TV.
 
 ### Watched and the TV tab
 
-Open **Watched** from the apps list, or choose **Aurora settings → TV tab → Installed app → Watched** to open it from the
+Open **Watched** from the apps list, or choose **Aurora settings → TV & streaming → TV tab → Installed app → Watched** to open it from the
 TV tab. Its IPK includes its own catalog service and player. Browse collections, search by title, or choose a season
 and episode. **OK** pauses or resumes, **Left** and **Right** seek ten seconds, and **Back** returns to your selection.
 The webOS port supports on-demand movies and series. Account sync and live TV are outside this release.

@@ -6,8 +6,7 @@
   var el = A.el, button = A.button, S = A.S;
   var $ = function (id) { return document.getElementById(id); };
   var view = $('viewPlex');
-  // current: the open library (a section key, or 'ondeck' for Continue); null until the libraries are known
-  var P = { status: null, sections: [], current: null, items: [], total: 0, loading: false, linkTimer: 0, loadedAt: 0, shelves: [] };
+  var P = { status: null, sections: [], current: null, items: [], total: 0, loading: false, linkTimer: 0, loadedAt: 0 };
   var libraryRequest = 0;
 
   // Plex answers can take a while over Plex's relay (and the first poster lookups): wait up to 25 s, not the usual 8
@@ -58,11 +57,8 @@
   }
 
   /* ------------------------------------------------------------ library */
-  // The libraries (and Continue) in your order and with your names from launcher settings; else the backend's order
   function ordered() {
-    var list = P.sections.concat([{ key: 'ondeck', title: 'Continue' }]);
-    list = A.orderLibs ? A.orderLibs(list) : list;
-    return A.pcThemes && A.pcThemes.current().home ? [{ key: 'featured', title: 'PC Home' }].concat(list) : list;
+    return A.orderLibs ? A.orderLibs(P.sections) : P.sections;
   }
   function bar() {
     var b = el('div', 'pills plexBar');
@@ -76,42 +72,12 @@
   function render() {
     clear();
     view.appendChild(bar());
-    view.classList.toggle('pcLand', P.current === 'featured');
-    if (P.current === 'featured') { renderFeatured(); return; }
     var wrap = el('div', 'gridWrap plexWrap'), grid = el('div', 'grid posters');
     wrap.appendChild(grid); view.appendChild(wrap);
     if (P.loading && !P.items.length) grid.appendChild(el('div', 'empty', 'Loading…'));
-    else if (!P.items.length) grid.appendChild(el('div', 'empty', P.current === 'ondeck' ? 'Nothing to continue. Pick a library above.' : 'This library is empty.'));
+    else if (!P.items.length) grid.appendChild(el('div', 'empty', 'This library is empty.'));
     P.items.forEach(function (it, i) { grid.appendChild(poster(it, i)); });
     var note = relayNote(); if (note) view.appendChild(note);
-  }
-  function renderFeatured() {
-    var wrap = el('div', 'gridWrap plexWrap pcFeatured');
-    view.appendChild(wrap);
-    if (P.loading) { wrap.appendChild(el('p', 'empty', 'Loading your libraries…')); return; }
-    var featured = P.shelves.reduce(function (items, shelf) { return items.concat(shelf.items); }, []);
-    var first = featured.find(function (item) { return item.art; }) || featured[0];
-    if (first) {
-      var hero = el('section', 'pcFeature'), art = pic(first.art || first.poster);
-      if (art) {
-        var img = el('img', 'pcFeatureArt'); img.src = art; img.alt = ''; img.decoding = 'async';
-        hero.appendChild(img);
-      }
-      var info = el('div', 'pcFeatureInfo');
-      info.appendChild(el('h2', '', first.show || first.title));
-      if (first.summary) info.appendChild(el('p', '', first.summary));
-      info.appendChild(button('btn pcPrimary', first.type === 'show' || first.type === 'torrentShow' ? 'View episodes' :
-        first.offset ? 'Resume' : 'Play', function () { choose(first); }));
-      hero.appendChild(info); wrap.appendChild(hero);
-    } else wrap.appendChild(el('p', 'empty', 'Choose a library to browse your PC.'));
-    P.shelves.forEach(function (group) {
-      if (!group.items.length) return;
-      var shelf = el('section', 'pcShelf'), title = el('div', 'pcShelfHeading'), strip = el('div', 'pcRail hscroll');
-      title.appendChild(el('h3', '', group.title));
-      title.appendChild(button('btn', 'View all', function () { openSection(group.key); }));
-      group.items.forEach(function (item) { strip.appendChild(poster(item)); });
-      shelf.appendChild(title); shelf.appendChild(strip); wrap.appendChild(shelf);
-    });
   }
   function poster(it) {
     var t = button('poster', undefined, function () { choose(it); });
@@ -138,7 +104,7 @@
     t.appendChild(el('div', 'pSub', String(sub)));
     // reaching the last row loads the next page
     t.onFocused = function () {
-      if (P.current !== 'ondeck' && P.current !== 'featured' && P.items.length < P.total && P.items.indexOf(it) > P.items.length - 9) more();
+      if (P.items.length < P.total && P.items.indexOf(it) > P.items.length - 9) more();
     };
     return t;
   }
@@ -148,24 +114,7 @@
     render();
     var focusPill = function () { var p = view.querySelector('.plexBar [data-section="' + key + '"]'); if (p && S.view === 'plex' && !A.topLayer()) A.setFocus(p); };
     focusPill();
-    if (key === 'featured') {
-      var choices = [{ key: 'ondeck', title: 'Continue watching' }].concat(ordered().filter(function (s) {
-        return s.key !== 'featured' && s.key !== 'ondeck';
-      }).slice(0, 3));
-      Promise.all(choices.map(function (s) {
-        var req = s.key === 'ondeck' ? api('ondeck') : api('items?section=' + encodeURIComponent(s.key) + '&size=12');
-        return req.then(function (result) { return { key: s.key, title: s.title, items: (result.items || []).slice(0, 12) }; })
-          .catch(function () { return { key: s.key, title: s.title, items: [] }; });
-      })).then(function (groups) {
-        if (request !== libraryRequest) return;
-        P.shelves = groups; P.loading = false;
-        var had = S.focus && view.contains(S.focus);
-        render(); if (had) focusPill();
-      });
-      return;
-    }
-    var req = key === 'ondeck' ? api('ondeck') : api('items?section=' + encodeURIComponent(key) + '&start=0&size=60');
-    req.then(function (r) {
+    api('items?section=' + encodeURIComponent(key) + '&start=0&size=60').then(function (r) {
       if (request !== libraryRequest) return;
       P.items = r.items || []; P.total = r.total || P.items.length; P.loading = false;
       var hadFocusInView = S.focus && view.contains(S.focus);
@@ -221,9 +170,9 @@
       sectionsBusy = false;
       if (request !== libraryRequest) return;
       P.sections = r.sections || []; P.loadedAt = Date.now();
-      var known = ordered().some(function (s) { return s.key === P.current; });
-      // first visit: the first library (a torrent library when there is one), not Continue
-      openSection(known ? P.current : ordered()[0].key);
+      var libs = ordered(), known = libs.some(function (s) { return s.key === P.current; });
+      if (libs.length) openSection(known ? P.current : libs[0].key);
+      else { message('PC', 'No libraries are shared with your Plex account.', [['Refresh', loadSections, true]]); focusInView(); }
     }).catch(function (e) { sectionsBusy = false; failed(e, request); });
   }
   function enter() {
@@ -247,7 +196,8 @@
   }
   function episodes(show) {
     var box = el('div', 'full plexEpisodes pcEpisodes'), L;
-    if (show.art) box.style.backgroundImage = 'linear-gradient(rgba(6,8,18,.86), rgba(6,8,18,.94)), url("' + pic(show.art) + '")';
+    if (show.art && show.type !== 'torrentShow')
+      box.style.backgroundImage = 'linear-gradient(rgba(6,8,18,.86), rgba(6,8,18,.94)), url("' + pic(show.art) + '")';
     var head = el('div', 'pcDetailHead');
     head.appendChild(el('h2', '', show.title));
     if (show.summary) head.appendChild(el('p', '', show.summary));
@@ -675,7 +625,6 @@
       if (started) report('stopped', at);
       try { video.pause(); video.removeAttribute('src'); video.load(); } catch (e) { /* gone */ }
       if (L && S.layers.indexOf(L) >= 0) A.popLayer(L);
-      if (P.current === 'ondeck' && S.view === 'plex') setTimeout(function () { openSection('ondeck'); }, 300);
     }
     function onVisibility() { if (document.hidden && !closed) video.pause(); }
     document.addEventListener('visibilitychange', onVisibility);
@@ -728,11 +677,6 @@
   A.hooks.plexSynced = function () { P.loadedAt = 0; };
   // new order or names from launcher settings: redraw the header (and open the new first library on the next visit)
   A.hooks.plexLibsChanged = function () { if (P.sections.length && view.querySelector('.plexBar')) render(); };
-  A.hooks.plexThemeChanged = function (theme) {
-    if (!P.sections.length || S.view !== 'plex') { P.current = null; return; }
-    var section = theme.home ? 'featured' : (ordered()[0] || { key: 'ondeck' }).key;
-    openSection(section);
-  };
   A.hooks.plexPlayerPreferences = playerPreferences;
   A.plex = { enter: enter, play: play };
 })();

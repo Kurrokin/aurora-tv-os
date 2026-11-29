@@ -2,6 +2,9 @@
 (function () {
   'use strict';
   var layers = [], pending = new Set(), state = { focus: null };
+  fetch('http://127.0.0.1:7777/settings').then(function (response) { return response.json(); }).then(function (settings) {
+    document.body.dataset.overallTheme = settings.overallTheme === 'glass' ? 'glass' : 'aurora';
+  }).catch(function () {});
   function top() { return layers[layers.length - 1]; }
   function el(tag, cls, text) {
     var node = document.createElement(tag);
@@ -90,9 +93,10 @@
       }
     }
     var dir = {37:'left',38:'up',39:'right',40:'down'}[e.keyCode];
-    if (!dir || (e.target.tagName === 'INPUT' && (dir === 'left' || dir === 'right'))) return;
+    if (!dir) return;
+    if (layer.onKey && layer.onKey(dir)) { e.preventDefault(); return; }
+    if (e.target.tagName === 'INPUT' && (dir === 'left' || dir === 'right')) return;
     e.preventDefault();
-    if (layer.onKey && layer.onKey(dir)) return;
     var current = state.focus;
     if (!current || !layer.el.contains(current)) return setFocus(layer.el.querySelector('.f'));
     var a = current.getBoundingClientRect(), best, score = Infinity;

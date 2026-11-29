@@ -2,6 +2,17 @@
 
 Status: ✅ done and verified on the TV · 🟡 done in code, not deployed or not verified · 🔨 in progress · ⬜ not started · ⛔ declined
 
+## True 1.0 checkpoint
+
+- 🟡 Grouped launcher settings into reorderable categories and added Aurora and Liquid Glass overall themes.
+- 🟡 Added three HDMI picker themes and Liquid Glass sizing. Home keeps HDMI 1–3 visible with cable and power indicators.
+- 🟡 Added Apps hide and restore, surfaced deletion for removable apps, and added **Close all** to Recently opened.
+- 🟡 Removed PC Home and Continue, and cleared background art from grouped Torrent episode lists.
+- 🟡 Reworked Watched seeking and remote navigation across the transport buttons. Desktop playback of *Metropolis* exercised both seek directions.
+- ⬜ Audit running TV services and outbound network activity after deployment.
+
+Releases below this checkpoint retain their original version numbers as beta builds.
+
 ## Deployed release v1.14.1
 
 - 🟡 Verified the YouTube Home label in a desktop browser using the TV's installed app and dock data.

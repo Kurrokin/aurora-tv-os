@@ -52,9 +52,9 @@ No npm dependencies. Talks to webOS with `luna-send` subprocesses.
 | `GET/POST /picture` | `{backlight, pictureMode}` |
 | `GET /status` | network status and sleep timer for the control center |
 | `GET /sleep`, `POST /sleep {minutes}` | sleep timer (max 1440, `0` cancels; kept in memory only) |
-| `GET /inputs`, `POST /inputs {id, kind?, hidden?}` | HDMI shortcuts (`inputs.json`) |
-| `GET/POST /settings` | theme, greeting, notifications, DND, profiles (`settings.json`; other keys ignored) |
-| `GET /recent` | recently opened apps |
+| `GET /inputs`, `POST /inputs {id, kind?, hidden?}` | EIM HDMI status, shortcut icons and picker visibility (`inputs.json`) |
+| `GET/POST /settings` | validated launcher preferences including explicit overall/picker themes, category order, and hidden app tiles (`settings.json`) |
+| `GET /recent`, `POST /recent/close-all` | read the history or close running user apps, leave an active HDMI, and clear the history |
 | `GET /volume`, `POST /volume {volume}` | TV volume |
 | `GET /wifi` | nearby network names (view only) |
 | `GET /media/{status,search,trending,discover,providers,title}` | TMDB proxy (`tv/media.js`); the key is read from `tmdb.key` and never sent to the app |
@@ -149,11 +149,14 @@ Called by lginputhook. Hits `/cmd/<name>`; if aurorad is down, falls back to cal
 
 ### `app/` — launcher web app (`com.aurora.launcher`)
 Plain HTML/CSS/JS at 1920×1080: four views (home, apps, wallpapers, PC), a control center, spatial focus navigation (every focusable element has
-class `f`; the dock moves by index, everything else by on-screen rectangles). Backdrop blur is used only on `#tabs`, `#dockBar`, `#cc`, notification banners and the greeting. If aurorad isn't reachable it falls back to calling luna through `PalmServiceBridge`
+class `f`; the dock and Watched transport row move by index, with spatial navigation elsewhere). Liquid Glass uses
+translucent gradients on surfaces and limits extra blur to compact panels, menus and dialogs. If aurorad isn't reachable it falls back to calling luna through `PalmServiceBridge`
 (works on non-rooted TVs, minus the root-only features). The backend passes `{fireworks:true, fwSpeed:"off"}` for the zero-firework
 mode. The canvas stays black without scheduling animation frames. Dismissing the screensaver closes its overlay and leaves the
 original app running underneath. `{controlCenter:true}` opens Quick Settings.
 Its date comes from the TV clock, and its temperature comes from the same Open-Meteo location used by Aurora's weather notifications.
+Settings categories and their order are saved independently of the selected overall theme. The three Home HDMI slots are
+independent of picker visibility. Apps hidden by the launcher remain available to the Home dock and installed-app selectors.
 
 The TV header reads `tvLaunchMode`. The `watched` mode opens the catalog and video player in `app/watched.js`.
 The home API provides the artwork and collections for the in-launcher shelves. Its playback response gets mapped into
@@ -165,7 +168,8 @@ The launcher posts to aurorad’s `/watched/home`, `search`, `seasons`, `episode
 `plxnative` opens the installed PlxNative client for its native player and Plex libraries.
 `com.aurora.watched` packages the shared catalog and player with its own focus navigation and
 `com.aurora.watched.service`. The standalone page requests catalog data and playback URLs through this Luna service.
-The service uses the same HTTPS client as the launcher. The video element streams media directly.
+The service uses the same HTTPS client as the launcher. The video element streams media directly. The shared player uses
+the seekable ranges when present and the transport row uses adjacent buttons for remote focus.
 
 Aurora's PC player persists playback defaults in local storage. Plex text subtitles are fetched by a separate
 authorized request and rendered as timed cues over the existing video. Subtitle sizing changes the renderer.
@@ -201,8 +205,9 @@ Pop-up screens are "layers" (`Aurora.pushLayer`): focus stays inside the top one
 Format: `{"<uinput_code>": {"action": "exec", "command": "..."} | {"action":"launch","id":"..."} | {"action":"replace","keycode":N} | {"action":"ignore"}}`.
 lginputhook watches the file and reloads it on change.
 The Magic Remote's Input button (241) calls `tvctl.sh inputs` to show the HDMI picker in Aurora or in the transparent
-`com.aurora.cc` overlay. Both this action and the Quick Settings shortcut use the same picker. It accepts only HDMI
-ports and uses EIM's `hdmiSignalExist` when available. Home's HDMI row still uses its existing visibility settings.
+`com.aurora.cc` overlay. Both this action and the Quick Settings shortcut use the same picker. EIM provides cable detection,
+video signal, CEC power and port activation. The picker retains an active, connected port with blank video, which can occur
+when a Windows PC blanks its display. The fixed Home shortcuts use the same status for their indicators.
 
 ## Deploy flow
 `deploy.ps1` → tar `tv/` + `dist/` → `ssh root@tv sh install.sh` (stdin) → `install.sh`:
