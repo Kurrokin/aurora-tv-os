@@ -1,6 +1,6 @@
 # Handoff: Aurora TV OS
 
-_Last updated 2026-11-28 for v1.12.0_
+_Last updated 2026-11-29 for v1.14.1_
 
 This file tells whoever picks this up next (a person or an AI session) where things stand.
 **Read [RULES.md](RULES.md) first.** For current status, see [TASKS.md](TASKS.md). For how the parts
@@ -8,11 +8,28 @@ fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [R
 
 ## Where things stand (latest first)
 
+* **v1.14.1 is deployed.** The Home dock displays `youtube.leanback.v4` as YouTube. The Magic Remote's Input button
+  opens the same HDMI-only picker as Quick Settings. The picker skips disconnected ports and ports without a video
+  signal. HDMI shortcuts on Home keep their existing rules. The release checks ran on the TV's Node and the
+  picker was exercised in desktop Chrome against the TV backend. Deployment left HDMI 3 in front.
+* **v1.14.0 is deployed.** The installed launcher uses `com.aurora.launcher`. SAM rejects the original stock Home ID and
+  saves the block in its persistent list. The Home button binding still calls Aurora. The cold boot path and active
+  standby listener both opened Aurora automatically on the TV. The cold Home window appeared at about 121 seconds.
+  LG's read-only files and the previous Aurora Home mount are backed up. After testing the TV was returned to HDMI 3.
+* **Quick Settings.** Hidden large shortcuts are removed from layout. Press OK on Wallpaper to enter adjustment, then
+  use Left and Right to cycle. Press OK again to open the gallery. Large-tile visibility and both OK actions were
+  checked on the TV. The arrow cycling passed in the desktop browser.
+
+* **v1.13.0 is deployed.** Quick Settings opens Launcher Settings in the overlay. Both restart entry points share the
+  same confirmation. The TV reported Dolby Vision while PlxNative played the Aurora-selected Profile 8 MKV at Original
+  quality. A separate TV-tab option opens the native PlxNative client.
+* **Verified startup on HDMI 3.** The Quick Settings confirmation restarted the TV. The fresh boot log recorded HDMI 3
+  becoming visible with zero visible Home events. Aurora's service returned and the app manager identified Aurora
+  v1.13.0 as Home. The previous LG startup values are backed up in `lg-startup-before-aurora.json` on the TV.
 * **v1.12.0** updates the in-launcher Watched catalog and player, PC playback defaults and track controls, Torrent
   grouping, Home Back, picture-mode refresh, the microphone binding and idle playback detection. Desktop checks
   exercised live Watched streaming, remote-style controls, Plex text subtitles without a reload and a simulated
-  SDR-to-Dolby picture-mode change. TV deployment requires SSH access. The deployment command for this release
-  is `.\deploy.ps1 -DisableMicrophoneButton`.
+  SDR-to-Dolby picture-mode change. v1.13.0 includes these changes and applied the microphone button binding.
 
 * **v1.10.1 consolidates Aurora under Home.** The active identity is `com.webos.app.home`, titled Aurora. After verifying
   backups, the removable `com.aurora.launcher` package was uninstalled. `home-standalone` tells the backend, installer and

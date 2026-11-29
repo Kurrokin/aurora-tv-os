@@ -31,7 +31,7 @@ const DEFAULTS = {
   screensaver: 'aurora',               // 'aurora' = Aurora fireworks (closes on any key), 'native' = LG app
   nativeScreensaverId: 'com.webos.app.screensaver',
   launcherId: 'com.aurora.launcher',
-  launchLauncherOnBoot: true,
+  launchLauncherOnBoot: false,
   homeTakeover: true,                  // Aurora takes LG Home's place (tv/home.js); false gives LG Home back at the next start
   recentsHoldMs: 450,                  // hold BACK this long, in any app, to open the recent apps (a normal press is ~150 ms)
   lgScreensaver: false,                // LG's own clock screensaver: off (Aurora's fireworks instead); true gives it back
@@ -56,7 +56,9 @@ function writeJSON(file, obj) {
   fs.renameSync(tmp, file);
 }
 const cfg = Object.assign({}, DEFAULTS, readJSON(CFG_FILE, {}));
-if (fs.existsSync(path.join(BASE, 'home-standalone'))) cfg.launcherId = 'com.webos.app.home';
+const independentHome = fs.existsSync(path.join(BASE, 'home-independent'));
+if (independentHome) cfg.launcherId = 'com.aurora.launcher';
+else if (fs.existsSync(path.join(BASE, 'home-standalone'))) cfg.launcherId = 'com.webos.app.home';
 cfg.weather = Object.assign({}, DEFAULTS.weather, cfg.weather || {});
 
 function log() {
@@ -89,7 +91,11 @@ function toast(msg, important) {
 const SETTINGS_FILE = path.join(BASE, 'settings.json');
 const SETTING_TYPES = { theme: 'string', intro: 'boolean', notifications: 'boolean', dnd: 'boolean', profiles: 'object', activeProfile: 'string',
   fwSpeed: 'string', ccOrder: 'object', weather: 'object', idleSeconds: 'number', ccShown: 'object', ccApps: 'object', profilesOff: 'boolean',
-  plexLibs: 'object', tvLaunchMode: 'string', tvAppId: 'string', plexPlayer: 'string' };
+  plexLibs: 'object', tvLaunchMode: 'string', tvAppId: 'string', plexPlayer: 'string', pcTheme: 'string',
+  headerHidden: 'object', ccGridShown: 'object', hideInactiveInputs: 'boolean' };
+const PC_THEMES = ['aurora', 'classic', 'native', 'cinema', 'fusion', 'showcase'];
+const OPTIONAL_TABS = ['plex', 'tv', 'apps', 'walls'];
+const LARGE_SHORTCUTS = ['pictureCycle', 'wifi', 'bluetooth', 'sleep', 'dashboard', 'wallpaperCycle'];
 // Screensaver start time: the launcher's setting (seconds, 0 = never) wins over config.json
 function idleSecs() {
   const s = settings.idleSeconds;
@@ -100,9 +106,14 @@ function saveSettings(change) {
   Object.keys(SETTING_TYPES).forEach(function (k) {
     if (typeof change[k] === SETTING_TYPES[k] && change[k] !== null) settings[k] = change[k];
   });
-  if (!['app', 'browser', 'watched'].includes(settings.tvLaunchMode)) delete settings.tvLaunchMode;
+  if (!['app', 'browser', 'watched', 'plxnative'].includes(settings.tvLaunchMode)) delete settings.tvLaunchMode;
   if (settings.tvAppId && !/^[\w.-]{1,180}$/.test(settings.tvAppId)) delete settings.tvAppId;
   if (settings.plexPlayer !== 'aurora' && settings.plexPlayer !== 'plxnative') delete settings.plexPlayer;
+  if (!PC_THEMES.includes(settings.pcTheme)) delete settings.pcTheme;
+  [['headerHidden', OPTIONAL_TABS], ['ccGridShown', LARGE_SHORTCUTS]].forEach(function ([key, allowed]) {
+    if (Array.isArray(settings[key])) settings[key] = allowed.filter(value => settings[key].includes(value));
+    else delete settings[key];
+  });
   if (settings.weather && !validWeather(settings.weather)) delete settings.weather;
   writeJSON(SETTINGS_FILE, settings);
   return settings;
@@ -333,19 +344,21 @@ function launch(id, params) {
   if (isLauncher(id) || id === CC_APP) params._t = Date.now();
   return luna('luna://com.webos.applicationManager/launch', { id: id, params: params });
 }
-const CC_APP = 'com.aurora.cc';        // the control center, recents and fireworks overlay (build.sh)
+const CC_APP = 'com.aurora.cc';        // the control center, inputs, recents and fireworks overlay (build.sh)
 
 /* Aurora runs under two ids: its own, and LG Home's while it has taken Home's place (tv/home.js). */
 const HOME_ID = 'com.webos.app.home';
 let homeTaken = false;                  // set by the home takeover once sam runs Aurora as Home
+let stockHomeBlocked = false;
 function launcherId() { return homeTaken ? HOME_ID : cfg.launcherId; }
 async function prepareHomeOnHdmi() {
-  if (!homeTaken || !/^com\.webos\.app\.hdmi\d+$/.test(fgApp)) return;
+  if ((!homeTaken && !independentHome) || !/^com\.webos\.app\.hdmi\d+$/.test(fgApp)) return;
+  const id = launcherId();
   const before = fgApp;
   const state = await luna('luna://com.webos.applicationManager/running', {}, 3000);
-  if (fgApp !== before || !Array.isArray(state.running) || state.running.some(app => app.id === HOME_ID)) return;
+  if (fgApp !== before || !Array.isArray(state.running) || state.running.some(app => app.id === id)) return;
   await luna('luna://com.webos.applicationManager/launch',
-    { id: HOME_ID, preload: 'full', launchHidden: true, noSplash: true, spinner: false });
+    { id: id, preload: 'full', launchHidden: true, noSplash: true, spinner: false });
 }
 function isLauncher(id) { return id === cfg.launcherId || (homeTaken && id === HOME_ID); }
 // Apps that show something live: Aurora never jumps in front of these by itself (boot launch, deploys)
@@ -724,6 +737,7 @@ async function uninstallApp(id) {
       if (Array.isArray(settings.ccApps)) saveSettings({ ccApps: settings.ccApps.filter(function (item) { return item !== id; }) });
       if (id === settings.tvAppId) saveSettings(settings.tvLaunchMode === 'app' ?
         { tvLaunchMode: 'browser', tvAppId: '' } : { tvAppId: '' });
+      if (id === 'com.beb.plxnative' && settings.tvLaunchMode === 'plxnative') saveSettings({ tvLaunchMode: 'watched' });
       if (id === 'com.beb.plxnative' && settings.plexPlayer === 'plxnative') saveSettings({ plexPlayer: 'aurora' });
       recent = recent.filter(function (item) { return item !== id; }); state.recent = recent; saveState();
       log('uninstalled app', id);
@@ -775,7 +789,7 @@ function logoURLs() {
 }
 async function listInputs() {
   const saved = readJSON(INPUTS_FILE, {});
-  // Extra detail (name, icon, connected) when the TV provides it; the four ports work without it
+  // Cable detection drives the Home indicators; active video signal filters the input picker.
   const r = await luna('luna://com.webos.service.eim/getAllInputStatus', {}, 3000);
   const devices = (r && r.devices) || [];
   return {
@@ -792,6 +806,7 @@ async function listInputs() {
       return {
         id: id, port: port, label: label, tvIcon: icon,
         connected: typeof dev.connected === 'boolean' ? dev.connected : null,
+        signalActive: typeof dev.hdmiSignalExist === 'boolean' ? dev.hdmiSignalExist : null,
         kind: kind, shown: kind === 'auto' ? guessKind(label) : kind, hidden: !!mine.hidden
       };
     })
@@ -984,10 +999,12 @@ async function updateWallpaper() {
     wpBusy = false;
   }
 }
-function nextWallpaper() {
+function nextWallpaper(direction) {
   if (!wpList.length) return Promise.resolve({ ok: false });
   const i = wpMeta ? wpList.findIndex(function (x) { return x.id === wpMeta.date; }) : -1;
-  return useWallpaper(wpList[(i + 1) % wpList.length], true);
+  const next = i < 0 ? (direction === -1 ? wpList.length - 1 : 0)
+    : (i + (direction === -1 ? -1 : 1) + wpList.length) % wpList.length;
+  return useWallpaper(wpList[next], true);
 }
 fs.mkdirSync(WP_DIR, { recursive: true });
 updateWallpaper();
@@ -1017,7 +1034,13 @@ try {
   home = require('./home')({ log: log, luna: luna, run: function (cmd, args) {
     return new Promise(function (resolve) { cp.execFile(cmd, args, { timeout: 8000 }, function (err, out) { resolve({ err: err, stdout: String(out || '') }); }); });
   } });
-  if (cfg.homeTakeover) {
+  if (independentHome) {
+    home.blockStock().then(function (r) {
+      stockHomeBlocked = !!r.ok;
+      log('LG Home:', JSON.stringify(r));
+      if (r.ok) return prepareHomeOnHdmi();
+    }).catch(function (e) { log('could not block LG Home:', e.message); });
+  } else if (cfg.homeTakeover) {
     setTimeout(function () {
       home.take().then(function (r) {
         homeTaken = !!r.ok;
@@ -1027,6 +1050,9 @@ try {
   } else {
     home.release().then(function (r) { if (r.wasTaken) log('home takeover off: LG Home is back', JSON.stringify(r)); }).catch(function () {});
   }
+  if (independentHome || (cfg.homeTakeover && !cfg.launchLauncherOnBoot)) home.preferRecentInput().then(function (r) {
+    if (r.changed || !r.ok) log('boot screen:', JSON.stringify(r));
+  }).catch(function (e) { log('could not set boot screen:', e.message); });
 } catch (e) { log('home module failed to start:', e && e.message); }
 
 /* ---------------------------------------------------------- commands */
@@ -1068,6 +1094,9 @@ const COMMANDS = {
     return { ok: true };
   },
   'recents': function () { return openRecents(false); },
+  'inputs': function () {
+    return launch(isLauncher(fgApp) ? launcherId() : CC_APP, { inputs: true });
+  },
   // For a remote button: Aurora's control center when Aurora is in front, otherwise the TV settings
   // Settings button (139): Aurora's control center from anywhere (over HDMI or an app too); BACK goes back there
   // Over another app or input: the overlay app com.aurora.cc (only the control center, the app below stays on screen and
@@ -1161,7 +1190,7 @@ const server = http.createServer(async function (req, res) {
     }
     if (u.pathname === '/wallpaper' && req.method === 'POST') {
       const b = await readBody(req) || {};
-      if (b.next) return send(res, 200, await nextWallpaper());
+      if (b.next || b.direction === 1 || b.direction === -1) return send(res, 200, await nextWallpaper(b.direction));
       const item = wpList.find(function (x) { return x.id === b.id; });
       if (!item) return send(res, 404, { error: 'unknown wallpaper' });
       return send(res, 200, await useWallpaper(item, true));
@@ -1262,7 +1291,10 @@ const server = http.createServer(async function (req, res) {
       }, 1500);
       return send(res, 200, { ok: true });
     }
-    if (u.pathname === '/home') return send(res, 200, { taken: homeTaken, enabled: !!cfg.homeTakeover, launcherId: launcherId() });
+    if (u.pathname === '/home') return send(res, 200, {
+      taken: homeTaken, enabled: independentHome || !!cfg.homeTakeover, launcherId: launcherId(),
+      stockBlocked: stockHomeBlocked
+    });
     // Plex posters, fetched once (through the server, or the poster site) and kept on the TV
     if (u.pathname === '/plex/img') {
       if (!plex) return send(res, 503, { error: 'plex module not running' });
@@ -1315,15 +1347,37 @@ const server = http.createServer(async function (req, res) {
 });
 server.listen(cfg.port, '127.0.0.1', function () { log('listening on 127.0.0.1:' + cfg.port, 'evsize=' + EVSIZE); });
 
-if (cfg.launchLauncherOnBoot && process.argv.indexOf('--boot') >= 0) {
-  // give the system UI time to come up, then show Aurora (as Home, once the takeover has taken). Not over an HDMI input or
-  // an app: the TV may have gone back to the last input by itself, and a deploy also starts aurorad with --boot.
-  setTimeout(async function () {
-    const fg = fgApp || (await luna('luna://com.webos.applicationManager/getForegroundAppInfo', {}, 3000)).appId || '';
-    if (fg && !isLauncher(fg) && fg !== HOME_ID) {
-      await prepareHomeOnHdmi();
+if (cfg.launchLauncherOnBoot) {
+  const powerEndpoint = 'luna://com.webos.service.tvpower/power/getPowerState';
+  const bootMarker = '/tmp/aurora-opened-on-boot';
+  const returningFromStandby = /^(active standby|standby|suspend(?:ed)?|power off)$/i;
+  let lastPower = '', wakeTimer;
+  let coldPending = process.argv.includes('--boot');
+  async function openOnPower(reason, retries) {
+    const power = await luna(powerEndpoint, {}, 3000);
+    if (power.state !== 'Active') return;
+    if (reason === 'boot' && fs.existsSync(bootMarker)) return;
+    if (cfg.homeTakeover && !independentHome && !homeTaken && retries > 0) {
+      wakeTimer = setTimeout(() => openOnPower(reason, retries - 1), 1200);
       return;
     }
-    launch(launcherId(), { home: true });
-  }, 25000);
+    const result = await launch(launcherId(), { home: true });
+    if (result.returnValue === true) {
+      if (reason === 'boot') fs.closeSync(fs.openSync(bootMarker, 'a'));
+      log('Aurora opened on ' + reason);
+    } else if (retries > 0) wakeTimer = setTimeout(() => openOnPower(reason, retries - 1), 1200);
+  }
+  function updatePower(reply) {
+    if (typeof reply.state !== 'string' || reply.state === lastPower) return;
+    const before = lastPower;
+    lastPower = reply.state;
+    clearTimeout(wakeTimer);
+    if (lastPower !== 'Active') return;
+    const reason = coldPending ? 'boot' : returningFromStandby.test(before) ? 'wake' : '';
+    coldPending = false;
+    if (reason) wakeTimer = setTimeout(() => openOnPower(reason, 5), 1200);
+  }
+  subscribe(powerEndpoint, {}, updatePower);
+  // Some firmware releases omit a subscription change during suspend.
+  setInterval(() => luna(powerEndpoint, {}, 3000).then(updatePower), 5000);
 }

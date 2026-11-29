@@ -154,8 +154,12 @@ body.idle #credit { opacity: .65; }
   display: flex; align-items: center; gap: 10px; padding: 0 12px; height: 86px; border-radius: 22px;
   background: var(--soft); transition: transform .2s var(--ease), background .15s;
 }
+#tabs .tab.hidden, .ccGrid > .tile.hidden { display: none; }
 .ccGrid .tile.cinema { grid-row: span 2; height: auto; flex-direction: column; justify-content: center; gap: 14px; }
 .ccGrid .tile.pictureCycle { grid-column: span 2; height: 96px; }
+.ccGrid .wallpaperArrows { margin-left: auto; flex: none; display: flex; gap: 5px; font-size: 13px; opacity: .75; visibility: hidden; }
+.ccGrid .wallpaperAdjusting .wallpaperArrows { visibility: visible; }
+.ccGrid .wallpaperArrows [data-wall-step] { padding: 7px 2px; }
 .pictureCycle .tSub { font-size: 19px; margin-top: 5px; opacity: .85; }
 .pictureArrows { margin-left: auto; font-size: 22px; white-space: nowrap; }
 .bigIcon svg { width: 66px; height: 66px; display: block; }

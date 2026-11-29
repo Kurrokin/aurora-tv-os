@@ -27,7 +27,7 @@
     theme: 'classic', backHold: 0
   };
   var $ = function (id) { return document.getElementById(id); };
-  /* OVERLAY: com.aurora.cc draws Quick Settings, recents or fireworks over the app already on screen. */
+  /* OVERLAY: com.aurora.cc draws Quick Settings, inputs, recents or fireworks over the app already on screen. */
   var OVERLAY = /^com\.aurora\.cc\b/.test((window.PalmSystem && window.PalmSystem.identifier) || '') || /[?&]overlay\b/.test(location.search);
   if (OVERLAY) document.documentElement.classList.add('overlay');
   function endOverlay() { if (OVERLAY) try { window.close(); } catch (e) { /* closed */ } }
@@ -372,17 +372,25 @@
       });
     }).catch(function () {});
   }
-  var wpBusy = false;
+  var wpBusy = false, queuedWallpaperStep = 0;
   function changeWallpaper(body) {
-    if (wpBusy) return;
+    if (wpBusy) {
+      if (body.direction) queuedWallpaperStep = body.direction;
+      return;
+    }
     wpBusy = true; toast('Changing wallpaper…');
     api('/wallpaper', body).then(function (r) {
       if (!r || !r.ok) throw new Error('failed');
       toast(r.title || 'Wallpaper changed');
       S.walls.current = r.id; paintWallCurrent();
-      return updateWallpaper();
+      updateWallpaper();
     }).catch(function () { toast('Could not change the wallpaper'); })
-      .then(function () { wpBusy = false; });
+      .then(function () {
+        wpBusy = false;
+        var step = queuedWallpaperStep;
+        queuedWallpaperStep = 0;
+        if (step) changeWallpaper({ direction: step });
+      });
   }
   function paintWallCurrent() {
     all('#wallGrid .wall').forEach(function (el) { el.classList.toggle('in', el.dataset.wall === S.walls.current); });
@@ -440,7 +448,8 @@
   function titleOf(id) { return (S.apps[id] || {}).title || id; }
   function dockTitle(id) {
     var title = titleOf(id);
-    return /^com\.liskovsoft\.smarttubetv\b/i.test(id) || /^smarttube\b|^youtube ad(?:d)?[- ]free$/i.test(title)
+    return id === 'youtube.leanback.v4' || /^com\.liskovsoft\.smarttubetv\b/i.test(id) ||
+      /^smarttube\b|^youtube\s+add?[\s-]*free$/i.test(title)
       ? 'YouTube' : title;
   }
   function dockTile(id) { return all('#dock .tile').filter(function (t) { return t.dataset.app === id; })[0]; }
@@ -522,7 +531,7 @@
     var row = $('hdmiRow');
     var had = S.focus && row.contains(S.focus) ? S.focus.dataset.input : null;
     row.innerHTML = '';
-    S.inputs.filter(function (i) { return !i.hidden; }).forEach(function (i) {
+    S.inputs.filter(inputVisible).forEach(function (i) {
       var c = document.createElement('div'); c.className = 'hdmi f'; c.dataset.input = i.id;
       var ico = document.createElement('div'); ico.className = 'ico'; inputIcon(i, ico);
       var txt = document.createElement('div'); txt.className = 'txt';
@@ -532,6 +541,10 @@
       txt.appendChild(name); txt.appendChild(port); c.appendChild(ico); c.appendChild(txt); row.appendChild(c);
     });
     if (had) { if (inputChip(had)) setFocus(inputChip(had)); else focusDock(); }
+  }
+  function inputVisible(input) {
+    var cfg = window.Aurora && window.Aurora.cfg;
+    return !input.hidden && !(cfg && cfg.hideInactiveInputs && input.connected === false);
   }
   function applyInputs(r) {
     if (!r || !r.inputs) return;
@@ -544,7 +557,7 @@
       if (S.mode !== 'menu') applyInputs(r);
     }).catch(function () {});
   }
-  function changeInput(change) { api('/inputs', change).then(applyInputs).catch(needBackend); }
+  function changeInput(change) { return api('/inputs', change).then(applyInputs); }
   function openInputMenu(el) {
     var i = inputById(el.dataset.input); if (!i) return;
     var items = [{ k: 'open', t: 'Open', icon: MI.open }];
@@ -552,9 +565,9 @@
       if (c[0] === 'tv' && !i.tvIcon) return;
       items.push({ k: 'kind', v: c[0], t: c[1] + (i.kind === c[0] ? '  ✓' : ''), icon: KIND_ICONS[c[0]] || KIND_ICONS.hdmi });
     });
-    var hidden = S.inputs.filter(function (x) { return x.hidden; }).length;
-    if (S.inputs.length - hidden > 1) items.push({ k: 'hide', t: 'Hide this shortcut', icon: MI.remove });   // keep at least one
-    if (hidden) items.push({ k: 'unhide', t: 'Show hidden inputs', icon: MI.add });
+    items.push({ t: 'Hide this shortcut', icon: MI.remove,
+      run: function () { changeInput({ id: i.id, hidden: true }).catch(needBackend); } });
+    items.push({ t: 'Manage inputs', icon: UI.input, run: function () { hook('inputMenu', true); } });
     S.menuInput = i.id;
     showMenu(el, 'HDMI ' + i.port, items);
   }
@@ -582,6 +595,7 @@
     if (openingWatched) return;
     var cfg = window.Aurora && window.Aurora.cfg;
     if (cfg && cfg.tvLaunchMode === 'watched') return hook('watched');
+    if (cfg && cfg.tvLaunchMode === 'plxnative') return launchFirst(['com.beb.plxnative'], 'PlxNative');
     var appMode = cfg && cfg.tvLaunchMode === 'app';
     var id = appMode ? cfg.tvAppId : 'com.webos.app.browser';
     if (!id || (appMode && !S.apps[id])) {
@@ -604,6 +618,7 @@
 
   /* ------------------------------------------------------------ focus */
   function setFocus(el) {
+    if (wallpaperAdjusting && el !== $('ccWallpaperCycle')) adjustWallpaper(false);
     if (S.focus && S.focus !== el) S.focus.classList.remove('focus');
     S.focus = el || null;
     if (!el) return;
@@ -635,8 +650,19 @@
   }
   function focusDock() { setFocus(dockTile(S.lastDock) || $('dock').firstElementChild); }
   // the element "above" a view: the current tab
-  function activeTab() { return document.querySelector('#tabs .tab[data-view="' + S.view + '"]') || $('timePill'); }
+  function activeTab() { return document.querySelector('#tabs .tab.f[data-view="' + S.view + '"]') ||
+    document.querySelector('#tabs .tab[data-view="home"]'); }
   var VIEW_IDS = { home: 'viewHome', apps: 'viewApps', walls: 'viewWalls', plex: 'viewPlex' };
+  var OPTIONAL_TABS = [['plex', 'PC'], ['tv', 'TV'], ['apps', 'Apps'], ['walls', 'Wallpapers']];
+  function renderTabs(hidden) {
+    hidden = Array.isArray(hidden) ? hidden : [];
+    OPTIONAL_TABS.forEach(function (item) {
+      var tab = item[0] === 'tv' ? $('tvTab') : document.querySelector('#tabs [data-view="' + item[0] + '"]');
+      var show = hidden.indexOf(item[0]) < 0;
+      tab.classList.toggle('hidden', !show); tab.classList.toggle('f', show);
+      if (!show && S.focus === tab) setFocus(document.querySelector('#tabs [data-view="home"]'));
+    });
+  }
   function viewEl() { return $(VIEW_IDS[S.view] || 'viewHome'); }
   function focusFirstInView() {
     if (S.view === 'home') return focusDock();
@@ -771,6 +797,7 @@
     cinema: 'Dim the TV and get help picking something', wifi: 'Wi-Fi networks', dnd: 'Silence notifications',
     bluetooth: 'Open the TV settings', sleep: 'Choose when the TV turns off', brightness: '◀ ▶ changes the brightness',
     wallpaper: 'Next wallpaper · hold for the gallery or to move', screenOff: 'Screen off', profile: 'Profiles',
+    wallpaperCycle: 'OK to adjust the wallpaper',
     search: 'Search movies and shows', input: 'Inputs', picture: 'Picture mode', apps: 'All apps', volume: 'Sound',
     screensaver: 'Fireworks speed · hold to start them or to move', eco: 'Eco, pressed again Cinema', recent: 'Recently opened apps',
     settings: 'TV settings', plex: 'Your PC library', aurora: 'Launcher settings: theme and features',
@@ -781,7 +808,18 @@
   // the second line under each button says it can be moved (hold OK)
   var CC_MOVABLE = ' · hold OK to move';
   function ccHintFor(act) { var h = CC_HINTS[act] || ''; return h && h.indexOf('hold') < 0 && act !== 'brightness' && act !== 'screenOff' && act !== 'profile' ? h + CC_MOVABLE : h; }
-  function ccHint(act) { if (S.mode !== 'ccmove') $('ccHint').textContent = ccHintFor(act); }
+  function ccHint(act) {
+    if (S.mode === 'ccmove') return;
+    $('ccHint').textContent = act === 'wallpaperCycle' && wallpaperAdjusting ?
+      '◀ ▶ changes wallpaper · OK opens gallery · Back cancels adjustment' : ccHintFor(act);
+  }
+  var wallpaperAdjusting = false;
+  function adjustWallpaper(on) {
+    wallpaperAdjusting = on;
+    $('ccWallpaperCycle').classList.toggle('wallpaperAdjusting', on);
+    $('ccWallpaperHint').textContent = on ? 'OK for gallery' : 'OK to adjust';
+    if (S.focus === $('ccWallpaperCycle')) ccHint('wallpaperCycle');
+  }
   var ccReturn = null, ccT = 0;
   /* Opening only takes the drawer's .hidden off (style.css: it slides a picture that is already drawn). The focus ring
    * is set in the same frame; everything that writes into the drawer (profile, Do Not Disturb, Wi-Fi, sleep, picture)
@@ -815,7 +853,7 @@
     box.insertBefore(ccMoving, j > i ? items[j].nextSibling : items[j]);
   }
   function ccOrder() {
-    var pick = function (sel) { return all('#cc ' + sel + ' > .f').map(function (x) { return x.dataset.act; }).filter(Boolean); };
+    var pick = function (sel) { return all('#cc ' + sel + ' > [data-act]').map(function (x) { return x.dataset.act; }); };
     return { grid: pick('.ccGrid'), round: pick('.ccRound') };
   }
   function applyCcOrder(o) {
@@ -840,12 +878,12 @@
     if (S.cc) setFocus(el);
   }
   function ccItemMenu(el) {
+    if (wallpaperAdjusting) adjustWallpaper(false);
     var act = el.dataset.act, items = [];
     if (act === 'wallpaper') items.push({ t: 'Wallpaper gallery', icon: UI.walls, run: function () { ACTIONS.walls(); } });
     if (act === 'screensaver') items.push({ t: 'Start the fireworks now', icon: UI.spark, run: startFireworks });
     items.push({ t: 'Move', icon: MI.move, run: function () { startCcMove(el); } });
-    if (ccGroup(el) && ccGroup(el).classList.contains('ccRound'))
-      items.push({ t: 'Remove from quick settings', icon: MI.remove, run: function () { hook('ccRemove', act); } });
+    items.push({ t: 'Remove from quick settings', icon: MI.remove, run: function () { hook('ccRemove', act); } });
     showMenu(el, ccName(act) || 'Control center', items);
   }
   function ccName(act) { return /^app:/.test(act) ? titleOf(act.slice(4)) : CC_NAMES[act]; }
@@ -855,6 +893,15 @@
     ['wallpaper', 'image'], ['eco', 'leaf'], ['aurora', 'aurora'], ['game', 'game'], ['plexSync', 'sync'], ['soundbar', 'soundbar'], ['plex', 'plex'],
     ['walls', 'walls'], ['search', 'search'], ['apps', 'apps'], ['recent', 'recent'], ['cinema', 'cinema'], ['screenOff', 'screenOff'], ['dnd', 'moon']];
   var CC_DEFAULT = ['picture', 'volume', 'input', 'settings', 'screensaver', 'wallpaper', 'eco', 'aurora', 'game', 'plexSync', 'soundbar'];
+  var CC_GRID_DEFAULT = ['pictureCycle', 'wifi', 'bluetooth', 'sleep', 'dashboard', 'wallpaperCycle'];
+  function renderCcGrid(shown) {
+    shown = Array.isArray(shown) ? shown : CC_GRID_DEFAULT;
+    all('#cc .ccGrid > [data-act]').forEach(function (node) {
+      var visible = shown.indexOf(node.dataset.act) >= 0;
+      node.classList.toggle('hidden', !visible); node.classList.toggle('f', visible);
+      if (!visible && S.focus === node) setFocus(document.querySelector('#cc .ccRound .f') || $('cc').querySelector('.f'));
+    });
+  }
   function renderCcRound(shown, apps) {
     var box = document.querySelector('#cc .ccRound'), had = S.focus && box.contains(S.focus) ? S.focus.dataset.act : null;
     shown = Array.isArray(shown) ? shown : CC_DEFAULT;
@@ -876,15 +923,16 @@
     if (had) { var again = all('.f', box).filter(function (x) { return x.dataset.act === had; })[0]; if (again) setFocus(again); }
     paintPicture();
   }
-  var CC_NAMES = { picture: 'Picture mode', volume: 'Sound', input: 'Inputs', settings: 'TV settings', screensaver: 'Fireworks',
+  var CC_NAMES = { picture: 'Picture mode', pictureCycle: 'Picture mode', volume: 'Sound', input: 'Inputs', settings: 'TV settings', screensaver: 'Fireworks',
     wallpaper: 'Wallpaper', eco: 'Eco', aurora: 'Launcher settings', wifi: 'Wi-Fi', dnd: 'Do Not Disturb', bluetooth: 'Bluetooth',
     sleep: 'Sleep', cinema: 'Cinema', game: 'Game Optimizer', dashboard: 'Dashboard', plexSync: 'Sync PC', soundbar: 'Soundbar power',
-    walls: 'Wallpaper gallery', screenOff: 'Screen off', search: 'Search', apps: 'All apps', recent: 'Recently opened', plex: 'PC' };
+    walls: 'Wallpaper gallery', wallpaperCycle: 'Wallpaper', screenOff: 'Screen off', search: 'Search', apps: 'All apps', recent: 'Recently opened', plex: 'PC' };
 
   // ccFrom: the app the Settings button opened the control center over (closing it with BACK goes back there)
   var ccFrom = '';
   function closeCC(keepOverlay) {
     if (!S.cc) return;
+    if (wallpaperAdjusting) adjustWallpaper(false);
     ccFrom = '';
     if (S.mode === 'ccmove') endCcMove();
     S.cc = false; $('cc').classList.add('hidden');
@@ -1001,7 +1049,7 @@
     screensaver: function () { return HOOKS.screensaverPanel ? hook('screensaverPanel') : startFireworks(); },
     wallpaper: function () { changeWallpaper({ next: true }); },
     brightness: function () {},
-    input: function () { closeCC(); launchFirst(['com.webos.app.inputcommon', 'com.webos.app.homeconnect'], 'Inputs'); },
+    input: function () { hook('inputMenu'); },
     apps: function () { closeCC(); showView('apps'); },
     walls: function () { closeCC(); showView('walls'); },
     plex: function () { closeCC(); showView('plex'); }
@@ -1011,6 +1059,11 @@
     ACTIONS[name] = function () { hook(name); };
   });
   ACTIONS.picture = function () { hook('picturePanel'); };
+  ACTIONS.wallpaperCycle = function () {
+    if (!wallpaperAdjusting) { adjustWallpaper(true); return; }
+    adjustWallpaper(false);
+    return ACTIONS.walls();
+  };
 
   /* ------------------------------------------------------------ actions: tap and hold */
   function activate(el) {
@@ -1031,6 +1084,7 @@
   function holdAction(el) {
     if (!el) return null;
     if (el.hold) return function () { el.hold(el); };
+    if (el.dataset.act === 'screenOff') return function () { hook('restartTv'); };
     if (el.dataset.app && !(S.picking && el.closest('#appGrid'))) return function () { openMenu(el); };
     if (el.dataset.input) return function () { openInputMenu(el); };
     if (el.closest('#cc') && ccGroup(el)) return function () { ccItemMenu(el); };     // Move (+ the button's extra)
@@ -1099,11 +1153,7 @@
     if (item.run) return item.run();
     if (S.focus && S.focus.dataset.input) {
       if (k === 'open') activate(S.focus);
-      else if (k === 'kind') changeInput({ id: S.menuInput, kind: item.v });
-      else if (k === 'hide') changeInput({ id: S.menuInput, hidden: true });
-      else if (k === 'unhide') S.inputs.filter(function (x) { return x.hidden; })
-        .reduce(function (p, x) { return p.then(function () { return api('/inputs', { id: x.id, hidden: false }).then(applyInputs); }); }, Promise.resolve())
-        .catch(needBackend);
+      else if (k === 'kind') changeInput({ id: S.menuInput, kind: item.v }).catch(needBackend);
       return;
     }
     if (k === 'open') { pulse(S.focus); launch(id); }
@@ -1268,6 +1318,7 @@
     if (back) {
       // BACK acts at once. Holding it opens the recent apps: the backend sees the long press in every app (tv/aurorad.js)
       if (e.repeat) return;
+      if (S.cc && wallpaperAdjusting) return adjustWallpaper(false);
       // opened over another app by the Settings button: BACK goes back to that app
       if (S.cc) { var from = ccFrom; closeCC(); if (from) launch(from); return; }
       return goBack();
@@ -1275,6 +1326,8 @@
     if (!dir) return;
     if (S.cc && (dir === 'left' || dir === 'right') && S.focus && S.focus.dataset.act === 'brightness')
       return setBrightness(S.pic.backlight + (dir === 'left' ? -5 : 5));
+    if (S.cc && wallpaperAdjusting && (dir === 'left' || dir === 'right'))
+      return changeWallpaper({ direction: dir === 'left' ? -1 : 1 });
     if (S.cc && (dir === 'left' || dir === 'right') && S.focus && S.focus.dataset.act === 'pictureCycle') {
       return refreshPicture().then(function () {
         var modes = S.pic.modes || PICTURE_MODES, at = modes.indexOf(S.pic.pictureMode);
@@ -1338,6 +1391,9 @@
     var el = focusable(e.target); if (!el || !reachable(el)) return;
     setFocus(el);
     if (el.matches('input[type="range"]')) return;
+    var wallpaperStep = e.target.closest('[data-wall-step]');
+    if (wallpaperStep && wallpaperAdjusting && el.dataset.act === 'wallpaperCycle')
+      return changeWallpaper({ direction: Number(wallpaperStep.dataset.wallStep) });
     if (el.dataset.act === 'brightness') {
       var r = el.querySelector('.track').getBoundingClientRect();
       if (e.clientX >= r.left - 10 && e.clientX <= r.right + 10) setBrightness((e.clientX - r.left) / r.width * 100);
@@ -1413,7 +1469,7 @@
     if (!p || typeof p !== 'object') return {};
     if (p._t) {
       if (handledT > Date.now() + 60000) handledT = 0;          // the TV's clock was set back
-      if (p._t <= handledT || Math.abs(Date.now() - p._t) > 30000) return {};
+      if (p._t <= handledT || Math.abs(Date.now() - p._t) > 30000) return null;
       handledT = p._t;
     }
     return p;
@@ -1432,6 +1488,7 @@
   // relaunch: Aurora was already running and was opened again (Home button, BACK out of an app, a remote button)
   function handleParams(p, relaunch) {
     p = fresh(p);
+    if (!p) return;
     if (p.fireworks) return showFireworks(p.fwSpeed);
     if (p.stopFireworks) {
       paramsAt = Date.now();
@@ -1444,6 +1501,14 @@
       paramsAt = Date.now();
       if (S.cc) { var back = ccFrom; closeCC(); if (back) launch(back); }
       else { closeOverlays(true); openCC(); ccFrom = p.returnTo || ''; }
+      return;
+    }
+    if (p.inputs) {
+      paramsAt = Date.now();
+      var pickerOpen = S.layers[0] && S.layers[0].inputPicker;
+      closeOverlays(true);
+      if (!pickerOpen) hook('inputMenu');
+      else if (OVERLAY) endOverlay();
       return;
     }
     if (p.recents) {
@@ -1520,8 +1585,11 @@
     setFocus: setFocus, focusDock: focusDock, activeTab: activeTab, pushLayer: pushLayer, popLayer: popLayer, closeLayers: closeLayers, topLayer: topLayer,
     showMenu: showMenu, showView: showView, openCC: openCC, closeCC: closeCC, tryLaunch: tryLaunch, launch: launch, launchFirst: launchFirst,
     renderDock: renderDock, saveDock: saveDock, setMode: setMode, refreshPicture: refreshPicture, setSleep: setSleep, needBackend: needBackend,
-    inputById: inputById, inputName: inputName, inputIcon: inputIcon, launchParams: launchParams, closeOverlays: closeOverlays, scrollDock: scrollDock,
-    goHome: goHome, applyCcOrder: applyCcOrder, blackout: blackout, renderCcRound: renderCcRound,
+    inputById: inputById, inputName: inputName, inputIcon: inputIcon, inputVisible: inputVisible,
+    renderInputs: renderInputs, loadInputs: loadInputs, changeInput: changeInput, launchParams: launchParams,
+    closeOverlays: closeOverlays, scrollDock: scrollDock,
+    goHome: goHome, applyCcOrder: applyCcOrder, blackout: blackout, renderCcRound: renderCcRound, renderCcGrid: renderCcGrid,
+    renderTabs: renderTabs, OPTIONAL_TABS: OPTIONAL_TABS, CC_GRID_DEFAULT: CC_GRID_DEFAULT,
     CC_BUTTONS: CC_BUTTONS, CC_DEFAULT: CC_DEFAULT, ccName: ccName,
     weatherPlace: function () { return weatherCfg; },
     setWeatherPlace: function (w) { weatherCfg = w; store('weatherCfg', w); updateWeather(); },
@@ -1534,12 +1602,19 @@
     var toLauncher = function (params) {
       return function () {
         api('/home').then(function (h) { return plainLaunch(h.launcherId || SELF, params); })
-          .catch(function () { return plainLaunch(SELF, params); }).then(endOverlay);
+          .catch(function () { return plainLaunch(SELF, params); }).then(function (ok) {
+            if (ok) endOverlay(); else toast('Could not open Aurora');
+          });
       };
     };
     ACTIONS.apps = toLauncher({ view: 'apps' }); ACTIONS.walls = toLauncher({ view: 'walls' }); ACTIONS.plex = toLauncher({ view: 'plex' });
     ACTIONS.recent = function () { cmd('recents'); };
-    ['aurora', 'search', 'cinema'].forEach(function (n) { ACTIONS[n] = toLauncher({ open: n }); });
+    ['search', 'cinema'].forEach(function (n) { ACTIONS[n] = toLauncher({ open: n }); });
+    window.Aurora.loadOverlayApps = function () {
+      return api('/apps').then(function (r) {
+        indexApps(r.apps || []); store('apps', S.all);
+      }).catch(function () {});
+    };
     window.Aurora.tryLaunch = tryLaunch = function (id, params) {
       return plainLaunch(id, params).then(function (ok) { if (ok) endOverlay(); return ok; });
     };

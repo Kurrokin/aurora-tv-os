@@ -1,0 +1,99 @@
+body[data-pc-theme="aurora"], [data-preview="aurora"] { --pc-accent:#7de8ff; --pc-surface:#12263e; --pc-radius:26px; }
+body[data-pc-theme="classic"], [data-preview="classic"] { --pc-accent:#8fafff; --pc-surface:#1d2234; --pc-radius:22px; }
+body[data-pc-theme="native"], [data-preview="native"] { --pc-accent:#a4eef1; --pc-surface:#131d20; --pc-radius:12px; }
+body[data-pc-theme="cinema"], [data-preview="cinema"] { --pc-accent:#ffbd66; --pc-surface:#2a201b; --pc-radius:14px; }
+body[data-pc-theme="fusion"], [data-preview="fusion"] { --pc-accent:#ffc497; --pc-surface:#252435; --pc-radius:20px; }
+body[data-pc-theme="showcase"], [data-preview="showcase"] { --pc-accent:#cdbbff; --pc-surface:#2a2040; --pc-radius:32px; }
+
+.pcThemePicker { width: 1240px; height: 760px; left: 340px; right: auto; }
+.pcThemeChoices { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 16px; padding: 9px; }
+.pcThemeChoice { border-radius: 18px; background: rgba(255,255,255,.08); border: 2px solid transparent; overflow: hidden; }
+.pcThemeChoice.current { border-color: var(--pc-accent); }
+.pcThemeChoice.focus { background: #edf4ff; color: #152036; }
+.pcThemeChoiceText { display: grid; gap: 7px; padding: 16px; min-height: 101px; }
+.pcThemeChoiceText strong { font-size: 24px; }
+.pcThemeChoiceText > span { font-size: 17px; opacity: .75; }
+.pcThemeSwatch { display: flex; align-items: flex-end; padding: 14px; height: 110px;
+  background: radial-gradient(ellipse at 78% 15%, var(--pc-accent), var(--pc-surface) 77%); }
+.pcThemeSwatch > span { display: flex; align-items: flex-end; gap: 7px; }
+.pcThemeSwatch > span > span { width: 34px; height: 43px; border: 1px solid #ffffff90;
+  background: var(--pc-surface); border-radius: 4px; }
+[data-preview="cinema"] .pcThemeSwatch > span { border-left: 20px solid #151012c9; padding-left: 8px; }
+[data-preview="native"] .pcThemeSwatch > span > span { width: 52px; height: 29px; }
+[data-preview="showcase"] .pcThemeSwatch > span > span { border-radius: 10px; height: 52px; }
+
+.pcFeatured { padding: 10px 20px 50px; }
+.pcFeature { isolation: isolate; position: relative; min-height: 405px; overflow: hidden;
+  border-radius: var(--pc-radius); background: var(--pc-surface); display: flex; align-items: flex-end; }
+.pcFeatureArt { position: absolute; inset: 0 0 0 auto; width: 73%; height: 100%; object-fit: cover; z-index: -2; }
+.pcFeature::after { content: ''; position: absolute; inset: 0; z-index: -1;
+  background: linear-gradient(90deg,var(--pc-surface) 9%,#09121edd 35%,#0e172346 75%),
+    linear-gradient(0deg,#080b13b8,transparent 68%); }
+.pcFeatureInfo { max-width: 870px; padding: 38px 44px; }
+.pcFeatureInfo h2 { font-size: 65px; line-height: 1.02; letter-spacing: -.03em; }
+.pcFeatureInfo p, .pcDetailHead p { margin: 14px 0 22px; color: #e1e8f4; font-size: 24px; line-height: 1.35;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.pcPrimary.btn { background: var(--pc-accent); color: #111b2b; margin-top: 18px; }
+.pcPrimary.btn.focus { background: white; }
+.pcShelf { margin: 24px 0 10px; }
+.pcShelfHeading { display: flex; align-items: center; justify-content: space-between; gap: 20px; }
+.pcShelfHeading h3 { font-size: 32px; font-weight: 550; }
+.pcShelfHeading .btn { font-size: 19px; }
+.pcRail { position: relative; overflow: auto hidden; display: grid; grid-auto-flow: column; grid-auto-columns: 185px;
+  gap: 20px; padding: 14px; margin: 0 -14px; scrollbar-width: none; }
+.pcRail::-webkit-scrollbar { display: none; }
+.pcRail .poster .pPic, body:not([data-pc-theme="classic"]) #viewPlex .pPic { border-radius: calc(var(--pc-radius) * .65); }
+body:not([data-pc-theme="classic"]) #viewPlex .pProg > div { background: var(--pc-accent); }
+body:not([data-pc-theme="classic"]) #viewPlex .pillBtn.on { background-color: var(--pc-accent); color: #0f121e; }
+body[data-pc-theme="aurora"] .pcFeatureInfo { max-width: 770px; }
+body[data-pc-theme="aurora"] .pcFeatureArt { object-position: right 32%; }
+body[data-pc-theme="native"] .pcFeature { min-height: 325px; }
+body[data-pc-theme="native"] .pcFeatureInfo h2 { font-size: 52px; }
+body[data-pc-theme="native"] .pcFeatureInfo { padding: 24px 33px; }
+body[data-pc-theme="native"] .pcRail { grid-auto-columns: 149px; }
+body[data-pc-theme="native"] #viewPlex .grid.posters { grid-template-columns: repeat(10,minmax(0,1fr)); gap: 26px 20px; }
+body[data-pc-theme="cinema"] .plexBar { top: 132px; left: 75px; right: auto; width: 258px; max-height: 860px;
+  overflow-y: auto; flex-direction: column; justify-content: flex-start; align-items: stretch; border-radius: 18px;
+  padding: 14px; background: #1b1516e0; }
+body[data-pc-theme="cinema"] .plexBar .pillBtn { text-align: left; border-radius: 8px; min-height: 48px; }
+body[data-pc-theme="cinema"] .plexWrap { left: 350px !important; top: 130px !important; }
+body[data-pc-theme="cinema"] #viewPlex .grid.posters { grid-template-columns: repeat(6,minmax(0,1fr)); }
+body[data-pc-theme="cinema"] .pcFeature { min-height: 490px; }
+body[data-pc-theme="fusion"] .plexBar { justify-content: flex-start; padding-left: 88px; }
+body[data-pc-theme="fusion"] .pcFeature { min-height: 365px; }
+body[data-pc-theme="fusion"] .pcFeatureInfo { max-width: 620px; }
+body[data-pc-theme="fusion"] .pcRail { grid-auto-columns: 210px; }
+body[data-pc-theme="showcase"] .pcFeature { min-height: 500px; }
+body[data-pc-theme="showcase"] .pcFeatureArt { width: 86%; }
+body[data-pc-theme="showcase"] .pcFeatureInfo h2 { font-size: 76px; }
+body[data-pc-theme="showcase"] .pcRail { grid-auto-columns: 230px; gap: 24px; }
+body[data-pc-theme="showcase"] #viewPlex .grid.posters { grid-template-columns: repeat(7,minmax(0,1fr)); }
+
+.pcEpisodes .pcDetailHead { width: 700px; padding: 66px 15px 0 0; }
+.pcEpisodes .pcDetailHead h2 { font-size: 64px; line-height: 1.08; margin: 0; }
+.pcEpisodes .epWrap { top: 120px; left: 48%; right: 7%; bottom: 100px; }
+.pcEpisodes .epWrap .row { background: var(--pc-surface); border-radius: var(--pc-radius); }
+.pcEpisodes .epWrap .row.focus { background: var(--pc-accent); color: #101322; }
+.pcPlayer .pFill { background: var(--pc-accent); }
+.pcPlayer .pTrack { height: 8px; }
+.pcPlayer .pActions { gap: 10px; flex-wrap: wrap; align-items: center; }
+.pcPlayer .pTransport { display: flex; align-items: center; gap: 10px; }
+.pcPlayer .pPrimary { min-width: 100px; background: var(--pc-accent); color: #111b2b; }
+.pcPlayer .pPrimary.focus { background: white; }
+.pcPlayer .pTransport .btn, .pcPlayer .pControl { border-radius: calc(var(--pc-radius) * .70); }
+.pcPlayer .pControl span { max-width: 178px; }
+.pcPlayer .pDetails { letter-spacing: .015em; opacity: .87; }
+.pcPlayer .pActions .btn { font-size: 20px; }
+.pcPlayer .pTitle { font-weight: 650; margin-bottom: 14px; }
+body[data-pc-theme="aurora"] .pcPlayer .pBar { padding-left: 140px; padding-right: 140px; }
+body[data-pc-theme="native"] .pcPlayer .pBar { padding: 65px 75px 35px; }
+body[data-pc-theme="native"] .pcPlayer .pActions .btn { padding: 11px 16px; min-height: 48px; }
+body[data-pc-theme="cinema"] .pcPlayer .pBar { padding-bottom: 62px; }
+body[data-pc-theme="cinema"] .pcPlayer .playerOptions { margin-left: 0; flex-basis: 100%; margin-top: 10px; }
+body[data-pc-theme="cinema"] .pcPlayer.controlsVisible .videoCaptions { bottom: 30%; }
+body[data-pc-theme="fusion"] .pcPlayer .pBar, body[data-pc-theme="showcase"] .pcPlayer .pBar {
+  left: 55px; right: 55px; bottom: 32px; border-radius: var(--pc-radius); border: 1px solid #ffffff25;
+  background: #151629ef; padding: 26px 38px 24px; }
+body[data-pc-theme="fusion"] .pcPlayer .pBar { right: auto; width: 1550px; }
+body[data-pc-theme="showcase"] .pcPlayer .pBar { left: 100px; right: 100px; bottom: 52px; background: #23203aee; }
+body[data-pc-theme="showcase"] .pcPlayer .pActions { justify-content: space-between; }

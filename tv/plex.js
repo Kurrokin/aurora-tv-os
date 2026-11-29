@@ -530,6 +530,14 @@ function create(opts) {
       DIRECT_VIDEO.indexOf(String(media.videoCodec || '').toLowerCase()) >= 0 &&
       DIRECT_AUDIO.indexOf(String(media.audioCodec || '').toLowerCase()) >= 0;
   }
+  function dolbyVision(media, part) {
+    const video = ((part && part.Stream) || []).find(track => Number(track.streamType) === 1) || {};
+    const fields = [video.displayTitle, video.extendedDisplayTitle, video.videoDynamicRange, media && media.videoProfile, media && media.videoDynamicRange];
+    const profile = Number(video.DOVIProfile || video.doviProfile || video.dvProfile || media?.DOVIProfile) || null;
+    const isDolby = [video.DOVIPresent, video.doviPresent, media?.DOVIPresent].some(value => value === true || Number(value) === 1) ||
+      fields.some(value => /dolby\s*vision|\bdovi\b|\b(?:dvhe|dvh1)\b/i.test(String(value || '')));
+    return profile || isDolby ? { profile: profile } : null;
+  }
   function hlsUrl(s, key, offsetSec, session, playback) {
     playback = playback || {};
     const quality = playback.quality || VIDEO_QUALITY[s.relay ? 2 : 0];
@@ -568,12 +576,16 @@ function create(opts) {
   async function play(q, options) {
     if (!/^\d+$/.test(String(q.key || ''))) throw Object.assign(new Error('key must be a number'), { status: 400 });
     options = options || {};
-    const j = await pms('/library/metadata/' + q.key, { timeout: 20000 });
+    const j = await pms('/library/metadata/' + q.key + '?includeChapters=1&includeMarkers=1', { timeout: 20000 });
     const s = await server();
     const m = ((j.MediaContainer && j.MediaContainer.Metadata) || [])[0];
     if (!m) throw Object.assign(new Error('not found'), { status: 404 });
     const media = (m.Media || [])[0], part = media && (media.Part || [])[0];
     if (!part || !/^\/library\/parts\//.test(part.key || '')) throw Object.assign(new Error('no playable file'), { status: 404 });
+    const dv = dolbyVision(media, part);
+    if (dv && s.id && options.preferNativeDolbyVision === true && (!options.quality || options.quality === 'original')) {
+      return { native: { plex: { server: s.id, ratingKey: String(m.ratingKey), action: 'play' } }, dolbyVision: dv };
+    }
     const audio = tracks(part, 2), subtitles = tracks(part, 3);
     const qualities = s.relay ? VIDEO_QUALITY.slice(2) : VIDEO_QUALITY;
     const quality = qualities.find(function (entry) { return entry.id === options.quality; }) || qualities[0];
@@ -615,16 +627,29 @@ function create(opts) {
     }
     const directUrl = new URL(part.key, s.uri);
     directUrl.searchParams.set('X-Plex-Token', s.token);
+    const container = String(media?.container || '').toLowerCase();
+    // webOS can play Dolby Vision in ISOBMFF and MPEG-TS. MKV can look like SDR
+    // or show the Profile 5 colors incorrectly, so it needs the native engine or Plex conversion.
+    const supportsDirect = dv
+      ? /^(mp4|m4v|mov|mpegts|mpegtsraw|ts|m2ts)$/.test(container) &&
+        ['hevc', 'h265', 'av1'].includes(String(media?.videoCodec || '').toLowerCase()) &&
+        DIRECT_AUDIO.includes(String(media?.audioCodec || '').toLowerCase())
+      : canDirectPlay(media);
+    const chapters = (m.Chapter || []).filter(c => Number.isFinite(+c.startTimeOffset) && +c.startTimeOffset >= 0)
+      .map((c, i) => ({ at: +c.startTimeOffset / 1000, title: c.tag || 'Chapter ' + (i + 1) }));
+    const markers = (m.Marker || []).filter(c => ['intro', 'credits'].includes(c.type) && +c.endTimeOffset > +c.startTimeOffset)
+      .map(c => ({ type: c.type, start: +c.startTimeOffset / 1000, end: +c.endTimeOffset / 1000 }));
     return {
       key: m.ratingKey, title: title,
       duration: m.duration || (media && media.duration) || 0, offset: offset, session: session, relay: !!s.relay,
       // a whole file does not fit through the relay: the server converts it instead
       direct: quality.id === 'original' && !burnSubtitle && (!audio.length || audioId === audio[0].id)
-        && canDirectPlay(media) && !s.relay ? directUrl.toString() : null,
+        && supportsDirect && !s.relay ? directUrl.toString() : null,
       hls: hlsUrl(s, m.ratingKey, offset, session, { quality: quality, subtitleId: burnSubtitle, subtitleSize: subtitleSize, audioId: audioId }),
       audio: audio, subtitles: subtitles, qualities: qualities.map(function (entry) { return { id: entry.id, label: entry.label }; }),
       settings: { audioId: audioId, subtitleId: subtitleId, quality: quality.id, subtitleSize: subtitleSize },
-      media: media ? { container: media.container, video: media.videoCodec, audio: media.audioCodec, resolution: media.videoResolution } : null
+      media: media ? { container: media.container, video: media.videoCodec, audio: media.audioCodec, resolution: media.videoResolution } : null,
+      dolbyVision: dv, chapters: chapters, markers: markers
     };
   }
   async function subtitle(q, body) {

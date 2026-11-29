@@ -21,6 +21,7 @@
  */
 
 const LG_HOME = 'com.webos.app.home';
+const AURORA = 'com.aurora.launcher';
 const BLOCK_SCHEMA = '/etc/palm/schemas/sam/applicationManager.blockSystemApp.schema';
 
 function create(opts) {
@@ -200,7 +201,70 @@ function create(opts) {
     return { mounted: mounted(), samType: i && i.type, lgHomeRunning: lgHomePids().length > 0, staged: fs.existsSync(path.join(stageDir, 'appinfo.json')) };
   }
 
-  return { take: take, release: release, status: status, stage: stage, mounted: mounted, manifest: manifest, lgHomePids: lgHomePids };
+  // A separate installed Aurora lets SAM block LG Home even before Homebrew
+  // runs. Keep the old bind-mounted setup available for rollback.
+  async function blockStock() {
+    const app = await luna('luna://com.webos.applicationManager/getAppInfo', { id: AURORA });
+    if (!app?.appInfo || app.appInfo.id !== AURORA || app.appInfo.type !== 'web') {
+      return { ok: false, error: 'The independent Aurora launcher is missing' };
+    }
+    const wasMounted = mounted();
+    if (wasMounted && !(await unmount())) return { ok: false, error: 'Could not detach the old Aurora mount' };
+    if (wasMounted) await luna('luna://com.palm.webappmanager/killApp', { appId: LG_HOME });
+    const current = await luna('luna://com.webos.applicationManager/getAppInfo', { id: LG_HOME });
+    const alreadyBlocked = current?.returnValue === false && /invalid appid|not exist|blocked/i.test(current.errorText || '');
+    if (!alreadyBlocked) {
+      const result = await samCall('blockSystemApp');
+      if (!result.ok || await samInfo()) {
+        if (wasMounted) await take();
+        return { ok: false, error: 'SAM did not block LG Home' };
+      }
+    }
+    const stopped = stopLgHome();
+    return { ok: true, alreadyBlocked: alreadyBlocked, stoppedLgHome: stopped };
+  }
+  async function unblockStock() {
+    return { ok: await releaseHome(3) };
+  }
+
+  const startupBackup = path.join(path.dirname(stageDir), 'lg-startup-before-aurora.json');
+  const settingsService = 'luna://com.webos.settingsservice/';
+  async function preferRecentInput() {
+    const result = await luna(settingsService + 'getSystemSettings',
+      { category: 'general', keys: ['homeAutoLaunch', 'powerOnScreen', 'checkHomeAutoLaunchValue'] });
+    const old = result && result.settings || {};
+    const change = {};
+    if (old.homeAutoLaunch === 'on') change.homeAutoLaunch = 'off';
+    if (old.powerOnScreen === 'todays') change.powerOnScreen = 'liveTv';
+    if (!Object.keys(change).length) return { ok: !!(old.homeAutoLaunch || old.powerOnScreen), changed: false };
+    let original;
+    try { original = JSON.parse(fs.readFileSync(startupBackup, 'utf8')); }
+    catch (error) { if (error.code !== 'ENOENT') throw error; original = {}; }
+    Object.keys(change).forEach(key => { if (!(key in original)) original[key] = old[key]; });
+    if (old.checkHomeAutoLaunchValue && !('checkHomeAutoLaunchValue' in original))
+      original.checkHomeAutoLaunchValue = old.checkHomeAutoLaunchValue;
+    fs.writeFileSync(startupBackup + '.tmp', JSON.stringify(original, null, 2), { mode: 0o600 });
+    fs.renameSync(startupBackup + '.tmp', startupBackup);
+    const update = await luna(settingsService + 'setSystemSettings', { category: 'general', settings: change });
+    return { ok: !!(update && update.returnValue), changed: change };
+  }
+  async function restoreStartup() {
+    const saved = JSON.parse(fs.readFileSync(startupBackup, 'utf8'));
+    const flag = saved.checkHomeAutoLaunchValue;
+    delete saved.checkHomeAutoLaunchValue;
+    const update = await luna(settingsService + 'setSystemSettings', { category: 'general', settings: saved });
+    if (!update || !update.returnValue) return { ok: false };
+    if (flag) {
+      const r = await luna(settingsService + 'setSystemSettings',
+        { category: 'general', settings: { checkHomeAutoLaunchValue: flag } });
+      return { ok: !!(r && r.returnValue) };
+    }
+    return { ok: true };
+  }
+
+  return { take: take, release: release, status: status, stage: stage, mounted: mounted, manifest: manifest,
+    lgHomePids: lgHomePids, preferRecentInput: preferRecentInput, restoreStartup: restoreStartup,
+    blockStock: blockStock, unblockStock: unblockStock };
 }
 
 module.exports = create;
@@ -223,7 +287,8 @@ if (require.main === module) {
   };
   const h = create({ luna: lunaCli, run: runCli });
   const cmd = process.argv[2] || 'status';
-  (cmd === 'take' ? h.take() : cmd === 'release' ? h.release() : h.status())
+  ({ take: h.take, release: h.release, 'restore-startup': h.restoreStartup,
+    'block-stock': h.blockStock, 'unblock-stock': h.unblockStock }[cmd] || h.status)()
     .then(function (r) { console.log(JSON.stringify(r)); process.exit(r.ok === false ? 1 : 0); })
     .catch(function (e) { console.error(e && e.stack || e); process.exit(1); });
 }

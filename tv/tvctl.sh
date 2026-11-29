@@ -1,6 +1,6 @@
 #!/bin/sh
 # tvctl.sh <command>  - called by lginputhook "Execute" keybinds
-# commands: bright-up bright-down bright-zero screen-off eco screensaver launcher control-center back soundbar
+# commands: bright-up bright-down bright-zero screen-off eco screensaver launcher inputs control-center back soundbar
 CMD="$1"
 URL="http://127.0.0.1:7777/cmd/$CMD"
 # BACK is kept from the TV by the hook (see "back" in tv/aurorad.js): aurorad gets 1 s to answer, otherwise BACK is sent
@@ -15,7 +15,9 @@ fi
 # Fallback if aurorad is not running
 L="luna-send -n 1"
 HOME_APP=com.aurora.launcher
-[ -f /media/developer/aurora/home-standalone ] && HOME_APP=com.webos.app.home
+if [ -f /media/developer/aurora/home-standalone ] && [ ! -f /media/developer/aurora/home-independent ]; then
+  HOME_APP=com.webos.app.home
+fi
 case "$CMD" in
   back)        $L luna://com.webos.service.networkinput/sendSpecialKey '{"key":"BACK"}' ;;
   screen-off)  $L luna://com.webos.service.tvpower/power/turnOffScreen '{}' ;;
@@ -24,6 +26,7 @@ case "$CMD" in
   screensaver) $L luna://com.webos.applicationManager/launch '{"id":"com.webos.app.screensaver"}' ;;
   launcher)    $L luna://com.webos.applicationManager/launch "{\"id\":\"$HOME_APP\"}" ;;
   recents)     $L luna://com.webos.applicationManager/launch "{\"id\":\"$HOME_APP\",\"params\":{\"recents\":true}}" ;;
+  inputs)      $L luna://com.webos.applicationManager/launch '{"id":"com.aurora.cc","params":{"inputs":true}}' ;;
   control-center) $L luna://com.webos.applicationManager/launch "{\"id\":\"$HOME_APP\",\"params\":{\"controlCenter\":true}}" ;;
   *) echo "aurorad not running and no fallback for '$CMD'" >&2; exit 1 ;;
 esac
