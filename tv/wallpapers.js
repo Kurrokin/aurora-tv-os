@@ -126,7 +126,9 @@ module.exports = function createWallpapers(options) {
   const removed = new Set(Array.isArray(saved.removed) ? saved.removed : []);
   let rotation = Object.assign({}, DEFAULT_ROTATION, saved.rotation);
   let meta = read(metaFile, null);
-  const asset = id => ID.test(id || '') ? path.join(dir, id + '.uhd.jpg') : '';
+  const mylook = /^\d{8}-mylook$/.test(options.mylookWallpaper?.id || '') ? options.mylookWallpaper : null;
+  const asset = id => mylook && id === mylook.id ? path.join(dir, 'mylook.uhd.jpg') :
+    ID.test(id || '') ? path.join(dir, id + '.uhd.jpg') : '';
   if (meta && ID.test(meta.date) && fs.existsSync(asset(meta.date))) meta.file = asset(meta.date);
   else meta = null;
   let refreshing = null, refreshResult = null, refreshTimer = null, rotateTimer = null;
@@ -171,7 +173,7 @@ module.exports = function createWallpapers(options) {
   }
   function file(id) {
     if (!id) return meta?.file;
-    if (id === meta?.date || entries.some(item => item.id === id)) return asset(id);
+    if (id === meta?.date || id === mylook?.id || entries.some(item => item.id === id)) return asset(id);
   }
   function matching(category) {
     return entries.filter(item => category === 'all' || (category === 'favorites' ? item.favorite : item.category === category));
@@ -304,6 +306,8 @@ module.exports = function createWallpapers(options) {
 
   function pick(body) {
     return mutate(async () => {
+      if (body.id && body.id === mylook?.id)
+        return fs.existsSync(asset(mylook.id)) ? activate(mylook, meta?.latest) : { ok: false };
       const item = body.id ? entries.find(entry => entry.id === body.id)
         : next(entries, body.random === true, body.direction === -1 ? -1 : 1);
       if (!item) return { ok: false };

@@ -51,7 +51,7 @@ mkdir -p "$W/data/usr/palm/applications/$ID" "$W/data/usr/palm/packages/$ID" "$W
 cp -r app/. "$W/data/usr/palm/applications/$ID/"
 sed -e 's/<html lang="en">/<html lang="en" class="overlay">/' \
   -e '/script src="app-local.js"/d' -e '/script src="media.js"/d' \
-  -e '/script src="watched.js"/d' app/index.html \
+  -e '/script src="watched.js"/d' -e '/script src="streaming-motion.js"/d' app/index.html \
   > "$W/data/usr/palm/applications/$ID/overlay.html"
 cat > "$W/data/usr/palm/applications/$ID/appinfo.json" <<JSON
 {
@@ -84,7 +84,7 @@ mkdir -p "$APP" "$W/data/usr/palm/packages/$ID" "$W/control"
 cp watched/icon.png watched/largeIcon.png "$APP/"
 SERVICE="$W/data/usr/palm/services/$ID.service"
 mkdir -p "$SERVICE"
-cp watched/index.html watched/standalone.js app/watched.js app/captions.js app/style.css app/themes.css "$APP/"
+cp watched/index.html watched/standalone.js app/watched.js app/streaming-motion.js app/captions.js app/style.css app/themes.css app/streaming.css "$APP/"
 cp watched/service/* tv/watched.js "$SERVICE/"
 cat > "$APP/appinfo.json" <<JSON
 {
@@ -99,6 +99,7 @@ cat > "$APP/appinfo.json" <<JSON
   "resolution": "1920x1080",
   "bgColor": "#0c0c0c",
   "disableBackHistoryAPI": true,
+  "handlesRelaunch": true,
   "noSplashOnLaunch": true
 }
 JSON

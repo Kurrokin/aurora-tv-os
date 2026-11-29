@@ -89,11 +89,12 @@ function toast(msg, important) {
 
 /* ------------------------------------------------------------ launcher settings (theme, profiles, DND...) */
 const SETTINGS_FILE = path.join(BASE, 'settings.json');
+const MYLOOK_FILE = path.join(BASE, 'mylook-theme.json');
 const SETTING_TYPES = { theme: 'string', intro: 'boolean', notifications: 'boolean', dnd: 'boolean', profiles: 'object', activeProfile: 'string',
   fwSpeed: 'string', ccOrder: 'object', weather: 'object', idleSeconds: 'number', ccShown: 'object', ccApps: 'object', profilesOff: 'boolean',
   plexLibs: 'object', tvLaunchMode: 'string', tvAppId: 'string', plexPlayer: 'string', pcTheme: 'string',
   headerHidden: 'object', ccGridShown: 'object', hiddenLauncherApps: 'object', settingsOrder: 'object',
-  overallTheme: 'string', inputPickerTheme: 'string', inputPickerSize: 'string' };
+  overallTheme: 'string', inputPickerTheme: 'string', inputPickerSize: 'string', streamingTheme: 'string' };
 const PC_THEMES = ['aurora', 'classic', 'native', 'cinema', 'fusion', 'showcase'];
 const OPTIONAL_TABS = ['plex', 'tv', 'apps', 'walls'];
 const LARGE_SHORTCUTS = ['pictureCycle', 'wifi', 'bluetooth', 'sleep', 'dashboard', 'wallpaperCycle'];
@@ -104,6 +105,12 @@ function idleSecs() {
   return typeof s === 'number' && s >= 0 && s <= 7200 ? s : cfg.idleSeconds;
 }
 const settings = readJSON(SETTINGS_FILE, {});
+const savedMyLook = readJSON(MYLOOK_FILE, null);
+const mylookTheme = ['aurora', 'glass'].includes(savedMyLook?.appearance?.overallTheme) &&
+  /^\d{8}-mylook$/.test(savedMyLook?.wallpaper?.id || '') ? savedMyLook : null;
+function settingsResponse() {
+  return mylookTheme ? { ...settings, mylookBase: mylookTheme.appearance.overallTheme } : settings;
+}
 function saveSettings(change) {
   Object.keys(SETTING_TYPES).forEach(function (k) {
     if (typeof change[k] === SETTING_TYPES[k] && change[k] !== null) settings[k] = change[k];
@@ -112,7 +119,9 @@ function saveSettings(change) {
   if (settings.tvAppId && !/^[\w.-]{1,180}$/.test(settings.tvAppId)) delete settings.tvAppId;
   if (settings.plexPlayer !== 'aurora' && settings.plexPlayer !== 'plxnative') delete settings.plexPlayer;
   if (!PC_THEMES.includes(settings.pcTheme)) delete settings.pcTheme;
-  if (!['aurora', 'glass'].includes(settings.overallTheme)) delete settings.overallTheme;
+  if (!['aurora', 'glass'].includes(settings.overallTheme) && !(mylookTheme && settings.overallTheme === 'mylook'))
+    delete settings.overallTheme;
+  if (!['overall', 'aurora', 'glass', 'cinema'].includes(settings.streamingTheme)) delete settings.streamingTheme;
   if (!['overall', 'regular', 'aurora', 'glass'].includes(settings.inputPickerTheme)) delete settings.inputPickerTheme;
   if (!['small', 'medium', 'large'].includes(settings.inputPickerSize)) delete settings.inputPickerSize;
   if (Array.isArray(settings.settingsOrder))
@@ -914,7 +923,8 @@ async function publishWallpaper(meta) {
     } catch (err) { log('local wallpaper:', err.message); }
   });
 }
-const wallpapers = require('./wallpapers')({ dir: WP_DIR, market: cfg.bingMarket, publish: publishWallpaper, log });
+const wallpapers = require('./wallpapers')({ dir: WP_DIR, market: cfg.bingMarket, publish: publishWallpaper, log,
+  mylookWallpaper: mylookTheme?.wallpaper });
 wallpapers.start();
 
 /* ---------------------------------------------------------- movie / show info */
@@ -1156,9 +1166,23 @@ const server = http.createServer(async function (req, res) {
     if (u.pathname === '/settings' && req.method === 'POST') {
       const b = await readBody(req);
       if (!b || typeof b !== 'object') return send(res, 400, { error: 'expected an object' });
-      return send(res, 200, saveSettings(b));
+      if (b.overallTheme === 'mylook' || 'mylookSource' in b) {
+        if (!mylookTheme) return send(res, 404, { error: 'Default is not saved on this TV' });
+        if ('mylookSource' in b && !['aurora', 'glass'].includes(b.mylookSource))
+          return send(res, 400, { error: 'Choose Aurora or Liquid Glass as the source' });
+        const id = mylookTheme.wallpaper.id;
+        if (wallpapers.current().id !== id && !(await wallpapers.pick({ id })).ok)
+          return send(res, 404, { error: 'Default wallpaper is missing' });
+        if (b.mylookSource && b.mylookSource !== mylookTheme.appearance.overallTheme) {
+          const appearance = { ...mylookTheme.appearance, overallTheme: b.mylookSource };
+          writeJSON(MYLOOK_FILE, { ...mylookTheme, appearance });
+          mylookTheme.appearance = appearance;
+        }
+        saveSettings({ ...mylookTheme.appearance, overallTheme: 'mylook' });
+      } else saveSettings(b);
+      return send(res, 200, settingsResponse());
     }
-    if (u.pathname === '/settings') return send(res, 200, settings);
+    if (u.pathname === '/settings') return send(res, 200, settingsResponse());
     // Recently opened: the × above an app stops it and takes it off the list (an HDMI input is only taken off the list)
     if (u.pathname === '/recent/close' && req.method === 'POST') {
       const b = await readBody(req);
