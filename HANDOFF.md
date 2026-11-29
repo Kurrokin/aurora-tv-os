@@ -16,7 +16,8 @@ fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [R
 * **Post-release TV audit.** Live Plus, the ACR consent flags, remote diagnostics consent, and LG debug and fault report uploads
   were off. The 206-host blocklist was active. The five LG daemons covered by the recommended service block were runtime-masked.
   The ACR executable was briefly present during the status inventory. The 50-second socket sample found public connections
-  from Netflix, Prime Video, the LG browser, WebAppMgr, `iconnectivity`, `sdx`, and ConnMan. The sampled socket metadata
+  from Netflix, Prime Video, Chromecast's `com.webos.chromecast.cell` service, WebAppMgr, `iconnectivity`, `sdx`, and ConnMan.
+  The sampled socket metadata
   does not establish what those services transmitted. AirPlay, Cast provisioning, Miracast, local device discovery and voice
   listeners were active. The audit did not change settings or stop services.
 * **v1.14.1 is deployed.** The Home dock displays `youtube.leanback.v4` as YouTube. The Magic Remote's Input button
