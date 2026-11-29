@@ -26,12 +26,13 @@ deploy.ps1  copies everything to the TV and installs it
 
 ## 1. Install (one time)
 
-Aurora uses the Home identity, `com.webos.app.home`, and deployment updates its files directly.
+The TV uses the installed `com.aurora.launcher` app. webOS's app manager keeps the original LG Home blocked across restarts.
 Home shows a local preview of the selected wallpaper while the UHD image loads from the TV.
+Aurora opens at startup and on wake. The Home button also opens Aurora.
 
-The original LG Home and duplicate Aurora package were backed up on the TV under
+The original LG Home and previous Aurora package were backed up on the TV under
 `/media/developer/aurora/backups/launchers-20261128`, with verified copies on the PC under
-`work/launchers-backup-20261128`. LG Home's firmware files are read-only. Aurora replaces its active entry.
+`work/launchers-backup-20261128`. LG Home's files live in read-only firmware.
 
 1. On the TV, open **Homebrew Channel → Settings** and turn on **SSH Server**. Root status must show as rooted.
 2. On the PC, run `.\deploy.ps1` from this folder and enter the TV's root SSH password when asked.
@@ -50,6 +51,7 @@ For each button, choose **Add keybind**, enter the ID, pick **Execute**, paste t
 | Movies | 1083 | fireworks on / off (`screensaver`) |
 | Home | 773 | Aurora's Home tab (`launcher`; Aurora is also LG Home) |
 | Settings (gear) | 139 | Aurora's control center over whatever is on screen (`control-center`) |
+| Input | 241 | Aurora's HDMI picker over whatever is on screen (`inputs`) |
 | BACK | 412 | taken over: a short press is sent on as BACK, holding it 0.45 s opens Recently opened (`back`) |
 | Channel List / Guide | 787 / 362 | switched off (`ignore`): one of them is the button left of 0 |
 | Blue (held 0.6 s) | 401 | Game Optimizer on / off (not a binding: aurorad reads the hook log; a short press stays the blue button) |
@@ -58,6 +60,8 @@ For each button, choose **Add keybind**, enter the ID, pick **Execute**, paste t
 `deploy.ps1` preserves the TV's current remote bindings. To apply Aurora's button layout, run `.\deploy.ps1 -RemoteButtons`.
 Use `.\deploy.ps1 -SoundbarButton` to update just the red button.
 Use `.\deploy.ps1 -DisableMicrophoneButton` to disable the Magic Remote microphone button and preserve the other bindings.
+Use `.\deploy.ps1 -InputButton` to assign just the Input button. The previous bindings are saved in
+`/media/developer/aurora/keybinds-before-input-picker.json`.
 A short Back press on the bare Home screen opens Recently opened.
 The first existing layout is backed up to `/media/developer/aurora/keybinds-before-aurora.json`. Blue-hold Game Optimizer is enabled
 when Aurora bindings are installed. IDs come from LG's own key map on the TV, `/etc/webos-profile/common/profile_keymap.json`, or from
@@ -103,7 +107,11 @@ Pick one in **Aurora settings** (the last round button in the control center).
 * **Hold OK** (or hold the pointer click) opens a menu. In the dock: Open, Move, Remove, Add apps…
 * In **Apps**, hold OK on a removable app and choose **Uninstall app**. Confirm the app name to uninstall it from the TV.
 * **HDMI shortcuts** sit above the app bar. Icons are picked from the TV's input names (PS5, PC, streamer).
-  Hold OK on one to change its icon or hide it. You can use your own images: see `tv/logos/README.txt`.
+  Hold OK on a shortcut to change its icon or hide it. **Quick Settings → Inputs → Manage inputs** can hide inactive HDMI
+  ports, hide individual inputs, or restore them. The same controls are available under **Aurora settings → Inputs**.
+  You can use your own images by following `tv/logos/README.txt`.
+* **Input** on the remote and **Quick Settings → Inputs** open the HDMI picker. The picker omits ports the TV reports
+  disconnected or without a video signal. The Home shortcuts follow their own visibility settings.
 
 ### Control center
 Opened by the remote's Settings button (over any app, as an overlay) or the time pill. The header shows the time, date and current
@@ -111,7 +119,12 @@ temperature for the configured weather location. Tiles include Wi-Fi list (view 
 Bluetooth (opens TV settings), sleep time picker, brightness. Round buttons by default: Picture mode, Sound, Inputs, TV settings,
 Fireworks, Wallpaper (OK = next), Eco, Launcher settings, Game Optimizer, Sync PC. Choose the buttons and add app shortcuts in
 **Aurora settings → Quick settings buttons**, including the optional **Do Not Disturb** shortcut. Hold OK on a button to Move or Remove it.
-Screen off and profiles are in the header.
+Screen off and profiles are in the header. Press Screen off to turn off the panel. Hold it to open the restart confirmation.
+**Launcher settings** opens in the overlay when Quick Settings is over another app or input.
+
+**Aurora settings → Large quick settings shortcuts** controls the large tiles. On the large **Wallpaper** tile,
+press OK once to enable adjustment. Left and Right change the wallpaper, and OK again opens the gallery.
+Back leaves adjustment mode. This shortcut also opens the gallery when the Wallpapers tab is hidden.
 
 The round **Soundbar power** button beside **Sync PC** sends the configured LG Universal Control Power command while leaving
 the TV's audio output selected. Aim the Magic Remote at the soundbar if there is no connected IR blaster. The shortcut is also
@@ -125,8 +138,7 @@ and the **Dashboard** tile both follow LG's switch. Turning Game Optimizer off r
 Game Dashboard when it is available. When Game Optimizer is off, OK opens its settings panel.
 
 ### Aurora settings
-Theme, greeting, notification banners, Do Not Disturb, Profiles on/off, Profile, Weather location (any city), Screensaver starts after,
-Quick settings buttons, PC libraries (order and names), Restart the TV, Search & Cinema Mode, Privacy & ads, TV settings.
+**Header tabs** shows or hides PC, TV, Apps and Wallpapers. **Restart the TV** is the last item.
 
 ### PC (Plex) tab
 Sign in by code at plex.tv/link to browse your libraries and Continue Watching. Change library names and order in Aurora settings.
@@ -136,6 +148,11 @@ Open **Aurora settings → PC playback defaults** to configure the same preferen
 a 25–125% slider or named sizes. Text subtitles render over the current stream. Image subtitles use Plex's video transcoder.
 Aurora defaults to Original quality on direct connections and prefers English audio when available. Plex Relay offers
 lower-bandwidth quality options. Files recognized as episodes in flat Torrent libraries share a show poster.
+Dolby Vision titles at Original quality open in the installed PlxNative player when available. Aurora uses its web player
+when the native app is unavailable. The Aurora player also offers chapters and Skip Intro or Skip Credits when Plex supplies markers.
+
+**Aurora settings → PC theme** offers Aurora Night, Classic, Native Stage, Home Theater, Cinema Mix and Showcase.
+Classic keeps the existing library grid. Aurora Night opens a PC Home with a featured title and library shelves.
 If only the TV needs to reach its server through the LAN router,
 deploy with both `-PlexServerAddress` and `-PlexGatewayAddress` to save a route for that server on the TV.
 
@@ -153,6 +170,7 @@ For this integrated mode, if Watched issued you a device session token, you can 
 `tv/watched.token` before deployment. The backend sends it to Watched. Git ignores this file.
 
 **Browser** opens the TV website using LG Web Browser’s saved session.
+**PlxNative** opens the installed native client and its Plex libraries from the TV tab.
 
 ### Other features
 * **“hello” greeting** at start. Any key skips it; it can be turned off.

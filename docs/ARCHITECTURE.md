@@ -20,10 +20,16 @@
 
 ## Components
 
-The deployed installation has `/media/developer/aurora/home-standalone`. Its canonical launcher files live in
-`home-app/`, mounted at LG Home's app directory. The separate developer launcher package was backed up and removed.
-The installer copies `app/` to this retained directory and generates the Home manifest and local capability there.
-Both the backend and remote fallback select the Home identity. The original LG files remain in read-only firmware.
+The deployed installation has `/media/developer/aurora/home-independent`. SAM blocks the original
+`com.webos.app.home` and persists that block in its system app list. Aurora runs under `com.aurora.launcher`.
+The Home button binding uses the same ID even while aurorad is starting. The previous bind-mounted Home files
+are retained in `home-app/` for rollback, and LG's files remain in read-only firmware.
+
+LG's startup setting stays on Recent Input. The boot hook opens Aurora once when the TV becomes active,
+then aurorad listens for standby-to-active transitions. The installation invokes the hook with `--deploy`
+so it can update the running system in the background. The original LG startup values are saved in
+`/media/developer/aurora/lg-startup-before-aurora.json`. The `home.js` recovery commands are `unblock-stock` and
+`restore-startup`.
 
 The backend publishes the cached UHD JPEG locally. `tv/wallpaper.py` derives a 384×216 preview for the startup stylesheet
 and a 1920×1080 PNG for the webOS splash. The page gives the preview time to paint before loading the UHD JPEG into the
@@ -156,6 +162,7 @@ The launcher posts to aurorad’s `/watched/home`, `search`, `seasons`, `episode
 `tv/watched.js` contacts Watched's fixed HTTPS API origin. It can authenticate using a personal device session in
 `/media/developer/aurora/watched.token`. The video element receives the direct HTTPS media URLs and fetches the stream itself.
 `browser` opens the website in LG Web Browser. The `app` mode launches the selected installed app, including Watched.
+`plxnative` opens the installed PlxNative client for its native player and Plex libraries.
 `com.aurora.watched` packages the shared catalog and player with its own focus navigation and
 `com.aurora.watched.service`. The standalone page requests catalog data and playback URLs through this Luna service.
 The service uses the same HTTPS client as the launcher. The video element streams media directly.
@@ -164,6 +171,13 @@ Aurora's PC player persists playback defaults in local storage. Plex text subtit
 authorized request and rendered as timed cues over the existing video. Subtitle sizing changes the renderer.
 Changes requiring a different Plex stream keep the playback position and restore the previous stream if startup fails.
 The Torrent library groups loose episode files before poster pagination.
+For Original-quality Dolby Vision titles, `/plex/play` can return a scoped PlxNative deep link before changing Plex track settings.
+The built-in player uses detected containers to decide whether a Dolby Vision file can play directly. PC themes style the shared
+catalog and web player from `app/pc-themes.js` and `app/pc-themes.css`.
+
+The Quick Settings overlay handles Launcher Settings directly. Header tabs, input visibility and large shortcut visibility use
+the shared settings data. The Wallpaper tile has an adjustment mode with Left and Right assigned to cycling.
+The second OK opens the gallery even with the Wallpapers header tab hidden.
 
 The Game Optimizer shortcut and Dashboard read LG's `other/gameMode` for the current `gameInput` through `/picture`. `/cmd/game`
 toggles the native setting for that input, keeps the other entries in LG's settings map, and switches the picture preset.
@@ -186,10 +200,13 @@ Pop-up screens are "layers" (`Aurora.pushLayer`): focus stays inside the top one
 ### `tv/keybinds.json` — lginputhook bindings
 Format: `{"<uinput_code>": {"action": "exec", "command": "..."} | {"action":"launch","id":"..."} | {"action":"replace","keycode":N} | {"action":"ignore"}}`.
 lginputhook watches the file and reloads it on change.
+The Magic Remote's Input button (241) calls `tvctl.sh inputs` to show the HDMI picker in Aurora or in the transparent
+`com.aurora.cc` overlay. Both this action and the Quick Settings shortcut use the same picker. It accepts only HDMI
+ports and uses EIM's `hdmiSignalExist` when available. Home's HDMI row still uses its existing visibility settings.
 
 ## Deploy flow
 `deploy.ps1` → tar `tv/` + `dist/` → `ssh root@tv sh install.sh` (stdin) → `install.sh`:
-syntax-check every module → copy files → optionally install keybinds (`-RemoteButtons`) → install every IPK in `dist/` via `appInstallService/dev/install` →
+syntax-check every module → copy files → optionally install keybinds (`-RemoteButtons` or targeted switches such as `-InputButton`) → install every IPK in `dist/` via `appInstallService/dev/install` →
 restart the supervisor → health-check `/config` → wait for the Home copy to be restaged → close the Aurora pages → reopen Aurora only if
 it was in front (an input or app on screen is left alone). aurorad's own 25 s boot launch is skipped too when something else is in front.
 The installer watches each install subscription until its terminal status, then closes the subscriber and fails the deploy on errors.

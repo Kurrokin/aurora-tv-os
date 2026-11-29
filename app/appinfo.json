@@ -1,6 +1,6 @@
 {
   "id": "com.aurora.launcher",
-  "version": "1.12.0",
+  "version": "1.14.1",
   "vendor": "Aurora",
   "type": "web",
   "main": "index.html",
@@ -12,6 +12,7 @@
   "resolution": "1920x1080",
   "disableBackHistoryAPI": true,
   "handlesRelaunch": true,
+  "supportQuickStart": true,
   "splashBackground": "wallpaper-splash.png",
   "spinnerOnLaunch": false,
   "transparent": false

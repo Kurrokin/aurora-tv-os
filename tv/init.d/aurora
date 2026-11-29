@@ -2,9 +2,37 @@
 # Homebrew Channel startup script: /var/lib/webosbrew/init.d/aurora
 BASE=/media/developer/aurora
 
+# In independent mode SAM has already blocked stock Home. Open the installed
+# Aurora at a real boot while Homebrew continues to the remote hook.
+if [ -f "$BASE/home-independent" ] && [ "$1" != --start ]; then
+  EVENT="${1:---boot}"
+  if [ "$EVENT" = --boot ]; then
+    (
+      node -e 'process.exit(require(process.argv[1]).launchLauncherOnBoot === true ? 0 : 1)' "$BASE/config.json" || exit 0
+      count=0
+      while [ "$count" -lt 4 ]; do
+        if luna-send -n 1 -w 2500 luna://com.webos.service.tvpower/power/getPowerState '{}' |
+          grep -Eq '"state"[[:space:]]*:[[:space:]]*"Active"'; then
+          result=$(luna-send -n 1 -w 3000 luna://com.webos.applicationManager/launch +            '{"id":"com.aurora.launcher","params":{"home":true}}')
+          if printf '%s' "$result" | grep -Eq '"returnValue"[[:space:]]*:[[:space:]]*true'; then
+            touch /tmp/aurora-opened-on-boot
+            exit 0
+          fi
+        fi
+        count=$((count + 1))
+        sleep 1
+      done
+    ) </dev/null >/dev/null 2>&1 &
+  fi
+  sh "$0" --start "$EVENT" </dev/null >/dev/null 2>&1 &
+  exit 0
+fi
+
 # 0) Aurora takes LG Home's place with a block-and-release of Home (tv/home.js). A run cut short between the two would
 #    leave Home blocked across reboots, so it is released at every start (harmless when it is not blocked).
-luna-send -n 1 -w 5000 luna://com.webos.applicationManager/releaseBlockSystemApp '{"id":"com.webos.app.home"}' >/dev/null 2>&1 </dev/null || true
+if [ ! -f "$BASE/home-independent" ]; then
+  luna-send -n 1 -w 5000 luna://com.webos.applicationManager/releaseBlockSystemApp '{"id":"com.webos.app.home"}' >/dev/null 2>&1 </dev/null || true
+fi
 
 # 1) Ad & telemetry blocker. privacy.js builds the hosts table (switch: $BASE/adblock.mode, default on),
 #    bind-mounts it over /etc/hosts and refreshes the copies in app sandboxes. HDMI is not touched.
@@ -49,6 +77,7 @@ fi
 if [ -f /tmp/aurora.loop ] && kill -0 "$(cat /tmp/aurora.loop)" 2>/dev/null; then
   exit 0
 fi
-sh -c 'ARG=--boot; while true; do UV_THREADPOOL_SIZE=48 node '"$BASE"'/aurorad.js $ARG >> /tmp/aurorad.log 2>&1; ARG=; sleep 3; done' \
+EVENT="${2:-${1:---boot}}"
+sh -c 'ARG=$1; while true; do UV_THREADPOOL_SIZE=48 node "$2/aurorad.js" $ARG >> /tmp/aurorad.log 2>&1; ARG=; sleep 3; done' sh "$EVENT" "$BASE" \
   </dev/null >/dev/null 2>&1 &
 echo $! > /tmp/aurora.loop

@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const createPlex = require('../tv/plex');
 
-function fixture({ relay = false, englishFirst = true, subtitles = false, text = false } = {}) {
+function fixture({ relay = false, englishFirst = true, subtitles = false, text = false, dolbyVision = false } = {}) {
   const requests = [];
   const english = { id: 2, streamType: 2, languageCode: 'eng', label: 'English' };
   const japanese = { id: 3, streamType: 2, languageCode: 'jpn', label: 'Japanese' };
@@ -12,9 +12,10 @@ function fixture({ relay = false, englishFirst = true, subtitles = false, text =
   const streams = [first, englishFirst ? japanese : english,
     { id: 4, streamType: 3, displayTitle: 'English SDH', selected: subtitles,
       codec: text ? 'srt' : 'pgs', key: text ? '/library/streams/4' : undefined }];
+  if (dolbyVision) streams.push({ id: 1, streamType: 1, DOVIPresent: true, DOVIProfile: 8, codec: 'hevc' });
   const plex = createPlex({
     fs: { readFileSync: () => JSON.stringify({
-      clientId: 'test', token: 'test', server: { uri: 'https://plex.example', token: 'test', local: !relay, relay }
+      clientId: 'test', token: 'test', server: { id: 'test-server', uri: 'https://plex.example', token: 'test', local: !relay, relay }
     }) },
     fetch: async (url, options) => {
       const parsed = new URL(url);
@@ -26,7 +27,7 @@ function fixture({ relay = false, englishFirst = true, subtitles = false, text =
         assert.equal(parsed.pathname, '/library/metadata/10');
         return new Response(JSON.stringify({ MediaContainer: { Metadata: [{
           ratingKey: '10', title: 'Example', duration: 600000, viewOffset: 33000,
-          Media: [{ container: 'mp4', videoCodec: 'h264', audioCodec: 'aac', Part: [{
+          Media: [{ container: dolbyVision ? 'mkv' : 'mp4', videoCodec: dolbyVision ? 'hevc' : 'h264', audioCodec: 'aac', Part: [{
             id: 25, key: '/library/parts/25/file.mp4', Stream: streams
           }] }]
         }] } }));
@@ -102,6 +103,21 @@ test('Plex Relay offers lower-bandwidth modes', async () => {
   assert.equal(play.settings.quality, '720p');
   assert.equal(play.direct, null);
   assert.equal(new URL(play.hls).searchParams.get('maxVideoBitrate'), '2000');
+});
+
+test('Dolby Vision at original quality uses the authorized native link before switching tracks', async () => {
+  const p = fixture({ dolbyVision: true, englishFirst: false });
+  const [status, play] = await p.play({ preferNativeDolbyVision: true, quality: 'original' });
+  assert.equal(status, 200);
+  assert.deepEqual(play, {
+    native: { plex: { server: 'test-server', ratingKey: '10', action: 'play' } },
+    dolbyVision: { profile: 8 }
+  });
+  assert.equal(p.requests.length, 0);
+  const [, converted] = await p.play({ preferNativeDolbyVision: true, quality: '480p' });
+  assert.equal(converted.native, undefined);
+  assert.equal(converted.dolbyVision.profile, 8);
+  assert.equal(converted.direct, null);
 });
 
 test('Torrent poster pagination groups episodes before slicing and preserves episode order', async () => {

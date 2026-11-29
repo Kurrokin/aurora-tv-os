@@ -2,6 +2,7 @@
 # Usage:  .\deploy.ps1            (defaults to 10.0.0.6)
 #         .\deploy.ps1 -Tv 10.0.0.6
 param([string]$Tv = "10.0.0.6", [switch]$RemoteButtons, [switch]$SoundbarButton, [switch]$DisableMicrophoneButton,
+  [switch]$BlockStockHome, [switch]$InputButton,
   [ipaddress]$PlexServerAddress, [ipaddress]$PlexGatewayAddress)
 $ErrorActionPreference = "Stop"
 Set-Location $PSScriptRoot
@@ -38,7 +39,9 @@ Write-Host ""
 $applyButtons = if ($RemoteButtons) { "1" } else { "0" }
 $applySoundbarButton = if ($SoundbarButton) { "1" } else { "0" }
 $applyMicrophoneButton = if ($DisableMicrophoneButton) { "1" } else { "0" }
-$remote = "rm -rf /tmp/aurora-dl && mkdir -m 700 /tmp/aurora-dl && tar -xf - -C /tmp/aurora-dl && AURORA_REMOTE_BUTTONS=$applyButtons AURORA_SOUNDBAR_BUTTON=$applySoundbarButton AURORA_MIC_BUTTON=$applyMicrophoneButton ${plexRoute}sh /tmp/aurora-dl/tv/install.sh"
+$applyInputButton = if ($InputButton) { "1" } else { "0" }
+$applyBlockStockHome = if ($BlockStockHome) { "1" } else { "0" }
+$remote = "rm -rf /tmp/aurora-dl && mkdir -m 700 /tmp/aurora-dl && tar -xf - -C /tmp/aurora-dl && AURORA_REMOTE_BUTTONS=$applyButtons AURORA_SOUNDBAR_BUTTON=$applySoundbarButton AURORA_MIC_BUTTON=$applyMicrophoneButton AURORA_INPUT_BUTTON=$applyInputButton AURORA_BLOCK_STOCK_HOME=$applyBlockStockHome ${plexRoute}sh /tmp/aurora-dl/tv/install.sh"
 $key = Join-Path $env:USERPROFILE ".ssh\aurora_tv_ed25519"
 $args2 = @("-o", "StrictHostKeyChecking=accept-new")
 if (Test-Path $key) { $args2 += @("-i", $key) }

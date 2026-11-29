@@ -2,6 +2,31 @@
 
 Status: ✅ done and verified on the TV · 🟡 done in code, not deployed or not verified · 🔨 in progress · ⬜ not started · ⛔ declined
 
+## Deployed release v1.14.1
+
+- 🟡 Verified the YouTube Home label in a desktop browser using the TV's installed app and dock data.
+- 🟡 Routed the Magic Remote Input button to the HDMI-only picker. Desktop checks covered HDMI ports without a
+  signal, Back in Quick Settings and the standalone overlay, and keeping inactive shortcuts visible on Home.
+
+## Deployed release v1.14.0
+
+- ✅ SAM blocked LG Home persistently and the installed Aurora launcher remains available.
+- ✅ Aurora opened automatically after a full restart and after waking from Active Standby. On the cold boot it became
+  visible at roughly 121 seconds. The stock Home launch was rejected after reboot. The Home command opened Aurora from HDMI 3.
+- ✅ The installed interface hid and restored a large tile and opened the Wallpaper gallery on the second OK press.
+  Desktop checks also covered Left and Right cycling during adjustment.
+
+## Deployed release v1.13.0
+
+- ✅ Restart is the last item in Launcher Settings. Launcher Settings stayed inside the Quick Settings overlay over HDMI 3.
+  Holding Screen Off opened the restart confirmation. Confirming it restarted the TV.
+- ✅ The TV booted to HDMI 3 with zero visible Home events in the boot log. Aurora took over the Home identity in the background.
+- ✅ Aurora routed an Original-quality Dolby Vision Profile 8 MKV to PlxNative. The TV reported Dolby Vision during playback.
+  HDMI 3 was restored, and the microphone button's `ignore` binding remained in place after the reboot.
+- 🟡 The six PC themes, header visibility, individual and inactive HDMI visibility, and large quick shortcut visibility passed
+  desktop checks. Wallpaper cycling and opening the gallery with its tab hidden also passed on desktop.
+- 🟡 The TV tab can launch the full installed PlxNative client for Plex libraries. Watched uses Aurora's webOS player.
+
 ## Release v1.12.0
 
 - 🟡 Aurora Streaming uses poster shelves and a remote-navigable player settings menu. Desktop Chrome played, paused and

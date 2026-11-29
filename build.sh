@@ -51,7 +51,7 @@ mkdir -p "$W/data/usr/palm/applications/$ID" "$W/data/usr/palm/packages/$ID" "$W
 cp -r app/. "$W/data/usr/palm/applications/$ID/"
 sed -e 's/<html lang="en">/<html lang="en" class="overlay">/' \
   -e '/script src="app-local.js"/d' -e '/script src="media.js"/d' \
-  -e '/script src="privacy-ui.js"/d' -e '/script src="plex.js"/d' -e '/script src="watched.js"/d' app/index.html \
+  -e '/script src="watched.js"/d' app/index.html \
   > "$W/data/usr/palm/applications/$ID/overlay.html"
 cat > "$W/data/usr/palm/applications/$ID/appinfo.json" <<JSON
 {

@@ -25,3 +25,54 @@ test('consolidated Home operates with the duplicate package absent', t => {
   fs.unlinkSync(files[2]);
   assert.equal(instance.stage().ok, false);
 });
+
+test('stores LG startup settings before changing them and keeps the first backup', async t => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'aurora-startup-'));
+  const backup = path.join(base, 'lg-startup-before-aurora.json');
+  t.after(() => { if (fs.existsSync(backup)) fs.unlinkSync(backup); fs.rmdirSync(base); });
+  const original = { homeAutoLaunch: 'on', powerOnScreen: 'todays', checkHomeAutoLaunchValue: 'default' };
+  const current = Object.assign({}, original);
+  const h = home({
+    stageDir: path.join(base, 'home-app'),
+    luna: async function (uri, payload) {
+      if (uri.endsWith('/getSystemSettings')) return { returnValue: true, settings: current };
+      assert.ok(uri.endsWith('/setSystemSettings'));
+      assert.deepEqual(JSON.parse(fs.readFileSync(backup, 'utf8')), original);
+      Object.assign(current, payload.settings);
+      return { returnValue: true };
+    }
+  });
+  assert.deepEqual(await h.preferRecentInput(), { ok: true, changed: { homeAutoLaunch: 'off', powerOnScreen: 'liveTv' } });
+  assert.deepEqual(await h.preferRecentInput(), { ok: true, changed: false });
+  assert.equal((await h.restoreStartup()).ok, true);
+  assert.deepEqual(current, original);
+});
+
+test('blocks stock Home only after an independently installed Aurora is available', async t => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'aurora-independent-'));
+  t.after(() => { fs.rmdirSync(base); });
+  let installed = false, blocked = false, calls = 0;
+  const native = { returnValue: true, appInfo: { id: home.LG_HOME, type: 'native' } };
+  const missing = { returnValue: false, errorText: 'Invalid appId specified' };
+  const h = home({
+    stageDir: path.join(base, 'home-app'), appDir: path.join(base, 'system-home'), procDir: base,
+    luna: async function (uri, body) {
+      if (uri.endsWith('/blockSystemApp')) {
+        assert.equal(body.id, home.LG_HOME);
+        assert.equal(installed, true);
+        calls++; blocked = true;
+        return { returnValue: true };
+      }
+      if (body.id === 'com.aurora.launcher') {
+        return installed ? { returnValue: true, appInfo: { id: body.id, type: 'web' } } : missing;
+      }
+      return blocked ? missing : native;
+    }
+  });
+  assert.equal((await h.blockStock()).ok, false);
+  assert.equal(calls, 0);
+  installed = true;
+  assert.equal((await h.blockStock()).ok, true);
+  assert.equal((await h.blockStock()).alreadyBlocked, true);
+  assert.equal(calls, 1);
+});

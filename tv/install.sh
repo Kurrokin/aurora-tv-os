@@ -4,6 +4,17 @@ set -e
 SRC=/tmp/aurora-dl
 BASE=/media/developer/aurora
 mkdir -p "$BASE" /var/lib/webosbrew/init.d
+INDEPENDENT=0
+if [ "${AURORA_BLOCK_STOCK_HOME:-0}" = 1 ] || [ -f "$BASE/home-independent" ]; then INDEPENDENT=1; fi
+if [ "$INDEPENDENT" = 1 ] && [ ! -f "$BASE/home-independent" ]; then
+  # The old Home id may still have the Aurora page on screen. Detach it only in the background.
+  BEFORE=$(luna-send -n 1 -w 3500 luna://com.webos.applicationManager/getForegroundAppInfo '{}' </dev/null |
+    node -pe 'JSON.parse(require("fs").readFileSync(0)).appId || ""')
+  if [ -z "$BEFORE" ] || [ "$BEFORE" = com.webos.app.home ]; then
+    echo "Open an input or another app before switching away from LG's Home identity."
+    exit 1
+  fi
+fi
 node --check "$SRC/tv/aurorad.js" || { echo "aurorad.js has a syntax error - nothing changed"; exit 1; }
 node --check "$SRC/tv/media.js" || { echo "media.js has a syntax error - nothing changed"; exit 1; }
 node --check "$SRC/tv/watched.js" || exit 1
@@ -78,12 +89,27 @@ fs.writeFileSync(file + '.tmp', JSON.stringify(bindings, null, 2) + '\n', { mode
 fs.renameSync(file + '.tmp', file);
 NODE
 fi
+if [ "${AURORA_INPUT_BUTTON:-0}" = 1 ] && [ "${AURORA_REMOTE_BUTTONS:-0}" != 1 ]; then
+  mkdir -p /home/root/.config/lginputhook
+  node - "$SRC/tv/keybinds.json" "$BASE" <<'NODE'
+const fs = require('fs');
+const file = '/home/root/.config/lginputhook/keybinds.json';
+const backup = process.argv[3] + '/keybinds-before-input-picker.json';
+const input = JSON.parse(fs.readFileSync(process.argv[2], 'utf8'))['241'];
+const exists = fs.existsSync(file);
+const bindings = exists ? JSON.parse(fs.readFileSync(file, 'utf8')) : {};
+if (exists && !fs.existsSync(backup)) fs.copyFileSync(file, backup);
+bindings['241'] = input;
+fs.writeFileSync(file + '.tmp', JSON.stringify(bindings, null, 2) + '\n', { mode: 0o600 });
+fs.renameSync(file + '.tmp', file);
+NODE
+fi
 cp "$SRC/tv/init.d/aurora" /var/lib/webosbrew/init.d/aurora
 chmod +x /var/lib/webosbrew/init.d/aurora
 
 # Install the launcher, overlay and Watched entry point.
 # A consolidated installation keeps Aurora directly under the Home identity.
-if [ -f "$BASE/home-standalone" ]; then
+if [ -f "$BASE/home-standalone" ] && [ "$INDEPENDENT" = 0 ]; then
   cp -r "$SRC/app/." "$BASE/home-app/"
   node - "$BASE" <<'NODE'
 const fs = require('fs'), base = process.argv[2];
@@ -94,7 +120,7 @@ NODE
 fi
 for IPK in "$SRC"/dist/*.ipk; do
   APPID=$(basename "$IPK" | sed 's/_.*//')
-  if [ -f "$BASE/home-standalone" ] && [ "$APPID" = com.aurora.launcher ]; then continue; fi
+  if [ -f "$BASE/home-standalone" ] && [ "$INDEPENDENT" = 0 ] && [ "$APPID" = com.aurora.launcher ]; then continue; fi
   echo "Installing $APPID ..."
   # Keep the subscription alive through "installed", then close it explicitly.
   cp "$IPK" /tmp/aurora.ipk
@@ -120,7 +146,7 @@ for IPK in "$SRC"/dist/*.ipk; do
 done
 
 # Give the installed launcher (and its staged Home copy) access to privileged local actions.
-node - "$BASE" <<'NODE'
+node - "$BASE" "$INDEPENDENT" <<'NODE'
 const fs = require('fs');
 const path = require('path');
 const keyFile = path.join(process.argv[2], 'app-local-key');
@@ -131,7 +157,7 @@ if (!/^[a-f0-9]{64}$/.test(key || '')) {
   fs.writeFileSync(keyFile, key, { mode: 0o600 });
 }
 fs.chmodSync(keyFile, 0o600);
-const app = fs.existsSync(path.join(process.argv[2], 'home-standalone')) ?
+const app = process.argv[3] === '0' && fs.existsSync(path.join(process.argv[2], 'home-standalone')) ?
   path.join(process.argv[2], 'home-app', 'app-local.js') : '/media/developer/apps/usr/palm/applications/com.aurora.launcher/app-local.js';
 fs.writeFileSync(app, 'window.auroraLocalKey = ' + JSON.stringify(key) + ';\n');
 NODE
@@ -141,15 +167,30 @@ NODE
 rm -f /tmp/aurora.loop
 pkill -f "aurorad.js" || true                                                     # and any running copy
 sleep 1
-sh /var/lib/webosbrew/init.d/aurora                                               # start fresh
-sleep 4
+if [ "$INDEPENDENT" = 1 ]; then
+  if node "$BASE/home.js" block-stock; then
+    touch "$BASE/home-independent"
+  else
+    echo "LG Home could not be blocked. The previous launcher mode remains configured."
+    sh /var/lib/webosbrew/init.d/aurora --deploy
+    exit 1
+  fi
+fi
+sh /var/lib/webosbrew/init.d/aurora --deploy
+i=0
+while [ "$i" -lt 25 ] && ! curl -fsS -m 2 http://127.0.0.1:7777/config >/dev/null 2>&1; do
+  sleep 1
+  i=$((i+1))
+done
 curl -s -m 5 http://127.0.0.1:7777/config >/dev/null && echo "aurorad is running." || { echo "aurorad not responding, log:"; tail -n 20 /tmp/aurorad.log; }
 
 # Aurora's copy in LG Home's place is refreshed by aurorad a few seconds after it starts (tv/home.js). Wait for that, then
 # close the running Aurora pages so the next Home press loads the new version. Nothing jumps in front of the user: if an
 # input or another app is on screen, the pages are closed in the background and the screen does not change.
 i=0
-while [ $i -lt 25 ]; do curl -s -m 2 http://127.0.0.1:7777/home | grep -q '"taken":true' && break; sleep 1; i=$((i+1)); done
+EXPECTED='"taken":true'
+[ "$INDEPENDENT" = 1 ] && EXPECTED='"stockBlocked":true'
+while [ $i -lt 25 ]; do curl -s -m 2 http://127.0.0.1:7777/home | grep -q "$EXPECTED" && break; sleep 1; i=$((i+1)); done
 FG=$(luna-send -n 1 -w 3000 luna://com.webos.applicationManager/getForegroundAppInfo '{}' 2>/dev/null </dev/null | sed -n 's/.*"appId":"\([^"]*\)".*/\1/p')
 luna-send -n 1 -w 3000 luna://com.palm.webappmanager/killApp '{"appId":"com.aurora.launcher"}' >/dev/null 2>&1 </dev/null
 if curl -s -m 2 http://127.0.0.1:7777/home | grep -q '"taken":true'; then

@@ -25,11 +25,17 @@
   // Profiles off: no profile circle next to the clock, no profile button in the control center
   function applyProfiles() { document.body.classList.toggle('noProfiles', !!cfg.profilesOff); }
   var cfg = Object.assign({}, DEFAULTS, A.load('settings', {}));
-  var dirty = {};              // changed here before the backend answered: don't overwrite
+  var dirty = {}, revision = 0, settingWrites = Promise.resolve();
   function save(change) {
-    Object.assign(cfg, change); Object.assign(dirty, change);
+    var version = ++revision;
+    Object.assign(cfg, change);
+    Object.keys(change).forEach(function (key) { dirty[key] = version; });
     A.store('settings', cfg);
-    return A.api('/settings', change).then(function () { return true; }, function () { A.needBackend(); return false; });
+    settingWrites = settingWrites.then(function () { return A.api('/settings', change); }).then(function () {
+      Object.keys(change).forEach(function (key) { if (dirty[key] === version) delete dirty[key]; });
+      return true;
+    }, function () { A.needBackend(); return false; });
+    return settingWrites;
   }
   A.cfg = cfg;
 
@@ -339,7 +345,39 @@
 
   /* ------------------------------------------------------------ which buttons the quick settings show */
   // Built-in buttons on / off, and app shortcuts (a button that opens the app). Saved as ccShown and ccApps.
-  function applyCc() { A.renderCcRound(cfg.ccShown, cfg.ccApps); A.applyCcOrder(cfg.ccOrder); paintDnd(); }
+  function applyCc() {
+    A.renderCcRound(cfg.ccShown, cfg.ccApps);
+    A.renderCcGrid(cfg.ccGridShown);
+    A.applyCcOrder(cfg.ccOrder);
+    paintDnd();
+  }
+  function visibilityPanel(title, choices, key, defaults, invert, apply) {
+    var p = scrollPanel(title), L;
+    function draw(focus) {
+      p.list.textContent = '';
+      var selected = Array.isArray(cfg[key]) ? cfg[key] : defaults;
+      choices.forEach(function (choice) {
+        var has = selected.indexOf(choice[0]) >= 0;
+        var item = row(choice[1], has !== invert ? 'Shown' : 'Hidden', function () {
+          var change = {};
+          change[key] = has ? selected.filter(function (id) { return id !== choice[0]; }) : selected.concat([choice[0]]);
+          save(change); apply(); draw(choice[0]);
+        });
+        p.list.appendChild(item);
+        if (choice[0] === focus) A.setFocus(item);
+      });
+    }
+    draw();
+    L = A.pushLayer({ el: p.box });
+    return L;
+  }
+  function headerPanel() {
+    visibilityPanel('Header tabs', A.OPTIONAL_TABS, 'headerHidden', [], true, function () { A.renderTabs(cfg.headerHidden); });
+  }
+  function largeShortcutsPanel() {
+    visibilityPanel('Large quick settings shortcuts', A.CC_GRID_DEFAULT.map(function (id) { return [id, A.ccName(id)]; }),
+      'ccGridShown', A.CC_GRID_DEFAULT, false, applyCc);
+  }
   function ccButtonsPanel() {
     var p = scrollPanel('Quick settings buttons'), L;
     function draw(focusKey) {
@@ -377,10 +415,69 @@
   }
   hooks.ccRemove = function (act) {
     if (/^app:/.test(act)) save({ ccApps: (cfg.ccApps || []).filter(function (x) { return x !== act.slice(4); }) });
+    else if (A.CC_GRID_DEFAULT.indexOf(act) >= 0)
+      save({ ccGridShown: (cfg.ccGridShown || A.CC_GRID_DEFAULT).filter(function (x) { return x !== act; }) });
     else save({ ccShown: (cfg.ccShown || A.CC_DEFAULT).filter(function (x) { return x !== act; }) });
     applyCc();
     A.setFocus(document.querySelector('#cc .ccRound .f') || document.querySelector('#cc .f'));
   };
+
+  function inputMenu(manage, after) {
+    var p = scrollPanel(manage ? 'Manage inputs' : 'Inputs'), L, loading = !S.inputs.length;
+    function draw(focus) {
+      p.list.textContent = '';
+      function add(key, label, value, run) {
+        var item = row(label, value, run); item.dataset.inputChoice = key;
+        p.list.appendChild(item);
+        if (key === focus) A.setFocus(item);
+      }
+      if (manage) add('inactive', 'Hide inactive HDMI', cfg.hideInactiveInputs ? 'On' : 'Off', function () {
+        save({ hideInactiveInputs: !cfg.hideInactiveInputs }); A.renderInputs(); draw('inactive');
+      });
+      var inputs = S.inputs.filter(function (input) {
+        return /^com\.webos\.app\.hdmi[1-4]$/.test(input.id) &&
+          (manage || (input.signalActive !== false && A.inputVisible(input) && input.connected !== false));
+      });
+      inputs.forEach(function (input) {
+        var port = 'HDMI ' + input.port;
+        var name = A.inputName(input), label = name === port ? name : port + ' · ' + name;
+        var visible = !input.hidden;
+        var status = input.connected === true ? 'Connected' : input.connected === false ? 'Inactive' : '';
+        var value = manage ? (A.inputVisible(input) ? 'Shown' : visible ? 'Hidden while inactive' : 'Hidden') : status;
+        add(input.id, label, value, function () {
+          if (manage) {
+            A.changeInput({ id: input.id, hidden: visible }).then(function () {
+              if (A.topLayer() === L) draw(input.id);
+            }).catch(A.needBackend);
+            return;
+          }
+          A.tryLaunch(input.id).then(function (ok) {
+            if (ok && !A.overlay) { A.popLayer(L); A.closeCC(); }
+            if (!ok) A.toast('Could not open ' + name);
+          });
+        });
+      });
+      if (!manage) {
+        if (!inputs.length) p.list.appendChild(el('p', 'help', loading ? 'Looking for HDMI inputs…' : 'No HDMI inputs are visible.'));
+        add('manage', 'Manage inputs', '›', function () {
+          inputMenu(true, function () { if (A.topLayer() === L) draw('manage'); });
+        });
+      }
+    }
+    draw();
+    L = A.pushLayer({
+      el: p.box, inputPicker: !manage, onClose: after,
+      onBack: !manage && A.overlay && !S.cc ? function () {
+        A.popLayer(L); A.endOverlay(); return true;
+      } : undefined
+    });
+    A.loadInputs().then(function () {
+      loading = false;
+      if (A.topLayer() !== L) return;
+      draw(S.focus && S.focus.dataset.inputChoice);
+      if (!S.focus || !S.focus.isConnected) A.setFocus(p.list.querySelector('.f'));
+    });
+  }
 
   /* ------------------------------------------------------------ PC (Plex) libraries: order and names */
   // Saved as plexLibs: {order: [keys], names: {key: name}}; 'ondeck' is Continue. Used by app/plex.js for its header.
@@ -711,6 +808,9 @@
     p.list.appendChild(row('Browser', cfg.tvLaunchMode === 'browser' ? '✓' : '', function () {
       save({ tvLaunchMode: 'browser' }); A.popLayer(L); after();
     }));
+    p.list.appendChild(row('PlxNative', cfg.tvLaunchMode === 'plxnative' ? '✓' : '›', function () {
+      save({ tvLaunchMode: 'plxnative' }); A.popLayer(L); after();
+    }));
     p.list.appendChild(row('Installed app', cfg.tvLaunchMode === 'app' ? '✓' : '›', function () {
       var picker = scrollPanel('Choose an app for the TV tab'), apps = S.all.filter(function (app) {
         return !app.store && app.id !== 'com.webos.app.browser';
@@ -723,7 +823,7 @@
       });
       A.pushLayer({ el: picker.box });
     }));
-    var selected = { watched: 1, browser: 2, app: 3 };
+    var selected = { watched: 1, browser: 2, plxnative: 3, app: 4 };
     L = A.pushLayer({ el: p.box, first: '.row:nth-child(' + (selected[cfg.tvLaunchMode] || 1) + ')' });
   }
   function plexPlayerPanel(after) {
@@ -737,8 +837,15 @@
   }
 
   /* ------------------------------------------------------------ Aurora settings */
+  function restartTv() {
+    confirmBox('Restart the TV now?', 'Restart', function () {
+      A.api('/reboot', {}).then(function () { A.toast('Restarting the TV…'); }).catch(A.needBackend);
+    });
+  }
   var settingsScreen = function () {
-    A.closeCC();
+    var fromQuickSettings = S.cc;
+    A.closeCC(true);
+    if (A.loadOverlayApps) A.loadOverlayApps();
     var box = el('div', 'full settings'), L;
     box.appendChild(el('h2', '', 'Aurora settings'));
     var list = el('div', 'rows'); box.appendChild(list);
@@ -756,20 +863,23 @@
         cfg.profilesOff ? null : ['Profile', activeProfile().name, function () { profilePanel(); }],
         ['Weather location', (A.weatherPlace() || {}).city || '', function () { askWeatherPlace(function () { if (A.topLayer() === L) draw('Weather location'); }); }],
         ['Screensaver starts after', ssLabel(ssSeconds()), function () { ssTimePanel(function () { if (A.topLayer() === L) draw('Screensaver starts after'); }); }],
+        ['Header tabs', '›', headerPanel],
+        ['Inputs', '›', function () { inputMenu(true); }],
         ['Quick settings buttons', '›', function () { ccButtonsPanel(); }],
+        ['Large quick settings shortcuts', '›', largeShortcutsPanel],
         ['TV tab', cfg.tvLaunchMode === 'app' ? A.titleOf(cfg.tvAppId) :
-          cfg.tvLaunchMode === 'browser' ? 'Browser' : 'Watched in Aurora', function () { tvTargetPanel(function () { draw('TV tab'); }); }],
+          cfg.tvLaunchMode === 'browser' ? 'Browser' : cfg.tvLaunchMode === 'plxnative' ? 'PlxNative' : 'Watched in Aurora',
+          function () { tvTargetPanel(function () { draw('TV tab'); }); }],
         ['PC player', cfg.plexPlayer === 'plxnative' ? 'PlxNative' : 'Aurora player', function () { plexPlayerPanel(function () { draw('PC player'); }); }],
+        A.pcThemes ? ['PC theme', A.pcThemes.label(), function () { A.pcThemes.pick(function (id) {
+          save({ pcTheme: id }); A.pcThemes.apply(id); draw('PC theme');
+        }); }] : null,
         hooks.plexPlayerPreferences ? ['PC playback defaults', '›', hooks.plexPlayerPreferences] : null,
         ['PC libraries: order and names', '›', function () { libsPanel(); }],
-        ['Restart the TV', '›', function () {
-          confirmBox('Restart the TV now? It turns fully off, closes everything and starts again. Nothing is deleted.', 'Restart', function () {
-            A.api('/reboot', {}).then(function () { A.toast('Restarting the TV…'); }).catch(A.needBackend);
-          });
-        }],
         ['Search & Cinema Mode', tmdb, function () { A.toast('Save your TMDB key as tv/tmdb.key, then deploy'); }],
         ['Privacy & ads', '›', function () { if (hooks.privacy) hooks.privacy(); }],
-        ['TV settings', '›', function () { A.popLayer(L); A.launchFirst(['com.palm.app.settings'], 'Settings'); }]
+        ['TV settings', '›', function () { A.popLayer(L); A.launchFirst(['com.palm.app.settings'], 'Settings'); }],
+        ['Restart the TV', '›', restartTv]
       ].filter(Boolean).forEach(function (d, i) {
         var r = row(d[0], d[1], function () { d[2](); if (A.topLayer() === L) draw(d[0]); });
         list.appendChild(r);
@@ -778,7 +888,10 @@
     }
     draw(-1);
     box.appendChild(el('p', 'credits', 'Movie and show data: TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB. Where-to-watch data: JustWatch.'));
-    L = A.pushLayer({ el: box });
+    L = A.pushLayer({ el: box, instant: A.overlay, onClose: function () {
+      if (fromQuickSettings) A.openCC();
+      else if (A.overlay) A.endOverlay();
+    } });
     A.api('/media/status').then(function (s) {
       tmdb = s.configured ? 'TMDB key found · ' + s.region : 'TMDB key not set';
       if (A.topLayer() === L) draw(Array.prototype.indexOf.call(list.children, S.focus));
@@ -794,6 +907,7 @@
         cfg.tvAppId = '';
       }
       if (id === 'com.beb.plxnative') cfg.plexPlayer = 'aurora';
+      if (id === 'com.beb.plxnative' && cfg.tvLaunchMode === 'plxnative') cfg.tvLaunchMode = 'watched';
       A.store('settings', cfg); applyCc();
     },
     profile: profilePanel,
@@ -802,9 +916,13 @@
     recent: recents,
     openRecents: recents,
     aurora: settingsScreen,
+    inputMenu: inputMenu,
+    restartTv: restartTv,
     dnd: function () { setDnd(!cfg.dnd); },
     ccOpen: function () { paintDnd(); paintAvatars(); },
-    visible: (function (prev) { return function () { if (prev) prev(); fetchRecent().catch(function () {}); }; })(hooks.visible),
+    visible: (function (prev) { return function () {
+      if (prev) prev(); reloadSettings(); fetchRecent().catch(function () {});
+    }; })(hooks.visible),
     // your order for the control center (main.js: hold OK > Move)
     ccOrder: function (order) { save({ ccOrder: order }); }
   });
@@ -835,13 +953,26 @@
   $('timePill').run = function () { A.openCC(); };
   applyTheme(cfg.theme);
   applyCc(); applyProfiles();
+  A.renderTabs(cfg.headerHidden); A.renderInputs();
   paintAvatars(); paintDnd();
   if (!A.overlay) startIntro();
-  A.api('/settings').then(function (remote) {
-    Object.keys(remote || {}).forEach(function (k) { if (!(k in dirty)) cfg[k] = remote[k]; });
-    A.store('settings', cfg);
-    applyTheme(cfg.theme); paintAvatars(); paintDnd(); applyProfiles();
-    if (S.mode !== 'ccmove') applyCc();
-    if (!cfg.intro) endIntro();
-  }).catch(function () {});
+  function reloadSettings() {
+    var startedAt = revision;
+    return settingWrites.then(function () { return A.api('/settings'); }).then(function (remote) {
+      if (startedAt !== revision) return;
+      var updated = false;
+      Object.keys(remote || {}).forEach(function (k) {
+        if (k in dirty || JSON.stringify(cfg[k]) === JSON.stringify(remote[k])) return;
+        cfg[k] = remote[k]; updated = true;
+      });
+      if (!updated) return;
+      A.store('settings', cfg);
+      applyTheme(cfg.theme); paintAvatars(); paintDnd(); applyProfiles();
+      if (S.mode !== 'ccmove') applyCc();
+      A.renderTabs(cfg.headerHidden); A.renderInputs();
+      if (A.pcThemes) A.pcThemes.apply(cfg.pcTheme);
+      if (!cfg.intro) endIntro();
+    }).catch(function () {});
+  }
+  reloadSettings();
 })();

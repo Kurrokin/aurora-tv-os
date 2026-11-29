@@ -7,7 +7,7 @@
   var $ = function (id) { return document.getElementById(id); };
   var view = $('viewPlex');
   // current: the open library (a section key, or 'ondeck' for Continue); null until the libraries are known
-  var P = { status: null, sections: [], current: null, items: [], total: 0, loading: false, linkTimer: 0, loadedAt: 0 };
+  var P = { status: null, sections: [], current: null, items: [], total: 0, loading: false, linkTimer: 0, loadedAt: 0, shelves: [] };
   var libraryRequest = 0;
 
   // Plex answers can take a while over Plex's relay (and the first poster lookups): wait up to 25 s, not the usual 8
@@ -61,7 +61,8 @@
   // The libraries (and Continue) in your order and with your names from launcher settings; else the backend's order
   function ordered() {
     var list = P.sections.concat([{ key: 'ondeck', title: 'Continue' }]);
-    return A.orderLibs ? A.orderLibs(list) : list;
+    list = A.orderLibs ? A.orderLibs(list) : list;
+    return A.pcThemes && A.pcThemes.current().home ? [{ key: 'featured', title: 'PC Home' }].concat(list) : list;
   }
   function bar() {
     var b = el('div', 'pills plexBar');
@@ -75,12 +76,42 @@
   function render() {
     clear();
     view.appendChild(bar());
+    view.classList.toggle('pcLand', P.current === 'featured');
+    if (P.current === 'featured') { renderFeatured(); return; }
     var wrap = el('div', 'gridWrap plexWrap'), grid = el('div', 'grid posters');
     wrap.appendChild(grid); view.appendChild(wrap);
     if (P.loading && !P.items.length) grid.appendChild(el('div', 'empty', 'Loading…'));
     else if (!P.items.length) grid.appendChild(el('div', 'empty', P.current === 'ondeck' ? 'Nothing to continue. Pick a library above.' : 'This library is empty.'));
     P.items.forEach(function (it, i) { grid.appendChild(poster(it, i)); });
     var note = relayNote(); if (note) view.appendChild(note);
+  }
+  function renderFeatured() {
+    var wrap = el('div', 'gridWrap plexWrap pcFeatured');
+    view.appendChild(wrap);
+    if (P.loading) { wrap.appendChild(el('p', 'empty', 'Loading your libraries…')); return; }
+    var featured = P.shelves.reduce(function (items, shelf) { return items.concat(shelf.items); }, []);
+    var first = featured.find(function (item) { return item.art; }) || featured[0];
+    if (first) {
+      var hero = el('section', 'pcFeature'), art = pic(first.art || first.poster);
+      if (art) {
+        var img = el('img', 'pcFeatureArt'); img.src = art; img.alt = ''; img.decoding = 'async';
+        hero.appendChild(img);
+      }
+      var info = el('div', 'pcFeatureInfo');
+      info.appendChild(el('h2', '', first.show || first.title));
+      if (first.summary) info.appendChild(el('p', '', first.summary));
+      info.appendChild(button('btn pcPrimary', first.type === 'show' || first.type === 'torrentShow' ? 'View episodes' :
+        first.offset ? 'Resume' : 'Play', function () { choose(first); }));
+      hero.appendChild(info); wrap.appendChild(hero);
+    } else wrap.appendChild(el('p', 'empty', 'Choose a library to browse your PC.'));
+    P.shelves.forEach(function (group) {
+      if (!group.items.length) return;
+      var shelf = el('section', 'pcShelf'), title = el('div', 'pcShelfHeading'), strip = el('div', 'pcRail hscroll');
+      title.appendChild(el('h3', '', group.title));
+      title.appendChild(button('btn', 'View all', function () { openSection(group.key); }));
+      group.items.forEach(function (item) { strip.appendChild(poster(item)); });
+      shelf.appendChild(title); shelf.appendChild(strip); wrap.appendChild(shelf);
+    });
   }
   function poster(it) {
     var t = button('poster', undefined, function () { choose(it); });
@@ -106,7 +137,9 @@
     t.appendChild(el('div', 'pName', name));
     t.appendChild(el('div', 'pSub', String(sub)));
     // reaching the last row loads the next page
-    t.onFocused = function () { if (P.current !== 'ondeck' && P.items.length < P.total && P.items.indexOf(it) > P.items.length - 9) more(); };
+    t.onFocused = function () {
+      if (P.current !== 'ondeck' && P.current !== 'featured' && P.items.length < P.total && P.items.indexOf(it) > P.items.length - 9) more();
+    };
     return t;
   }
   function openSection(key) {
@@ -115,6 +148,22 @@
     render();
     var focusPill = function () { var p = view.querySelector('.plexBar [data-section="' + key + '"]'); if (p && S.view === 'plex' && !A.topLayer()) A.setFocus(p); };
     focusPill();
+    if (key === 'featured') {
+      var choices = [{ key: 'ondeck', title: 'Continue watching' }].concat(ordered().filter(function (s) {
+        return s.key !== 'featured' && s.key !== 'ondeck';
+      }).slice(0, 3));
+      Promise.all(choices.map(function (s) {
+        var req = s.key === 'ondeck' ? api('ondeck') : api('items?section=' + encodeURIComponent(s.key) + '&size=12');
+        return req.then(function (result) { return { key: s.key, title: s.title, items: (result.items || []).slice(0, 12) }; })
+          .catch(function () { return { key: s.key, title: s.title, items: [] }; });
+      })).then(function (groups) {
+        if (request !== libraryRequest) return;
+        P.shelves = groups; P.loading = false;
+        var had = S.focus && view.contains(S.focus);
+        render(); if (had) focusPill();
+      });
+      return;
+    }
     var req = key === 'ondeck' ? api('ondeck') : api('items?section=' + encodeURIComponent(key) + '&start=0&size=60');
     req.then(function (r) {
       if (request !== libraryRequest) return;
@@ -172,14 +221,15 @@
       sectionsBusy = false;
       if (request !== libraryRequest) return;
       P.sections = r.sections || []; P.loadedAt = Date.now();
-      var known = P.current === 'ondeck' || P.sections.some(function (s) { return s.key === P.current; });
+      var known = ordered().some(function (s) { return s.key === P.current; });
       // first visit: the first library (a torrent library when there is one), not Continue
       openSection(known ? P.current : ordered()[0].key);
     }).catch(function (e) { sectionsBusy = false; failed(e, request); });
   }
   function enter() {
     if (P.sections.length && Date.now() - P.loadedAt < 10 * 60000) {
-      if (!view.querySelector('.plexBar')) render();
+      if (!ordered().some(function (s) { return s.key === P.current; })) openSection(ordered()[0].key);
+      else if (!view.querySelector('.plexBar')) render();
       api('status').then(function (s) { P.status = s; }).catch(function () {});
       return;
     }
@@ -196,9 +246,12 @@
     play(it.key);
   }
   function episodes(show) {
-    var box = el('div', 'full plexEpisodes'), L;
+    var box = el('div', 'full plexEpisodes pcEpisodes'), L;
     if (show.art) box.style.backgroundImage = 'linear-gradient(rgba(6,8,18,.86), rgba(6,8,18,.94)), url("' + pic(show.art) + '")';
-    box.appendChild(el('h2', '', show.title));
+    var head = el('div', 'pcDetailHead');
+    head.appendChild(el('h2', '', show.title));
+    if (show.summary) head.appendChild(el('p', '', show.summary));
+    box.appendChild(head);
     var wrap = el('div', 'gridWrap epWrap'), list = el('div', 'rows');
     wrap.appendChild(list); box.appendChild(wrap);
     list.appendChild(el('div', 'empty', 'Loading…'));
@@ -336,26 +389,30 @@
     function stillHere() { return S.view === sourceView && A.topLayer() === sourceLayer; }
     var native = A.cfg && A.cfg.plexPlayer === 'plxnative';
     var savedTracks = A.load('plexTitleTracks', {})[key] || {};
-    var defaults = Object.assign({}, preferences);
+    var defaults = Object.assign({}, preferences, { preferNativeDolbyVision: !!S.apps['com.beb.plxnative'] });
     if (savedTracks.audioId && savedTracks.audioId.language === preferences.audioLanguage) defaults.audioId = savedTracks.audioId.id;
     if (savedTracks.subtitleId && savedTracks.subtitleId.language === preferences.subtitleLanguage) defaults.subtitleId = savedTracks.subtitleId.id;
     var request = native ? api('native?key=' + encodeURIComponent(key)) :
       playback(key, defaults).catch(function (error) {
         if (error.status !== 400 || (!defaults.audioId && !defaults.subtitleId)) throw error;
-        return playback(key, preferences);
+        return playback(key, Object.assign({}, preferences, { preferNativeDolbyVision: defaults.preferNativeDolbyVision }));
       });
     request.then(function (info) {
       if (!stillHere()) return;
-      if (!native) { player(info); return; }
-      return A.tryLaunch('com.beb.plxnative', info).then(function (ok) {
-        if (!ok && stillHere()) A.toast('Install PlxNative or choose Aurora player in settings');
+      if (!native && !info.native) { player(info); return; }
+      return A.tryLaunch('com.beb.plxnative', info.native || info).then(function (ok) {
+        if (ok || !stillHere()) return;
+        if (native) { A.toast('Install PlxNative or choose Aurora player in settings'); return; }
+        return playback(key, Object.assign({}, defaults, { preferNativeDolbyVision: false })).then(function (fallback) {
+          if (stillHere()) player(fallback);
+        });
       });
     }).catch(function () {
       if (stillHere()) A.toast('Could not start playback');
     }).then(function () { pendingPlay = false; });
   }
   function player(info) {
-    var box = el('div', 'full plexPlayer'), L;
+    var box = el('div', 'full plexPlayer pcPlayer'), L;
     var video = document.createElement('video');
     video.setAttribute('playsinline', ''); video.autoplay = true;
     box.appendChild(video);
@@ -364,12 +421,25 @@
     var times = el('div', 'pTimes'), state = el('div', 'pState'), details = el('div', 'pDetails');
     track.appendChild(fill); ui.appendChild(title); ui.appendChild(track); ui.appendChild(times); ui.appendChild(state);
     ui.appendChild(details);
-    var actions = el('div', 'pActions');
-    actions.appendChild(button('btn', '−10 s', function () { seek(-10); }));
-    var pauseButton = button('btn', 'Pause', toggle);
-    actions.appendChild(pauseButton);
-    actions.appendChild(button('btn', '+30 s', function () { seek(30); }));
-    actions.appendChild(button('btn', 'Restart', function () { seek(-now()); }));
+    var actions = el('div', 'pActions'), transport = el('div', 'pTransport');
+    transport.appendChild(button('btn', '−10 s', function () { seek(-10); }));
+    var pauseButton = button('btn pPrimary', 'Pause', toggle);
+    transport.appendChild(pauseButton);
+    transport.appendChild(button('btn', '+30 s', function () { seek(30); }));
+    transport.appendChild(button('btn', 'Restart', function () { seek(-now()); }));
+    if (info.chapters && info.chapters.length) transport.appendChild(button('btn', 'Chapters', function () {
+      var chapter = info.chapters.reduce(function (index, item, i) { return item.at <= now() ? i : index; }, 0);
+      choicePanel('Chapters', info.chapters.map(function (item, i) {
+        return { id: i, label: item.title, value: fmt(item.at) };
+      }), function (item, layer) { A.popLayer(layer); seek(info.chapters[item.id].at - now()); }, chapter, showUi);
+    }));
+    var skipButton = button('btn hidden', 'Skip intro', function () {
+      var marker = currentMarker();
+      if (marker) seek(marker.end - now());
+    });
+    skipButton.classList.remove('f');
+    transport.appendChild(skipButton);
+    actions.appendChild(transport);
     var controls = el('div', 'playerOptions');
     var audioControl = control('Audio', function () { openChoice('Audio track', 'audioId', info.audio || []); });
     var subtitleControl = control('Subtitles', function () {
@@ -406,6 +476,10 @@
     function now() {
       if (loading || failed) return desiredOffset;
       return video.currentTime || 0;
+    }
+    function currentMarker() {
+      var time = now();
+      return (info.markers || []).find(function (marker) { return time >= marker.start && time < marker.end - 1; });
     }
     function src(at, paused) {
       desiredOffset = at;
@@ -484,7 +558,8 @@
       fill.style.transform = 'scaleX(' + (duration ? Math.min(1, t / duration) : 0) + ')';
       times.textContent = fmt(t) + ' / ' + fmt(duration);
       details.textContent = (mode === 'direct' ? 'Direct Play' : 'Plex stream') + ' · ' +
-        labelOf(info.qualities || [], settings.quality, 'Original') + (info.relay ? ' · Plex Relay' : '');
+        labelOf(info.qualities || [], settings.quality, 'Original') + (info.relay ? ' · Plex Relay' : '') +
+        (info.dolbyVision ? ' · Dolby Vision source' : '');
       pauseButton.textContent = failed ? 'Retry' : video.paused ? 'Play' : 'Pause';
       state.textContent = failed ? 'Playback failed · Select Retry' : '';
       audioControl.textContent = labelOf(info.audio || [], settings.audioId, 'Default');
@@ -492,6 +567,11 @@
       sizeControl.textContent = sizeText(settings.subtitleSize);
       qualityControl.textContent = labelOf(info.qualities || [], settings.quality, 'Original');
       fitControl.textContent = zoom ? 'Fill' : 'Fit';
+      var marker = currentMarker();
+      skipButton.classList.toggle('hidden', !marker);
+      skipButton.classList.toggle('f', !!marker);
+      if (marker) skipButton.textContent = marker.type === 'intro' ? 'Skip intro' : 'Skip credits';
+      else if (S.focus === skipButton) A.setFocus(pauseButton);
     }
     function showUi() {
       if (closed) return;
@@ -648,6 +728,11 @@
   A.hooks.plexSynced = function () { P.loadedAt = 0; };
   // new order or names from launcher settings: redraw the header (and open the new first library on the next visit)
   A.hooks.plexLibsChanged = function () { if (P.sections.length && view.querySelector('.plexBar')) render(); };
+  A.hooks.plexThemeChanged = function (theme) {
+    if (!P.sections.length || S.view !== 'plex') { P.current = null; return; }
+    var section = theme.home ? 'featured' : (ordered()[0] || { key: 'ondeck' }).key;
+    openSection(section);
+  };
   A.hooks.plexPlayerPreferences = playerPreferences;
   A.plex = { enter: enter, play: play };
 })();
