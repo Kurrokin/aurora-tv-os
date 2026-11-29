@@ -302,39 +302,6 @@ body[data-theme="glass"] .tab.on { background: rgba(255,255,255,.2); }
 .row.ep .rValue { min-width: 120px; text-align: right; }
 .plexPlayer.full { padding: 0; background: #000; }
 .plexPlayer video { position: absolute; inset: 0; width: 100%; height: 100%; }
-.watchedHeading { display: flex; align-items: center; gap: 16px; }
-.watchedHeading h2 { margin-right: auto; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.watchedPage .gridWrap { top: 162px; bottom: 55px; overflow-y: auto; }
-.watchedPage .rows { padding: 12px 24px; font-size: 22px; }
-.watchedPage.full { background: #101526; }
-.watchedShelves { padding: 8px 22px 28px; }
-.watchedFeature { position: relative; height: 420px; overflow: hidden; isolation: isolate; border-radius: 24px;
-  display: flex; align-items: flex-end; background: #1b2a46; }
-.watchedFeature img { position: absolute; z-index: -2; inset: 0 0 0 auto; width: 75%; height: 100%;
-  object-fit: cover; object-position: center 30%; }
-.watchedFeature::before { content: ''; position: absolute; inset: 0; z-index: -1;
-  background: linear-gradient(90deg,#101526 15%,rgba(16,21,38,.86) 42%,transparent 90%),
-    linear-gradient(0deg,rgba(16,21,38,.80),transparent 62%); }
-.watchedFeatureText { padding: 36px 44px; max-width: 760px; }
-.watchedFeatureText h3 { font-size: 50px; line-height: 1.07; margin-bottom: 12px; }
-.watchedFeatureText p { font-size: 24px; line-height: 1.4; margin-bottom: 22px; overflow: hidden;
-  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
-.watchedShelf { margin-top: 25px; }
-.watchedShelfHeading { display: flex; align-items: center; justify-content: space-between; }
-.watchedShelfHeading h3 { font-size: 32px; }
-.watchedRail { display: grid; grid-auto-flow: column; grid-auto-columns: 215px; gap: 18px;
-  padding: 10px; margin: 0 -10px; overflow: auto hidden; scrollbar-width: none; }
-.watchedRail::-webkit-scrollbar { display: none; }
-.watchedRail .poster { min-width: 0; padding: 0; text-align: left; background: transparent; border: 0; }
-.watchedRail .pPic { height: 290px; }
-.watchedPlayer .pBar { padding: 110px 78px 42px; background: linear-gradient(transparent,rgba(13,20,38,.96) 56%); }
-.watchedPlayer .pTitle { font-size: 36px; margin-bottom: 14px; }
-.watchedPlayer .pActions { align-items: center; margin-top: 20px; }
-.watchedPlayer .wGear { margin-left: auto; }
-.wScrub { display: block; width: 100%; height: 22px; accent-color: #5dcaff; border-radius: 8px; }
-.wScrub.focus { outline: 2px solid #a2e6ff; outline-offset: 5px; }
-.watchedOptions { left: auto; right: 76px; top: auto; bottom: 40px; width: 485px; height: 640px;
-  transform: none; background: #1b2540; }
 .pBar {
   position: absolute; inset: auto 0 0; padding: 112px 92px 54px;
   background: linear-gradient(transparent, rgba(0,0,0,.88) 52%, #080808);
@@ -413,14 +380,6 @@ body.noProfiles #timePill { padding: 0 24px; }
 .inputPicker[data-picker-theme="glass"][data-picker-size="large"] { width: 650px; height: 635px; }
 .inputPicker[data-picker-theme="glass"] .row { min-height: 64px; }
 
-/* An Aurora catalog stays inside the app's own remote-driven navigation. */
-.watchedPage .watchedHeading { min-height: 56px; }
-.watchedPage .watchedHeading h2 { text-align: left; }
-.watchedPage .watchedShelfHeading .btn { height: 44px; line-height: 44px; padding: 0 20px; font-size: 17px; }
-.watchedPlayer .pActions { flex-wrap: nowrap; }
-.watchedPlayer .pActions .btn { flex: none; }
-.watchedPlayer .pActions .wGear { margin-left: 0; }
-
 /* Overall Liquid Glass. Compact surfaces get the blur; fullscreen screens use the same tint without
    compositing a full-screen blur over the video or launcher wallpaper. */
 body[data-overall-theme="glass"] {
@@ -432,7 +391,6 @@ body[data-overall-theme="glass"] {
     radial-gradient(ellipse at 92% 94%, #393162 0%, transparent 58%), #101b30;
 }
 body[data-overall-theme="glass"] .settings.full,
-body[data-overall-theme="glass"] .watchedPage.full,
 body[data-overall-theme="glass"] .full.plexEpisodes { background: var(--liquid-screen); }
 body[data-overall-theme="glass"] .settingsCard,
 body[data-overall-theme="glass"] .panel:not(.inputPicker),
@@ -483,11 +441,8 @@ body[data-overall-theme="glass"] .inputPicker[data-picker-theme="regular"] .row:
 body[data-overall-theme="glass"] .inputPicker[data-picker-theme="aurora"] .row:not(.focus) { background: var(--soft); box-shadow: none; }
 body[data-overall-theme="glass"] .plexBar { border-radius: 24px; }
 body[data-overall-theme="glass"] .poster .pPic,
-body[data-overall-theme="glass"] .wall .thumb,
-body[data-overall-theme="glass"] .watchedFeature { border-radius: 24px; border: 1px solid var(--liquid-edge); }
-body[data-overall-theme="glass"] .watchedHeading,
+body[data-overall-theme="glass"] .wall .thumb { border-radius: 24px; border: 1px solid var(--liquid-edge); }
 body[data-overall-theme="glass"] .pSettings { border-radius: 28px; }
-body[data-overall-theme="glass"] .watchedPlayer .pBar,
 body[data-overall-theme="glass"] .pcPlayer .pBar {
   left: 56px; right: 56px; bottom: 30px; width: auto; padding: 26px 40px 30px;
   border-radius: 32px; border: 1px solid var(--liquid-edge); background: var(--liquid-surface);

@@ -168,6 +168,9 @@ original app running underneath. `{controlCenter:true}` opens Quick Settings.
 Its date comes from the TV clock, and its temperature comes from the same Open-Meteo location used by Aurora's weather notifications.
 Settings categories and their order are saved independently of the selected overall theme. The three Home HDMI slots are
 independent of picker visibility. Apps hidden by the launcher remain available to the Home dock and installed-app selectors.
+Rudy stores a TV-local appearance snapshot in `rudy-theme.json` and an independent UHD wallpaper in `wallpaper/rudy.uhd.jpg`.
+Choosing Rudy restores the snapshot through `POST /settings`. Holding OK on Rudy selects a new base style through the same
+endpoint. The snapshot's Home layout, shortcut preferences and wallpaper are retained when changing the base style.
 
 The TV header reads `tvLaunchMode`. The `watched` mode opens the catalog and video player in `app/watched.js`.
 The home API provides the artwork and collections for the in-launcher shelves. Its playback response gets mapped into
@@ -182,6 +185,11 @@ The launcher posts to aurorad’s `/watched/home`, `search`, `seasons`, `episode
 `com.aurora.watched.service`. The standalone page requests catalog data and playback URLs through this Luna service.
 The service uses the same HTTPS client as the launcher. The video element streams media directly. The shared player uses
 the seekable ranges when present and the transport row uses adjacent buttons for remote focus.
+The catalog, featured carousel, playback controls and option panels use `app/streaming.css` in both packages. The streaming
+viewports hide native scrolling chrome. `app/streaming-motion.js` batches wheel input and focus reveals on animation frames.
+The catalog maps remote focus by row and column, and search and player menus use the same motion controller. The saved `streamingTheme`
+preference applies independently of the launcher theme. The standalone app reads Aurora's settings at startup and when it
+resumes, and keeps the last selection locally.
 
 Aurora's PC player persists playback defaults in local storage. Plex text subtitles are fetched by a separate
 authorized request and rendered as timed cues over the existing video. Subtitle sizing changes the renderer.

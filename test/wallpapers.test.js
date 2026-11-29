@@ -108,3 +108,20 @@ test('resumes a saved rotation and uses its favorite filter until turned off', a
   await restarted.edit({ action: 'rotation', rotation: { enabled: false, minutes: 5, category: 'favorites', random: true } });
   assert.equal(restarted.snapshot().rotation.nextAt, 0);
 });
+
+test('a saved Rudy wallpaper stays restorable after the original is removed', async t => {
+  const rudyWallpaper = { id: '20261129-rudy', title: 'Summer cliffs' };
+  const { dir, feeds, open, downloads } = fixture(t, { rudyWallpaper });
+  feeds['en-US'] = [bing('20261129', 'Cliffs', 'Summer cliffs')];
+  fs.writeFileSync(path.join(dir, 'rudy.uhd.jpg'), UHD);
+  const gallery = open();
+  await gallery.refresh();
+  await gallery.edit({ action: 'remove', id: '20261129-cliffs' });
+  assert.equal((await gallery.pick({ id: rudyWallpaper.id })).ok, true);
+  assert.equal(gallery.current().id, rudyWallpaper.id);
+  assert.equal(gallery.snapshot().list.length, 0);
+  assert.equal(downloads.length, 1);
+  const reopened = open();
+  assert.equal(reopened.current().id, rudyWallpaper.id);
+  assert.deepEqual(fs.readFileSync(reopened.file()), UHD);
+});

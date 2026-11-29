@@ -1,6 +1,6 @@
 # Handoff: Aurora TV OS
 
-_Last updated 2026-11-29 for Aurora 1.1_
+_Last updated 2026-11-29 for Aurora 1.3_
 
 This file tells whoever picks this up next (a person or an AI session) where things stand.
 **Read [RULES.md](RULES.md) first.** For current status, see [TASKS.md](TASKS.md). For how the parts
@@ -8,10 +8,25 @@ fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [R
 
 ## Where things stand (latest first)
 
+* **Aurora 1.3 is deployed** as webOS package version `1.18.0`. Both streaming entry points share an animation-frame wheel and focus
+  controller. Direction keys follow poster rows and grids. A 16-shelf browser check covered accumulated wheel events, held
+  keys, focus restoration, hidden scrollbars and reduced motion. Both entry points passed live playback checks in desktop Chrome.
+  The TV reported all three updated packages, and HDMI 3 stayed in front.
+* **Rudy is deployed and selected.** The TV-local preset captured the existing Aurora palette, Glass Home layout, PC
+  Cinema appearance, shortcut layout, and UHD wallpaper. The launcher and standalone app use its saved base style.
+  Hold OK on Rudy under Overall theme to copy Aurora or Liquid Glass into it. The wallpaper copy matched the original file,
+  the packages stayed at `1.17.0`, and HDMI 3 stayed in front during deployment.
+* **Follow-up TV audit.** Live Plus, recognition consent, remote diagnostics consent, and LG debug and fault log uploads
+  were off. The five recommended diagnostic and advertising service masks remained in effect. AirPlay, Cast provisioning,
+  Miracast, local discovery, and voice listeners were active. A 50-second public-socket sample found connections belonging to
+  Chromecast, Netflix, WebAppMgr, `iconnectivity`, `sdx`, and ConnMan. The sample recorded socket metadata only.
+* **Aurora 1.2 is deployed** as webOS package version `1.17.0`. The streaming catalog, featured carousel and player share Aurora,
+  Liquid Glass and Midnight Cinema appearances across the launcher and standalone app. OS Settings stores the theme choice.
+  Desktop checks covered live catalog art, wheel and D-pad navigation, theme persistence and reloading, playback and seeking.
+  The TV reported all three packages at `1.17.0`. Both streaming surfaces had the verified stylesheet and HDMI 3 stayed in front.
 * **Aurora 1.1** uses webOS package version `1.16.0`. The wallpaper library imports verified 4K Bing photos across regional
   feeds, tracks favorites and removals, and rotates by category and interval. A live import found 50 images from eight
   regions. Desktop navigation checks covered refresh, filters, long-press actions, rotation, Live TV and the appearance reset.
-  The last release installed on the TV is True 1.0.
 * **True 1.0 is deployed.** The three packages use webOS version `1.15.0` so TVs can upgrade from `1.14.1`.
   Earlier named releases are beta builds. The TV stayed on HDMI 3. The backend detected HDMI 1 off, HDMI 2 connected
   and idle with no video signal, HDMI 3 on, and HDMI 4 unplugged.

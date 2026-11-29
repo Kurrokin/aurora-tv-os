@@ -1,7 +1,8 @@
 # Aurora: launcher and remote tweaks for an LG C4 (webOS, rooted)
 
-**Aurora 1.1** is the wallpaper library and appearance reset checkpoint. It uses webOS package version `1.16.0` to upgrade
-from True 1.0 on existing TVs. Releases before the True 1.0 checkpoint retain their original beta version numbers.
+**Aurora 1.3** adds eased wheel scrolling and predictable remote navigation to Aurora Streaming. It uses webOS package version `1.18.0`.
+The Aurora 1.1 checkpoint introduced the wallpaper library and appearance reset. Releases before True 1.0 retain their original
+beta version numbers.
 
 Records: [HANDOFF.md](HANDOFF.md) (where things stand), [TASKS.md](TASKS.md) (done and open work), [RULES.md](RULES.md) (how to work
 on this project), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), [docs/PRIVACY.md](docs/PRIVACY.md).
@@ -105,6 +106,8 @@ and offers Classic and Glass Home layouts. Liquid Glass applies across Aurora Ho
 pickers, dialogs, Recents, the PC interface and Watched’s catalog and player.
 Hold OK on **Aurora** or **Liquid Glass** in **Overall theme** to restore that theme’s default appearance. The reset covers
 Home layout, the input picker’s theme and size, and the PC theme. Hold OK on one of those setting rows to reset it individually.
+On the TV with the saved **Rudy** preset, choose **Rudy** to recall its Home, PC and streaming appearance, shortcut layout, and
+wallpaper. Hold OK on **Rudy** to copy the Aurora or Liquid Glass style into the preset.
 
 ### Basics
 * **OK** opens an app. **BACK** goes back. **Hold BACK** shows Recently opened over the current app or HDMI input.
@@ -180,6 +183,11 @@ Choose **Aurora settings → TV & streaming → TV tab → Live TV** to open LG�
 Open **Watched** from the apps list, or choose **Aurora settings → TV & streaming → TV tab → Installed app → Watched** to open it from the
 TV tab. Its IPK includes its own catalog service and player. Browse collections, search by title, or choose a season
 and episode. **OK** pauses or resumes, **Left** and **Right** seek ten seconds, and **Back** returns to your selection.
+Choose **Aurora settings → TV & streaming → Streaming theme** for **Aurora**, **Liquid Glass**, **Midnight Cinema** or
+**Match overall theme**. The selection applies to the TV tab in Aurora and the standalone Watched app. Move through the featured
+titles and poster rows with the remote. The catalog and player option lists hide their scrollbar while keeping wheel and D-pad navigation.
+Wheel input eases to its destination, and Up and Down move between poster rows. In a shelf, pressing Right past the last poster
+focuses **View all**. The layout respects the system’s reduced-motion preference.
 The webOS port supports on-demand movies and series. Account sync and live TV are outside this release.
 
 **Watched in Aurora** opens Aurora Streaming within the launcher. The **TV** label stays in the header.

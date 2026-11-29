@@ -3,6 +3,91 @@
   'use strict';
   var A = window.Aurora, el = A.el, button = A.button;
 
+  A.hooks.streamingTheme = function (settings) {
+    var theme = settings && settings.streamingTheme;
+    var base = settings && (settings.overallTheme === 'rudy' ? settings.rudyBase : settings.overallTheme);
+    if (['aurora', 'glass', 'cinema'].indexOf(theme) < 0)
+      theme = base === 'glass' ? 'glass' : 'aurora';
+    document.body.dataset.streamingTheme = theme;
+  };
+  A.hooks.streamingTheme(A.cfg);
+
+  function streamNavigation(wrap) {
+    var motion = A.streamMotion(wrap);
+    var rows = [], positions = new Map(), preferredColumn = null, verticalFocus = null;
+    function setRows(groups) {
+      positions.clear(); preferredColumn = null; verticalFocus = null;
+      rows = groups.filter(function (group) { return group.nodes.length; });
+      rows.forEach(function (group, row) {
+        group.nodes.forEach(function (node, col) { positions.set(node, { row: row, col: col }); });
+      });
+    }
+    function centerX(node) {
+      var rect = node.getBoundingClientRect();
+      return (rect.left + rect.right) / 2;
+    }
+    function atX(group, x) {
+      var tiles = group.tiles && group.tiles.length ? group.tiles : group.nodes;
+      if (tiles.length === 1) return tiles[0];
+      var first = centerX(tiles[0]), step = centerX(tiles[1]) - first;
+      return tiles[Math.max(0, Math.min(tiles.length - 1, step ? Math.round((x - first) / step) : 0))];
+    }
+    function wheelAnchor(surface, current) {
+      var bounds = surface.getBoundingClientRect(), pos = current && current.getBoundingClientRect();
+      if (current && surface.contains(current) && pos.left < bounds.right && pos.right > bounds.left &&
+        pos.top < bounds.bottom && pos.bottom > bounds.top) return null;
+      var x = (bounds.left + bounds.right) / 2;
+      if (surface !== wrap) {
+        var rail = rows.find(function (group) { return group.rail === surface; });
+        return rail && atX(rail, x);
+      }
+      var center = (bounds.top + bounds.bottom) / 2, closest, distance = Infinity;
+      rows.forEach(function (group) {
+        if (!wrap.contains(group.nodes[0])) return;
+        var rect = group.nodes[0].getBoundingClientRect();
+        if (rect.bottom <= bounds.top || rect.top >= bounds.bottom) return;
+        var gap = Math.abs((rect.top + rect.bottom) / 2 - center);
+        if (gap < distance) { distance = gap; closest = group; }
+      });
+      return closest && atX(closest, x);
+    }
+    return {
+      setRows: setRows,
+      onFocus: motion.focus,
+      onClose: motion.stop,
+      onKey: function (direction) {
+        var current = A.S.focus, wheel = motion.wheelSurface();
+        if (wheel) {
+          preferredColumn = null; verticalFocus = null;
+          var anchor = wheelAnchor(wheel, current);
+          if (anchor) { A.setFocus(anchor); return true; }
+        }
+        var pos = positions.get(current);
+        if (!pos) { if (rows.length) A.setFocus(rows[0].nodes[0]); return true; }
+        var horizontal = direction === 'left' || direction === 'right';
+        var step = direction === 'left' || direction === 'up' ? -1 : 1;
+        var group = rows[pos.row], target;
+        if (horizontal) {
+          preferredColumn = null; verticalFocus = null;
+          target = group.nodes[pos.col + step];
+        } else {
+          var next = rows[pos.row + step];
+          if (next) {
+            if (group.header) target = next.nodes[0];
+            else if (group.rail && next.rail) target = atX(next, centerX(current));
+            else {
+              if (current !== verticalFocus || preferredColumn === null || next.rail || group.rail) preferredColumn = pos.col;
+              target = next.nodes[Math.min(preferredColumn, (next.tiles || next.nodes).length - 1)];
+            }
+            verticalFocus = target;
+          }
+        }
+        if (target) A.setFocus(target);
+        return true;
+      }
+    };
+  }
+
   function api(action, params) {
     if (A.watchedRequest) return A.watchedRequest(action, params);
     return A.api('/watched/' + action, Object.assign({ localKey: window.auroraLocalKey }, params), 24000);
@@ -15,41 +100,67 @@
   }
 
   // Each catalog page is a launcher layer. BACK restores its caller and the selected item.
-  function page(title, load, draw, search) {
-    var box = el('div', 'full watchedPage'), bar = el('div', 'watchedHeading');
-    var wrap = el('div', 'gridWrap'), list = el('div', 'rows'), layer;
-    bar.appendChild(el('h2', '', title));
-    if (search) bar.appendChild(button('btn', 'Search', function () {
-      A.askText('Search Watched', '', function (query) {
+  function page(title, load, draw, home) {
+    var box = el('div', 'full watchedPage streamSurface' + (home ? ' streamHome' : ''));
+    var bar = el('header', 'watchedHeading'), wrap = el('div', 'gridWrap streamViewport');
+    var list = el('div', 'rows streamRows'), layer;
+    var brand = el('div', 'streamBrand'), mark = el('span', 'streamMark');
+    mark.setAttribute('aria-hidden', 'true');
+    brand.appendChild(mark);
+    brand.appendChild(el('h2', '', title));
+    bar.appendChild(brand);
+    var controls = el('nav', 'streamHeaderActions');
+    controls.setAttribute('aria-label', 'Streaming navigation');
+    if (home) controls.appendChild(button('btn streamSearchButton', 'Search', function () {
+      A.askText('Search Aurora Streaming', '', function (query) {
         page('Results for “' + query + '”', function () { return api('search', { query: query }); }, posters);
       }, 100);
+      var search = A.topLayer();
+      if (search && search !== layer) search.el.classList.add('streamSurface', 'streamSearch');
     }));
-    bar.appendChild(button('btn', 'Back', function () { A.popLayer(layer); }));
+    controls.appendChild(button('btn', 'Back', function () { A.popLayer(layer); }));
+    bar.appendChild(controls);
     box.appendChild(bar); wrap.appendChild(list); box.appendChild(wrap);
-    layer = A.pushLayer({ el: box, onKey: function (dir) {
-      var focus = A.S.focus, rail = focus && focus.closest('.watchedRail');
-      if (!rail || (dir !== 'left' && dir !== 'right')) return false;
-      var next = dir === 'left' ? focus.previousElementSibling : focus.nextElementSibling;
-      if (next) A.setFocus(next);
-      return true;
-    } });
+    var nav = streamNavigation(wrap), header = { nodes: Array.prototype.slice.call(controls.children), header: true };
+    function mapContent() {
+      var groups = [header];
+      if (home && list.classList.contains('watchedShelves')) {
+        var featured = list.querySelector('.watchedFeature');
+        if (featured) groups.push({ nodes: Array.prototype.slice.call(featured.querySelectorAll('.f')) });
+        Array.prototype.forEach.call(list.querySelectorAll('.watchedShelf'), function (shelf) {
+          var rail = shelf.querySelector('.watchedRail');
+          var tiles = Array.prototype.slice.call(rail.children);
+          groups.push({ rail: rail, tiles: tiles, nodes: tiles.concat(shelf.querySelector('.watchedShelfHeading .f')) });
+        });
+      } else {
+        var nodes = Array.prototype.slice.call(list.querySelectorAll('.f'));
+        var columns = list.classList.contains('streamResults') ?
+          Number(getComputedStyle(list).getPropertyValue('--stream-columns')) || 1 : 1;
+        for (var i = 0; i < nodes.length; i += columns) groups.push({ nodes: nodes.slice(i, i + columns) });
+      }
+      nav.setRows(groups);
+    }
+    layer = A.pushLayer({ el: box, onKey: nav.onKey, onFocus: nav.onFocus, onClose: nav.onClose });
     function refresh() {
       list.textContent = 'Loading…';
+      nav.setRows([header]);
       if (A.topLayer() === layer) A.setFocus(bar.querySelector('.f'));
       Promise.resolve().then(load).then(function (result) {
         if (!box.isConnected) return;
         list.textContent = '';
         draw(list, result);
+        mapContent();
         if (!list.children.length) list.textContent = 'No results.';
         if (A.topLayer() === layer && A.S.focus === bar.querySelector('.f') && list.querySelector('.f')) {
           A.setFocus(list.querySelector('.f'));
         }
       }).catch(function (err) {
         if (!box.isConnected) return;
-        list.className = 'rows';
+        list.className = 'rows streamRows streamFailure';
         list.textContent = errorText(err);
         var retry = button('btn', 'Try again', refresh);
         list.appendChild(retry);
+        mapContent();
         if (A.topLayer() === layer) A.setFocus(retry);
       });
     }
@@ -61,18 +172,22 @@
     else play(item.title, { type: 'movie', id: item.id });
   }
   function poster(item) {
-      var card = button('poster', undefined, function () { openTitle(item); });
-      var pic = el('div', 'pPic');
-      if (item.poster) {
-        var image = el('img'); image.alt = ''; image.loading = 'lazy'; image.decoding = 'async'; image.src = item.poster;
-        pic.appendChild(image);
-      }
-      card.appendChild(pic); card.appendChild(el('div', 'pName', item.title));
-      card.appendChild(el('div', 'pSub', [item.type === 'tv' ? 'Series' : 'Movie', item.year].filter(Boolean).join(' · ')));
-      return card;
+    var card = button('poster streamPoster', undefined, function () { openTitle(item); });
+    var pic = el('div', 'pPic');
+    function noArt() { pic.appendChild(el('span', 'streamLetter', item.title.charAt(0))); }
+    if (item.poster) {
+      var image = el('img'); image.alt = ''; image.loading = 'lazy'; image.decoding = 'async';
+      image.onerror = function () { image.remove(); noArt(); };
+      image.src = item.poster;
+      pic.appendChild(image);
+    } else noArt();
+    card.appendChild(pic); card.appendChild(el('div', 'pName', item.title));
+    card.appendChild(el('div', 'pSub', titleMeta(item)));
+    return card;
   }
+  function titleMeta(item) { return [item.type === 'tv' ? 'Series' : 'Movie', item.year].filter(Boolean).join(' · '); }
   function posters(list, data) {
-    list.className = 'grid posters';
+    list.className = 'grid posters streamResults';
     data.items.forEach(function (item) { list.appendChild(poster(item)); });
   }
   function seasons(item) {
@@ -98,22 +213,48 @@
       if (result.more) list.appendChild(button('row', 'More episodes', function () { episodes(item, season, number + 1); }));
     });
   }
+
+  function feature(items) {
+    var frame = el('section', 'watchedFeature'), index = 0;
+    var banner = el('img', 'streamHeroArt');
+    banner.alt = ''; banner.decoding = 'async';
+    var text = el('div', 'watchedFeatureText'), meta = el('div', 'streamHeroMeta');
+    var name = el('h3'), description = el('p'), actions = el('div', 'streamHeroActions');
+    var launch = button('btn streamPrimary', 'Play', function () { openTitle(items[index]); });
+    text.appendChild(meta); text.appendChild(name); text.appendChild(description); text.appendChild(actions);
+    actions.appendChild(launch);
+    frame.appendChild(banner); frame.appendChild(text);
+    function show(step) {
+      index = (index + step + items.length) % items.length;
+      var item = items[index], art = item.backdrop || item.poster;
+      banner.hidden = !art;
+      if (art) banner.src = art;
+      else banner.removeAttribute('src');
+      name.textContent = item.title; meta.textContent = titleMeta(item);
+      description.textContent = item.overview || ''; description.hidden = !item.overview;
+      launch.textContent = item.type === 'tv' ? 'View episodes' : 'Play';
+      if (counter) counter.textContent = (index + 1) + ' / ' + items.length;
+    }
+    var counter;
+    if (items.length > 1) {
+      var pager = el('div', 'streamHeroPager');
+      var previous = button('btn', '‹', function () { show(-1); });
+      var next = button('btn', '›', function () { show(1); });
+      previous.setAttribute('aria-label', 'Previous featured title');
+      next.setAttribute('aria-label', 'Next featured title');
+      counter = el('span', 'streamHeroCounter');
+      counter.setAttribute('aria-live', 'polite');
+      pager.appendChild(previous); pager.appendChild(counter); pager.appendChild(next);
+      frame.appendChild(pager);
+    }
+    show(0);
+    return frame;
+  }
+
   A.hooks.watched = function () {
-    page('Watched', function () { return api('home'); }, function (list, home) {
+    page('Aurora Streaming', function () { return api('home'); }, function (list, home) {
       list.className = 'watchedShelves';
-      var hero = home.hero && home.hero[0];
-      if (hero) {
-        var feature = el('section', 'watchedFeature');
-        if (hero.backdrop) {
-          var banner = el('img'); banner.src = hero.backdrop; banner.alt = ''; banner.decoding = 'async';
-          feature.appendChild(banner);
-        }
-        var text = el('div', 'watchedFeatureText');
-        text.appendChild(el('h3', '', hero.title));
-        if (hero.overview) text.appendChild(el('p', '', hero.overview));
-        text.appendChild(button('btn', hero.type === 'tv' ? 'View episodes' : 'Play', function () { openTitle(hero); }));
-        feature.appendChild(text); list.appendChild(feature);
-      }
+      if (home.hero && home.hero.length) list.appendChild(feature(home.hero.slice(0, 4)));
       home.rails.forEach(function (rail) {
         var section = el('section', 'watchedShelf'), tiles = el('div', 'watchedRail');
         var heading = el('div', 'watchedShelfHeading');
@@ -126,7 +267,7 @@
   };
 
   function play(title, target, nextEpisode) {
-    var box = el('div', 'full plexPlayer watchedPlayer'), video = el('video'), bar = el('div', 'pBar');
+    var box = el('div', 'full plexPlayer watchedPlayer streamSurface'), video = el('video'), bar = el('div', 'pBar');
     var status = el('div', 'pState'), actions = el('div', 'pActions'), times = el('div', 'pTimes');
     var timeline = el('input', 'wScrub f');
     timeline.type = 'range'; timeline.min = 0; timeline.max = 0; timeline.step = 1;
@@ -158,6 +299,7 @@
       var end = live ? (ranges.length ? ranges.end(ranges.length - 1) : 0) : video.duration;
       timeline.min = Math.floor(start); timeline.max = Math.ceil(end);
       timeline.value = Math.max(start, Math.min(end, Math.floor(position || 0)));
+      timeline.style.setProperty('--stream-progress', (end > start ? Math.max(0, Math.min(100, (position - start) / (end - start) * 100)) : 0) + '%');
       times.textContent = clock(position) + ' / ' + (live && end ? 'Live' : clock(end));
       toggle.textContent = failed ? 'Retry' : video.paused ? 'Play' : 'Pause';
     }
@@ -258,7 +400,7 @@
       }).then(function () { resolving = false; });
     }
     function menu(name, rows, selected) {
-      var panel = el('div', 'panel pSettings watchedOptions'), wrap = el('div', 'gridWrap pSettingsWrap');
+      var panel = el('div', 'panel pSettings watchedOptions streamSurface'), wrap = el('div', 'gridWrap pSettingsWrap streamViewport');
       var list = el('div', 'rows'), dialog;
       panel.appendChild(el('h3', '', name)); wrap.appendChild(list); panel.appendChild(wrap);
       rows.forEach(function (item) {
@@ -271,7 +413,10 @@
       if (!rows.length) list.appendChild(el('p', 'help', 'This stream has no additional options.'));
       var back = button('row', 'Back', function () { A.popLayer(dialog); });
       list.appendChild(back);
-      dialog = A.pushLayer({ el: panel, first: '.current', keepBelow: true, onClose: reveal });
+      var nav = streamNavigation(wrap);
+      nav.setRows(Array.prototype.map.call(list.querySelectorAll('.f'), function (item) { return { nodes: [item] }; }));
+      dialog = A.pushLayer({ el: panel, first: '.current', keepBelow: true, onKey: nav.onKey, onFocus: nav.onFocus,
+        onClose: function () { nav.onClose(); reveal(); } });
     }
     function pick(name, options, selected, apply) {
       menu(name, options.map(function (item) {

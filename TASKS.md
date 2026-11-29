@@ -2,6 +2,28 @@
 
 Status: ✅ done and verified on the TV · 🟡 done in code, not deployed or not verified · 🔨 in progress · ⬜ not started · ⛔ declined
 
+## Deployed release Aurora 1.3
+
+- 🟡 Reworked wheel and D-pad scrolling across the catalog, search and playback settings in the launcher and standalone app.
+- 🟡 Exercised a 16-shelf catalog with rapid wheel and key input, focus restoration and reduced motion. Live desktop
+  playback, seeking and the Settings gear passed in both entry points.
+- ✅ Verified all three `1.18.0` packages and matching installed motion scripts. HDMI 3 remained in front.
+
+## Rudy theme
+
+- ✅ Captured the current appearance, copied the UHD wallpaper, deployed under the existing `1.17.0` package version, and
+  selected Rudy. Verified the saved settings and identical UHD image on the TV.
+- 🟡 Added long-press copying from Aurora or Liquid Glass. Desktop remote-style navigation verified the picker and
+  confirmed Rudy kept its snapshot settings after copying.
+- ✅ Ran the read-only TV audit after deployment and recorded the privacy settings, running services, and public-socket sample.
+
+## Deployed release Aurora 1.2
+
+- 🟡 Redesigned the launcher and standalone streaming catalog and player with featured titles, poster rows and streamlined controls.
+- 🟡 Hid native scrollbars on the catalog, searches and playback settings. Desktop checks covered programmatic wheel scrolling and D-pad focus.
+- 🟡 Added independent Aurora, Liquid Glass and Midnight Cinema streaming themes and a Match overall theme setting.
+- ✅ Verified all three `1.17.0` packages and matching streaming stylesheets on the TV. HDMI 3 remained in front.
+
 ## Aurora 1.1 checkpoint
 
 - 🟡 Added Live TV as an OS Settings TV-tab target. Desktop testing checked the native app ID.

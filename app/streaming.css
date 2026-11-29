@@ -1,0 +1,392 @@
+/* Aurora Streaming is shared by the TV tab and the standalone webOS package. */
+body {
+  --stream-bg: #080e1c;
+  --stream-page: radial-gradient(ellipse at 91% 4%, #153054 0%, transparent 53%), #080e1c;
+  --stream-hero: #0a1528;
+  --stream-veil: rgba(10, 21, 40, .82);
+  --stream-panel: linear-gradient(145deg, #1b2f48, #101a2c 72%);
+  --stream-header: rgba(8, 14, 28, .95);
+  --stream-text: #f5f9ff;
+  --stream-muted: #b5c5dd;
+  --stream-accent: #92eaff;
+  --stream-accent-ink: #0b2541;
+  --stream-line: #a9d9ff3b;
+  --stream-action: #d1e8ff17;
+  --stream-focus: #ecfaff;
+  --stream-radius: 24px;
+  --stream-card: 204px;
+  --stream-hero-radius: 30px;
+}
+body[data-streaming-theme="glass"] {
+  --stream-bg: #152239;
+  --stream-page: radial-gradient(ellipse at 15% -12%, #36748c 0%, transparent 53%),
+    radial-gradient(ellipse at 100% 75%, #47366c 0%, transparent 54%), #111b30;
+  --stream-hero: #14243a;
+  --stream-veil: rgba(21, 35, 57, .76);
+  --stream-panel: linear-gradient(146deg, #425f82f0, #1b2945f5 63%, #2d294bf7);
+  --stream-frost: linear-gradient(150deg, #567fa2bd, #1c2f4ce5 60%, #30274bdd);
+  --stream-header: linear-gradient(100deg, #273e57f1, #202844f1 56%, #303358f4);
+  --stream-muted: #d3e2f6;
+  --stream-accent: #e1f7ff;
+  --stream-accent-ink: #112e46;
+  --stream-line: #d5edff63;
+  --stream-action: #ddeeff24;
+  --stream-focus: #f4faff;
+  --stream-radius: 32px;
+  --stream-hero-radius: 38px;
+}
+body[data-streaming-theme="cinema"] {
+  --stream-bg: #0d0b10;
+  --stream-page: radial-gradient(ellipse at 85% -4%, #321523 0%, transparent 48%), #100e14;
+  --stream-hero: #120e15;
+  --stream-veil: rgba(18, 14, 21, .84);
+  --stream-panel: linear-gradient(148deg, #31232d, #16121a 68%);
+  --stream-header: rgba(19, 14, 21, .96);
+  --stream-muted: #ded0d9;
+  --stream-accent: #ff8291;
+  --stream-accent-ink: #2a0b15;
+  --stream-line: #ff9bb63d;
+  --stream-action: #ffe5f11a;
+  --stream-focus: #fff1f5;
+  --stream-radius: 14px;
+  --stream-card: 214px;
+  --stream-hero-radius: 18px;
+}
+
+.streamingApp, #layers .watchedPlayer { background-color: #080b13; }
+#layers .watchedPage {
+  padding: 0;
+  color: var(--stream-text);
+  background: var(--stream-page);
+}
+
+#layers .streamViewport,
+#layers .watchedRail {
+  overflow: hidden;
+  overscroll-behavior: contain;
+  scroll-behavior: auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+#layers .streamViewport::-webkit-scrollbar,
+#layers .watchedRail::-webkit-scrollbar,
+#layers .streamSurface::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+#layers .streamSurface [hidden] { display: none !important; }
+#layers .watchedPage .streamViewport { inset: 112px 0 0; }
+
+.watchedHeading {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 112px;
+  padding: 0 90px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 36px;
+  border-bottom: 1px solid var(--stream-line);
+  background: var(--stream-header);
+}
+.streamBrand, .streamHeaderActions, .streamHeroActions, .streamHeroPager {
+  display: flex;
+  align-items: center;
+}
+.streamBrand { min-width: 0; gap: 18px; }
+.watchedHeading .streamBrand h2 {
+  color: var(--stream-text);
+  font-size: 31px;
+  font-weight: 620;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.streamMark {
+  width: 38px;
+  height: 38px;
+  flex: none;
+  border-radius: 12px;
+  border: 1px solid var(--stream-line);
+  background: linear-gradient(140deg, #ffffff26, transparent 72%), var(--stream-panel);
+  box-shadow: inset 0 1px #ffffff38;
+  position: relative;
+}
+.streamMark::before {
+  content: "";
+  position: absolute;
+  inset: 9px 10px;
+  border: 2px solid var(--stream-accent);
+  border-radius: 50% 50% 42% 42%;
+  transform: rotate(-26deg);
+  box-shadow: 0 0 8px var(--stream-line);
+}
+.streamHeaderActions { flex: none; gap: 10px; }
+#layers .streamSurface .btn,
+#layers .streamSurface .row,
+#layers .streamSearch .key {
+  color: var(--stream-text);
+  background: var(--stream-action);
+  border: 1px solid var(--stream-line);
+  font-family: inherit;
+}
+#layers .streamHeaderActions .btn, #layers .watchedShelfHeading .btn {
+  height: 46px;
+  line-height: 44px;
+  padding: 0 22px;
+  text-align: center;
+  font-size: 19px;
+}
+#layers .streamSurface .btn.focus,
+#layers .streamSurface .row.focus,
+#layers .streamSearch .key.focus,
+#layers .streamSearch input.focus {
+  color: var(--stream-accent-ink);
+  background: var(--stream-focus);
+  border-color: var(--stream-focus);
+  box-shadow: 0 0 0 2px var(--stream-focus), 0 6px 24px #0007;
+}
+
+.watchedShelves { padding: 18px 88px 56px; }
+.watchedFeature {
+  min-height: 485px;
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  isolation: isolate;
+  overflow: hidden;
+  border: 1px solid var(--stream-line);
+  border-radius: var(--stream-hero-radius);
+  background: var(--stream-hero);
+}
+.streamHeroArt {
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 86%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center 32%;
+  z-index: -2;
+}
+.watchedFeature::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  background: linear-gradient(90deg, var(--stream-hero) 5%, var(--stream-veil) 32%, transparent 82%),
+    linear-gradient(0deg, var(--stream-veil), transparent 54%);
+}
+.watchedFeatureText {
+  width: 860px;
+  max-width: 63%;
+  padding: 38px 55px 48px;
+}
+.streamHeroMeta {
+  color: var(--stream-accent);
+  font-size: 20px;
+  font-weight: 570;
+  letter-spacing: .02em;
+  margin-bottom: 13px;
+}
+.watchedFeatureText h3 {
+  font-size: 68px;
+  font-weight: 700;
+  letter-spacing: -.035em;
+  line-height: 1.02;
+  margin-bottom: 18px;
+}
+.watchedFeatureText p {
+  max-width: 670px;
+  color: var(--stream-muted);
+  font-size: 24px;
+  line-height: 1.4;
+  margin-bottom: 24px;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+}
+#layers .streamSurface .streamPrimary {
+  color: var(--stream-accent-ink);
+  background: var(--stream-accent);
+  border-color: var(--stream-accent);
+  font-weight: 650;
+  min-width: 134px;
+  text-align: center;
+  line-height: 54px;
+}
+.streamHeroPager {
+  position: absolute;
+  right: 26px;
+  bottom: 26px;
+  gap: 12px;
+  padding: 6px;
+  border-radius: 100px;
+  border: 1px solid var(--stream-line);
+  background: var(--stream-header);
+}
+#layers .streamHeroPager .btn {
+  width: 42px;
+  height: 42px;
+  line-height: 38px;
+  padding: 0;
+  font-size: 30px;
+  text-align: center;
+}
+.streamHeroCounter {
+  color: var(--stream-muted);
+  min-width: 42px;
+  text-align: center;
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+}
+.watchedShelf { margin-top: 27px; }
+.watchedShelfHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  margin: 0 0 8px;
+}
+.watchedShelfHeading h3 {
+  margin: 0;
+  font-size: 31px;
+  font-weight: 630;
+  letter-spacing: -.018em;
+}
+#layers .watchedRail {
+  position: relative;
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: var(--stream-card);
+  gap: 18px;
+  margin: 0 -8px;
+  padding: 8px;
+}
+#layers .streamPoster {
+  min-width: 0;
+  padding: 0;
+  color: var(--stream-text);
+  border: 0;
+  background: transparent;
+  text-align: left;
+}
+#layers .streamPoster .pPic {
+  height: auto;
+  aspect-ratio: 2 / 3;
+  border: 1px solid var(--stream-line);
+  border-radius: var(--stream-radius);
+  background: var(--stream-panel);
+}
+#layers .streamPoster.focus .pPic {
+  transform: none;
+  box-shadow: none;
+}
+#layers .streamPoster .pPic::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border: 4px solid var(--stream-focus);
+  border-radius: inherit;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .12s ease-out;
+}
+#layers .streamPoster.focus .pPic::after { opacity: 1; }
+.streamLetter { color: var(--stream-muted); font-size: 52px; }
+#layers .streamPoster .pName, #layers .streamPoster .pSub {
+  text-align: left;
+  margin-left: 3px;
+}
+#layers .streamPoster .pName { font-size: 19px; color: var(--stream-text); }
+#layers .streamPoster .pSub { font-size: 16px; color: var(--stream-muted); opacity: .85; height: 22px; }
+
+#layers .streamResults {
+  --stream-columns: 8;
+  grid-template-columns: repeat(var(--stream-columns),minmax(0,1fr));
+  padding: 26px 90px 50px;
+}
+#layers .streamRows {
+  max-width: 1420px;
+  margin: 0 auto;
+  padding: 24px 90px 45px;
+  color: var(--stream-muted);
+  font-size: 22px;
+}
+#layers .streamFailure .btn { align-self: flex-start; margin-top: 8px; }
+#layers .streamRows .row { min-height: 65px; }
+#layers .streamSearch .dialog { background: var(--stream-panel); border-color: var(--stream-line);
+  backdrop-filter: none; -webkit-backdrop-filter: none; }
+#layers .streamSearch .field { border: 1px solid var(--stream-line); }
+
+#layers .watchedPlayer .pBar {
+  inset: auto 84px 32px;
+  padding: 24px 38px 29px;
+  border: 1px solid var(--stream-line);
+  border-radius: var(--stream-radius);
+  color: var(--stream-text);
+  background: var(--stream-panel);
+  box-shadow: 0 16px 45px #0006;
+}
+#layers .watchedPlayer .pTitle { font-size: 33px; font-weight: 620; margin-bottom: 8px; }
+#layers .watchedPlayer .pState, #layers .watchedPlayer .pTimes { color: var(--stream-muted); }
+#layers .watchedPlayer .pActions { align-items: center; flex-wrap: nowrap; margin-top: 12px; }
+#layers .watchedPlayer .pActions .btn { flex: none; font-size: 19px; line-height: 54px; }
+#layers .watchedPlayer .wGear { margin-left: auto; }
+#layers .watchedPlayer .wScrub {
+  display: block;
+  width: 100%;
+  height: 28px;
+  outline: none;
+  appearance: none;
+  -webkit-appearance: none;
+  border: 0;
+  border-radius: 12px;
+  background: transparent;
+}
+.wScrub::-webkit-slider-runnable-track {
+  height: 6px;
+  border-radius: 100px;
+  background: linear-gradient(to right, var(--stream-accent) var(--stream-progress, 0%), #ffffff3a var(--stream-progress, 0%));
+}
+.wScrub::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 19px;
+  height: 19px;
+  margin-top: -6.5px;
+  border-radius: 50%;
+  background: var(--stream-accent);
+}
+#layers .watchedPlayer .wScrub.focus { outline: 2px solid var(--stream-focus); outline-offset: 2px; }
+#layers .watchedOptions {
+  inset: auto 84px 32px auto;
+  width: 516px;
+  min-height: 0;
+  height: 685px;
+  max-height: 850px;
+  border: 1px solid var(--stream-line);
+  border-radius: var(--stream-radius);
+  background: var(--stream-panel);
+  color: var(--stream-text);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+#layers .watchedOptions .streamViewport { inset: 76px 20px 18px; padding: 3px; }
+#layers .watchedOptions .rValue { opacity: .86; }
+#layers .watchedOptions .row.current { border-color: var(--stream-accent); }
+body[data-streaming-theme="glass"] #layers .watchedPlayer .pBar,
+body[data-streaming-theme="glass"] #layers .watchedOptions,
+body[data-streaming-theme="glass"] #layers .streamSearch .dialog {
+  background: var(--stream-frost);
+  box-shadow: inset 0 1px #edf8ff5c, 0 16px 50px #05102575;
+}
+body[data-streaming-theme="glass"] #layers .watchedOptions,
+body[data-streaming-theme="glass"] #layers .streamSearch .dialog {
+  backdrop-filter: blur(14px) saturate(1.24); -webkit-backdrop-filter: blur(14px) saturate(1.24);
+}
+body[data-streaming-theme="cinema"] .watchedFeatureText h3 { font-weight: 740; letter-spacing: -.048em; }
+body[data-streaming-theme="cinema"] #layers .streamHeroPager .btn { border-radius: 11px; }
+@media (prefers-reduced-motion: reduce) {
+  #layers .streamSurface, #layers .streamSurface .pBar, #layers .streamPoster .pPic::after { transition: none; }
+}

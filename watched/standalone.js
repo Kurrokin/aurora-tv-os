@@ -2,9 +2,27 @@
 (function () {
   'use strict';
   var layers = [], pending = new Set(), state = { focus: null };
-  fetch('http://127.0.0.1:7777/settings').then(function (response) { return response.json(); }).then(function (settings) {
-    document.body.dataset.overallTheme = settings.overallTheme === 'glass' ? 'glass' : 'aurora';
-  }).catch(function () {});
+  var cfg = {}, readId = 0;
+  try { Object.assign(cfg, JSON.parse(localStorage.getItem('aurora.streamingAppearance') || '{}')); } catch (_) {}
+  function launchParams() {
+    try { return JSON.parse((window.PalmSystem && window.PalmSystem.launchParams) || '{}') || {}; } catch (_) { return {}; }
+  }
+  function applyAppearance(settings) {
+    if (typeof settings.overallTheme === 'string') cfg.overallTheme = settings.overallTheme;
+    if (typeof settings.streamingTheme === 'string') cfg.streamingTheme = settings.streamingTheme;
+    if (typeof settings.rudyBase === 'string') cfg.rudyBase = settings.rudyBase;
+    try { localStorage.setItem('aurora.streamingAppearance', JSON.stringify(cfg)); } catch (_) {}
+    if (window.Aurora.hooks.streamingTheme) window.Aurora.hooks.streamingTheme(cfg);
+  }
+  function refreshAppearance(params) {
+    if (params) applyAppearance(params);
+    var id = ++readId;
+    fetch('http://127.0.0.1:7777/settings', { cache: 'no-store' }).then(function (response) {
+      if (response.ok) return response.json();
+    }).then(function (settings) {
+      if (settings && id === readId) applyAppearance(settings);
+    }).catch(function () {});
+  }
   function top() { return layers[layers.length - 1]; }
   function el(tag, cls, text) {
     var node = document.createElement(tag);
@@ -18,9 +36,15 @@
     return node;
   }
   function setFocus(node) {
-    if (!node) return;
+    if (!node || (state.focus === node && document.activeElement === node)) return;
     if (state.focus) state.focus.classList.remove('focus');
     state.focus = node; node.classList.add('focus');
+    var layer = top();
+    if (layer && layer.onFocus && layer.el.contains(node)) {
+      node.focus({ preventScroll: true });
+      layer.onFocus(node);
+      return;
+    }
     node.focus();
     node.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   }
@@ -111,6 +135,13 @@
     });
     setFocus(best);
   });
-  window.Aurora = { S: state, hooks: {}, el: el, button: button, pushLayer: pushLayer, popLayer: popLayer,
+  window.Aurora = { S: state, cfg: cfg, hooks: {}, el: el, button: button, pushLayer: pushLayer, popLayer: popLayer,
     topLayer: top, setFocus: setFocus, askText: askText, watchedRequest: watchedRequest };
+  refreshAppearance(launchParams());
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) refreshAppearance(); });
+  document.addEventListener('webOSRelaunch', function (event) {
+    var params = event.detail;
+    refreshAppearance(params && Object.keys(params).length ? params : launchParams());
+    if (window.PalmSystem && window.PalmSystem.activate) window.PalmSystem.activate();
+  });
 })();

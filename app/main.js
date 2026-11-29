@@ -680,6 +680,11 @@
   /* ------------------------------------------------------------ launching */
   // resolves true when webOS accepted the launch
   function tryLaunch(id, params) {
+    if (id === 'com.aurora.watched' && window.Aurora && window.Aurora.cfg) {
+      var appearance = window.Aurora.cfg;
+      params = Object.assign({ streamingTheme: appearance.streamingTheme,
+        overallTheme: appearance.overallTheme, rudyBase: appearance.rudyBase }, params || {});
+    }
     var viaLuna = function () {
       return luna('luna://com.webos.applicationManager/launch', { id: id, params: params || {} })
         .then(function (r) { return r.returnValue !== false; });
@@ -725,10 +730,13 @@
   /* ------------------------------------------------------------ focus */
   function setFocus(el) {
     if (wallpaperAdjusting && el !== $('ccWallpaperCycle')) adjustWallpaper(false);
+    var layer = topLayer(), custom = el && layer && layer.onFocus && layer.el.contains(el);
+    if (custom && S.focus === el) return;
     if (S.focus && S.focus !== el) S.focus.classList.remove('focus');
     S.focus = el || null;
     if (!el) return;
     el.classList.add('focus');
+    if (custom) { layer.onFocus(el); return; }
     var strip = el.closest('.hscroll');
     if (strip) {                                  // keep the focused card inside its horizontal row
       var left = el.offsetLeft, right = left + el.offsetWidth;
@@ -741,8 +749,7 @@
     $('focusTitle').textContent = inDock && el.dataset.app ? dockTitle(el.dataset.app) : '';
     if (inDock) scrollDock();
     var wrap = el.closest('.gridWrap');
-    if (el.closest('.watchedShelves')) el.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-    else if (wrap) {                                   // keep the focused grid item on screen
+    if (wrap) {                                        // keep the focused grid item on screen
       var top = el.offsetTop, bottom = top + el.offsetHeight;
       if (top - 24 < wrap.scrollTop) wrap.scrollTop = Math.max(0, top - 24);
       else if (bottom + 24 > wrap.scrollTop + wrap.clientHeight) wrap.scrollTop = bottom + 24 - wrap.clientHeight;

@@ -22,7 +22,7 @@
   /* ------------------------------------------------------------ settings */
   var DEFAULTS = { theme: 'glass', intro: false, notifications: true, dnd: false, profiles: null, activeProfile: 'p1', fwSpeed: 'slow',
     profilesOff: false, tvLaunchMode: 'watched', tvAppId: '', plexPlayer: 'aurora',
-    overallTheme: 'aurora', inputPickerTheme: 'overall', inputPickerSize: 'medium' };
+    overallTheme: 'aurora', inputPickerTheme: 'overall', inputPickerSize: 'medium', streamingTheme: 'overall' };
   // Profiles off: no profile circle next to the clock, no profile button in the control center
   function applyProfiles() { document.body.classList.toggle('noProfiles', !!cfg.profilesOff); }
   var cfg = Object.assign({}, DEFAULTS, A.load('settings', {}));
@@ -43,12 +43,17 @@
   /* ------------------------------------------------------------ themes */
   var THEMES = { classic: 'Classic', glass: 'Glass' };
   var OVERALL_THEMES = { aurora: 'Aurora', glass: 'Liquid Glass' };
+  var STREAMING_THEMES = { overall: 'Match overall theme', aurora: 'Aurora', glass: 'Liquid Glass', cinema: 'Midnight Cinema' };
   var PICKER_THEMES = { overall: 'Match overall theme', regular: 'Regular', aurora: 'Aurora', glass: 'Liquid Glass' };
   var PICKER_SIZES = { small: 'Small', medium: 'Medium', large: 'Large' };
+  function overallBase() {
+    return (cfg.overallTheme === 'rudy' ? cfg.rudyBase : cfg.overallTheme) === 'glass' ? 'glass' : 'aurora';
+  }
   function applyTheme(name) {
     if (!THEMES[name]) name = 'classic';
-    var overall = cfg.overallTheme === 'glass' ? 'glass' : 'aurora';
+    var overall = overallBase();
     document.body.dataset.overallTheme = overall;
+    if (hooks.streamingTheme) hooks.streamingTheme(cfg);
     if (overall === 'glass') name = 'glass';
     var changed = S.theme !== name;
     S.theme = name;
@@ -464,7 +469,7 @@
     var p = scrollPanel(manage ? 'Manage inputs' : 'Inputs'), L, loading = !S.inputs.length, refreshTimer, drawnInputs;
     if (!manage) {
       p.box.classList.add('inputPicker');
-      p.box.dataset.pickerTheme = cfg.inputPickerTheme !== 'overall' ? cfg.inputPickerTheme : cfg.overallTheme;
+      p.box.dataset.pickerTheme = cfg.inputPickerTheme !== 'overall' ? cfg.inputPickerTheme : overallBase();
       p.box.dataset.pickerSize = cfg.inputPickerSize;
     }
     function draw(focus) {
@@ -925,7 +930,7 @@
       A.api('/reboot', {}).then(function () { A.toast('Restarting the TV…'); }).catch(A.needBackend);
     });
   }
-  function settingChoices(label, values, selected, change, hold) {
+  function settingChoices(label, values, selected, change, hold, help) {
     var p = listPanel(label), L;
     function close() { A.popLayer(L); }
     Object.keys(values).forEach(function (id) {
@@ -934,13 +939,22 @@
       if (id === selected) r.classList.add('current');
       p.list.appendChild(r);
     });
-    if (hold) p.box.appendChild(el('p', 'help', 'Hold OK on a theme to restore its default appearance.'));
+    if (help) p.box.appendChild(el('p', 'help', help));
     L = A.pushLayer({ el: p.box, first: '.current' });
   }
   function resetOption(label, run) {
     confirmBox('Reset ' + label + ' to defaults?', 'Reset', run);
   }
+  function chooseRudy(done, source) {
+    ++revision;
+    var body = source ? { rudySource: source } : { overallTheme: 'rudy' };
+    settingWrites = settingWrites.then(function () { return A.api('/settings', body, 15000); }).then(function (remote) {
+      applyRemoteSettings(remote);
+      done();
+    }).catch(function () { A.toast('Could not restore Rudy'); });
+  }
   function resetAppearance(id, done) {
+    if (id === 'rudy') return confirmBox('Restore Rudy’s saved appearance?', 'Restore', function () { chooseRudy(done); });
     resetOption(OVERALL_THEMES[id] + ' appearance', function () {
       save({ overallTheme: id, theme: DEFAULTS.theme, inputPickerTheme: DEFAULTS.inputPickerTheme,
         inputPickerSize: DEFAULTS.inputPickerSize, pcTheme: 'classic' });
@@ -1014,17 +1028,25 @@
       apps: 'apps', screensaver: 'spark', profiles: 'user', privacy: 'dnd', system: 'settings' };
     var pages = {
       appearance: function (draw) { return [
-        ['Overall theme', OVERALL_THEMES[cfg.overallTheme], function () {
-          settingChoices('Overall theme', OVERALL_THEMES, cfg.overallTheme, function (id) {
+        ['Overall theme', cfg.overallTheme === 'rudy' ? 'Rudy' : OVERALL_THEMES[cfg.overallTheme], function () {
+          var choices = cfg.rudyBase ? Object.assign({}, OVERALL_THEMES, { rudy: 'Rudy' }) : OVERALL_THEMES;
+          settingChoices('Overall theme', choices, cfg.overallTheme, function (id) {
+            if (id === 'rudy') return chooseRudy(function () { draw('Overall theme'); });
             save({ overallTheme: id }); applyTheme(cfg.theme); draw('Overall theme');
           }, function (id, close) {
+            if (id === 'rudy') {
+              settingChoices('Copy style to Rudy', OVERALL_THEMES, cfg.rudyBase, function (source) {
+                chooseRudy(function () { close(); draw('Overall theme'); }, source);
+              });
+              return;
+            }
             resetAppearance(id, function () { close(); draw('Overall theme'); });
-          });
+          }, cfg.rudyBase ? 'Hold OK on Rudy to copy a theme style.' : 'Hold OK on a theme to restore its default appearance.');
         }, function () { resetAppearance(DEFAULTS.overallTheme, function () { draw('Overall theme'); }); }],
         ['Restore default appearance', '›', function () {
           resetAppearance(cfg.overallTheme, function () { draw('Restore default appearance'); });
         }],
-        cfg.overallTheme !== 'glass' ? ['Home layout', THEMES[cfg.theme], function () {
+        overallBase() !== 'glass' ? ['Home layout', THEMES[cfg.theme], function () {
           settingChoices('Home layout', THEMES, cfg.theme, function (id) { setTheme(id); draw('Home layout'); });
         }, function () { resetOption('Home layout', function () { setTheme(DEFAULTS.theme); draw('Home layout'); }); }] : null,
         ['Weather location', (A.weatherPlace() || {}).city || '', function () {
@@ -1063,6 +1085,17 @@
         ['TV tab', cfg.tvLaunchMode === 'app' ? A.titleOf(cfg.tvAppId) :
           ({ browser: 'Browser', plxnative: 'PlxNative', livetv: 'Live TV' })[cfg.tvLaunchMode] || 'Watched in Aurora',
           function () { tvTargetPanel(function () { draw('TV tab'); }); }],
+        ['Streaming theme', STREAMING_THEMES[cfg.streamingTheme], function () {
+          settingChoices('Streaming theme', STREAMING_THEMES, cfg.streamingTheme, function (id) {
+            save({ streamingTheme: id });
+            if (hooks.streamingTheme) hooks.streamingTheme(cfg);
+            draw('Streaming theme');
+          });
+        }, function () { resetOption('Streaming theme', function () {
+          save({ streamingTheme: DEFAULTS.streamingTheme });
+          if (hooks.streamingTheme) hooks.streamingTheme(cfg);
+          draw('Streaming theme');
+        }); }],
         ['Search & Cinema Mode', tmdb, function () { A.toast('Save your TMDB key as tv/tmdb.key, then deploy'); }]
       ]; },
       pc: function (draw) { return [
@@ -1088,7 +1121,7 @@
       privacy: function () { return [['Privacy & ads', '›', function () { if (hooks.privacy) hooks.privacy(); }]]; },
       system: function () { return [
         ['TV settings', '›', function () { A.launchFirst(['com.palm.app.settings'], 'Settings'); }],
-        ['Aurora version', '1.1', function () { A.toast('Aurora 1.1'); }]
+        ['Aurora version', '1.3', function () { A.toast('Aurora 1.3'); }]
       ]; }
     };
     function category(id) {
@@ -1231,23 +1264,25 @@
   A.renderTabs(cfg.headerHidden); A.renderInputs();
   paintAvatars(); paintDnd();
   if (!A.overlay) startIntro();
+  function applyRemoteSettings(remote) {
+    var updated = false;
+    Object.keys(remote || {}).forEach(function (k) {
+      if (k in dirty || JSON.stringify(cfg[k]) === JSON.stringify(remote[k])) return;
+      cfg[k] = remote[k]; updated = true;
+    });
+    if (!updated) return;
+    A.store('settings', cfg);
+    applyTheme(cfg.theme); paintAvatars(); paintDnd(); applyProfiles();
+    if (S.mode !== 'ccmove') applyCc();
+    A.renderTabs(cfg.headerHidden); A.renderInputs();
+    if (S.view === 'apps') A.renderAppGrid();
+    if (A.pcThemes) A.pcThemes.apply(cfg.pcTheme);
+    if (!cfg.intro) endIntro();
+  }
   function reloadSettings() {
     var startedAt = revision;
     return settingWrites.then(function () { return A.api('/settings'); }).then(function (remote) {
-      if (startedAt !== revision) return;
-      var updated = false;
-      Object.keys(remote || {}).forEach(function (k) {
-        if (k in dirty || JSON.stringify(cfg[k]) === JSON.stringify(remote[k])) return;
-        cfg[k] = remote[k]; updated = true;
-      });
-      if (!updated) return;
-      A.store('settings', cfg);
-      applyTheme(cfg.theme); paintAvatars(); paintDnd(); applyProfiles();
-      if (S.mode !== 'ccmove') applyCc();
-      A.renderTabs(cfg.headerHidden); A.renderInputs();
-      if (S.view === 'apps') A.renderAppGrid();
-      if (A.pcThemes) A.pcThemes.apply(cfg.pcTheme);
-      if (!cfg.intro) endIntro();
+      if (startedAt === revision) applyRemoteSettings(remote);
     }).catch(function () {});
   }
   reloadSettings();
