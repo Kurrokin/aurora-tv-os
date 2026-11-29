@@ -9,7 +9,8 @@ Status: ✅ done and verified on the TV · 🟡 done in code, not deployed or no
 - 🟡 Added Apps hide and restore, surfaced deletion for removable apps, and added **Close all** to Recently opened.
 - 🟡 Removed PC Home and Continue, and cleared background art from grouped Torrent episode lists.
 - 🟡 Reworked Watched seeking and remote navigation across the transport buttons. Desktop playback of *Metropolis* exercised both seek directions.
-- ⬜ Audit running TV services and outbound network activity after deployment.
+- ✅ Completed the read-only audit after the True 1.0 checkpoint. Confirmed the LG ACR and upload settings, checked
+  running services and boot scripts, and sampled internet sockets for 50 seconds. See the audit summary in HANDOFF.md.
 
 Releases below this checkpoint retain their original version numbers as beta builds.
 
