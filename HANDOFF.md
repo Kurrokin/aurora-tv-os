@@ -1,6 +1,6 @@
 # Handoff: Aurora TV OS
 
-_Last updated 2026-12-04 after deploying Aurora 2.0.1_
+_Last updated 2026-12-04 after deploying Aurora 2.0.2_
 
 This file tells whoever picks this up next (a person or an AI session) where things stand.
 **Read [RULES.md](RULES.md) first.** For current status, see [TASKS.md](TASKS.md). For how the parts
@@ -8,14 +8,31 @@ fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [R
 
 ## Where things stand (latest first)
 
-* **Aurora 2.0.1 is deployed. The pass after checkpoint 2.0 fixed 3 bugs and made 2 performance improvements.**
-  It repaired a saved daily wallpaper marker from an older release, fixed vertical reordering for mixed tile widths,
-  and kept a bar hidden with Green from reappearing when playback recovered. Quick Settings now retains shortcut
-  elements when settings are unchanged, and the player avoids redundant timeline and label writes.
-* **Verification.** All 39 Node test entries passed on the LG C4 and in webOS OSE 2.28.0 running in QEMU.
-  The repaired portable QEMU build boots the image. The guest's display compositor crashes on the tested virtual
-  graphics devices, so desktop Chromium covered the launcher and playback controls. The TV reports all three packages at 2.0.1 and served the
-  December 4 wallpaper after the upgrade. HDMI 3 stayed in front during deployment. The live 7 AM rollover and
+* **Aurora 2.0.2 is deployed.** All three packages report 2.0.2, the backend returned HTTP 200, and the installed
+  player, stylesheet and wallpaper scheduler matched the release files. HDMI 3 stayed in front. The Git checkpoint
+  remains `v2.0.0`.
+* **After checkpoint 2.0, Aurora fixed 4 bugs and made 2 performance improvements.** The 2.0.1 pass fixed the
+  saved daily wallpaper date, mixed-width tile reordering and the Green-hidden bar reopening after playback recovery.
+  It reduced DOM work in Quick Settings and the player. The 2.0.2 pass fixed the remaining pointer drag failure.
+* **TV seeking.** In webOS OSE 2.28.0, the 2.0.1 launcher stayed at
+  10 seconds after a forward drag and emitted no seek completion event. The fix captures the pointer, previews
+  during the drag and commits on release. The installed 2.0.2 emulator build passed **12 seeks** through pointer clicks
+  and drags, the ten-second buttons, and D-pad navigation. During playback, the forward button moved from **16.74 s
+  to 26.74 s**, and the backward button moved from **31.75 s to 21.75 s**.
+* **Emulator test method.** The installed app ran in the guest's Web App Manager after selecting the `wayland-egl`
+  compositor integration in the QEMU snapshot. A local catalog supplied a 106-second H.264 MP4. The native media element
+  emitted trusted `seeked` events and the media server served byte ranges. The emulated display did not independently
+  verify picture output. All 39 Node test entries also passed. [Qt Wayland compositor integration](https://doc.qt.io/qt-6/qtwaylandcompositor-index.html)
+* **Other checkpoint controls.** The installed webOS emulator app hid and restored the playback bar with Green.
+  The installed Quick Settings overlay saved Wi-Fi at full width and Picture mode at half width.
+  Simulated Luna and input-hook events verified that the Screensaver
+  shortcut closes the running saver. Clock-controlled tests covered 7 AM TV time and late regional feeds. The deployed
+  TV recorded the December 4 daily wallpaper and retained its separate selected wallpaper. A live 7 AM rollover and
+  the physical remote buttons remain unobserved.
+
+* **2.0.1 verification.** All 39 Node test entries passed on the LG C4 and in webOS OSE 2.28.0 running in QEMU.
+  Desktop Chromium covered the launcher and playback controls during that release. The TV reported all three packages at 2.0.1 and served the
+  December 4 wallpaper after that upgrade. HDMI 3 stayed in front during deployment. The live 7 AM rollover and
   physical remote input remain unobserved. [webOS OSE release](https://github.com/webosose/build-webos/releases/tag/v2.28.0)
 
 * **Checkpoint 2.0 was deployed.** All three Aurora packages reported version 2.0.0. The backend returned HTTP 200
