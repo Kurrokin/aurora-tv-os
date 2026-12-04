@@ -76,3 +76,32 @@ test('blocks stock Home only after an independently installed Aurora is availabl
   assert.equal((await h.blockStock()).alreadyBlocked, true);
   assert.equal(calls, 1);
 });
+
+test('blocks the Live TV app in the background and releases only its own block', async t => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'aurora-livetv-'));
+  const marker = path.join(base, 'live-tv-blocked-by-aurora');
+  t.after(() => { if (fs.existsSync(marker)) fs.unlinkSync(marker); fs.rmdirSync(base); });
+  let foreground = home.LIVE_TV, blocked = false;
+  const changes = [];
+  const h = home({
+    stageDir: path.join(base, 'home-app'),
+    luna: async (uri, body) => {
+      const method = uri.split('/').pop();
+      if (method === 'getForegroundAppInfo') return { returnValue: true, appId: foreground };
+      assert.equal(body.id, home.LIVE_TV);
+      if (method === 'getAppInfo') return blocked ? { returnValue: false, errorText: 'Invalid appId specified' } :
+        { returnValue: true, appInfo: { id: home.LIVE_TV } };
+      changes.push(method);
+      blocked = method === 'blockSystemApp';
+      return { returnValue: true };
+    }
+  });
+  assert.equal((await h.blockLiveTv(true)).deferred, true);
+  assert.equal((await h.blockLiveTv(false)).ok, true);
+  assert.deepEqual(changes, []);
+  foreground = 'com.webos.app.hdmi3';
+  assert.deepEqual(await h.blockLiveTv(true), { ok: true, blocked: true });
+  assert.equal((await h.blockLiveTv(true)).blocked, true);
+  assert.deepEqual(await h.blockLiveTv(false), { ok: true, blocked: false });
+  assert.deepEqual(changes, ['blockSystemApp', 'releaseBlockSystemApp']);
+});

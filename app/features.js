@@ -21,7 +21,7 @@
 
   /* ------------------------------------------------------------ settings */
   var DEFAULTS = { theme: 'glass', intro: false, notifications: true, dnd: false, profiles: null, activeProfile: 'p1', fwSpeed: 'slow',
-    profilesOff: false, tvLaunchMode: 'watched', tvAppId: '', plexPlayer: 'aurora',
+    profilesOff: false, tvLaunchMode: 'watched', tvAppId: '', pcAppearance: 'native',
     overallTheme: 'aurora', inputPickerTheme: 'overall', inputPickerSize: 'medium', streamingTheme: 'overall' };
   // Profiles off: no profile circle next to the clock, no profile button in the control center
   function applyProfiles() { document.body.classList.toggle('noProfiles', !!cfg.profilesOff); }
@@ -363,8 +363,13 @@
 
   /* ------------------------------------------------------------ which buttons the quick settings show */
   // Built-in buttons on / off, and app shortcuts (a button that opens the app). Saved as ccShown and ccApps.
+  function visibleCcButtons() {
+    if (!Array.isArray(cfg.ccShown)) return A.CC_DEFAULT;
+    if (cfg.ccFeatureButtonsManaged) return cfg.ccShown;
+    return cfg.ccShown.concat(A.CC_FEATURE_IDS.filter(function (id) { return cfg.ccShown.indexOf(id) < 0; }));
+  }
   function applyCc() {
-    A.renderCcRound(cfg.ccShown, cfg.ccApps);
+    A.renderCcRound(visibleCcButtons(), cfg.ccApps);
     A.renderCcGrid(cfg.ccGridShown);
     A.applyCcOrder(cfg.ccOrder);
     paintDnd();
@@ -400,13 +405,13 @@
     var p = scrollPanel('Quick settings buttons'), L;
     function draw(focusKey) {
       p.list.innerHTML = '';
-      var shown = cfg.ccShown || A.CC_DEFAULT, apps = cfg.ccApps || [];
+      var shown = visibleCcButtons(), apps = cfg.ccApps || [];
       var put = function (key, r) { r.dataset.k = key; p.list.appendChild(r); if (key === focusKey) A.setFocus(r); };
       A.CC_BUTTONS.forEach(function (b) {
         put(b[0], row(A.ccName(b[0]), shown.indexOf(b[0]) >= 0 ? 'On' : 'Off', function () {
           var s = shown.slice(), i = s.indexOf(b[0]);
           if (i >= 0) s.splice(i, 1); else s.push(b[0]);
-          save({ ccShown: s }); applyCc(); draw(b[0]);
+          save({ ccShown: s, ccFeatureButtonsManaged: true }); applyCc(); draw(b[0]);
         }));
       });
       apps.forEach(function (id) {
@@ -460,7 +465,7 @@
     if (/^app:/.test(act)) save({ ccApps: (cfg.ccApps || []).filter(function (x) { return x !== act.slice(4); }) });
     else if (A.CC_GRID_DEFAULT.indexOf(act) >= 0)
       save({ ccGridShown: (cfg.ccGridShown || A.CC_GRID_DEFAULT).filter(function (x) { return x !== act; }) });
-    else save({ ccShown: (cfg.ccShown || A.CC_DEFAULT).filter(function (x) { return x !== act; }) });
+    else save({ ccShown: visibleCcButtons().filter(function (x) { return x !== act; }), ccFeatureButtonsManaged: true });
     applyCc();
     A.setFocus(document.querySelector('#cc .ccRound .f') || document.querySelector('#cc .f'));
   };
@@ -534,58 +539,6 @@
     refresh();
   }
 
-  /* ------------------------------------------------------------ PC (Plex) libraries: order and names */
-  // Saved as plexLibs: {order: [keys], names: {key: name}}; 'ondeck' is Continue. Used by app/plex.js for its header.
-  A.orderLibs = function (list) {
-    var o = cfg.plexLibs || {}, order = Array.isArray(o.order) ? o.order : [], names = o.names || {};
-    return list.map(function (s, i) { return { key: s.key, title: names[s.key] || s.title, orig: s.title, type: s.type, i: i }; })
-      .sort(function (a, b) {
-        var x = order.indexOf(a.key), y = order.indexOf(b.key);
-        return (x < 0 ? 1e3 + a.i : x) - (y < 0 ? 1e3 + b.i : y);
-      });
-  };
-  function libsPanel() {
-    var p = scrollPanel('PC libraries'), L, libs = null;
-    var note = el('p', 'help', 'Loading…'); p.box.appendChild(note);
-    function store(list) {
-      save({ plexLibs: { order: list.map(function (x) { return x.key; }), names: (cfg.plexLibs && cfg.plexLibs.names) || {} } });
-      if (hooks.plexLibsChanged) hooks.plexLibsChanged();
-    }
-    function draw(focusKey) {
-      p.list.innerHTML = '';
-      var list = A.orderLibs(libs);
-      list.forEach(function (lib, i) {
-        var r = row(lib.title, i === 0 ? 'opens first' : '', function () {
-          A.showMenu(r, lib.title, [
-            { t: 'Rename', icon: A.UI.user, run: function () {
-              askText('Name for ' + lib.orig, '', function (n) {
-                var names = Object.assign({}, (cfg.plexLibs && cfg.plexLibs.names) || {}); names[lib.key] = n;
-                save({ plexLibs: { order: list.map(function (x) { return x.key; }), names: names } });
-                if (hooks.plexLibsChanged) hooks.plexLibsChanged(); draw(lib.key);
-              }, 24);
-            } },
-            { t: 'Move up', icon: A.UI.home, run: function () { if (i > 0) { list.splice(i - 1, 0, list.splice(i, 1)[0]); store(list); draw(lib.key); } } },
-            { t: 'Move down', icon: A.UI.apps, run: function () { if (i < list.length - 1) { list.splice(i + 1, 0, list.splice(i, 1)[0]); store(list); draw(lib.key); } } },
-            { t: 'Original name (' + lib.orig + ')', icon: A.UI.recent, run: function () {
-              var names = Object.assign({}, (cfg.plexLibs && cfg.plexLibs.names) || {}); delete names[lib.key];
-              save({ plexLibs: { order: list.map(function (x) { return x.key; }), names: names } });
-              if (hooks.plexLibsChanged) hooks.plexLibsChanged(); draw(lib.key);
-            } }
-          ]);
-        });
-        p.list.appendChild(r);
-        if (lib.key === focusKey) A.setFocus(r);
-      });
-      if (!focusKey && A.topLayer() === L) A.setFocus(p.list.querySelector('.f'));
-    }
-    L = A.pushLayer({ el: p.box });
-    A.api('/plex/sections', undefined, 25000).then(function (r) {
-      libs = r.sections || [];
-      note.textContent = 'OK on a library: rename it or move it';
-      draw();
-    }).catch(function () { note.textContent = 'The PC library did not answer'; });
-  }
-
   var volumePanel = function () {
     A.api('/volume').then(function (r) {
       if (typeof r.volume !== 'number') return A.toast('The TV did not report the volume');
@@ -618,20 +571,26 @@
       var start = new Date(Date.now() + (cur.minutesLeft || 30) * 60000);
       var h = start.getHours(), m = Math.ceil(start.getMinutes() / 5) * 5;
       if (m === 60) { m = 0; h = (h + 1) % 24; }
-      var col = 0, cols = cur.minutesLeft ? 3 : 2, L;
+      var col = 0, L;
       var p = listPanel('Turn off at', 'sleepPanel');
-      var wheel = button('wheel', undefined, function () {
-        if (col === 2) return apply(0);
-        apply(minutesUntil(h, m, new Date()));
-      });
+      var wheel = button('wheel', undefined, function () { apply(minutesUntil(h, m, new Date())); });
       var hours = el('div', 'wcol'), mins = el('div', 'wcol');
       var times = el('div', 'wtimes');
       times.appendChild(hours); times.appendChild(el('div', 'colon', ':')); times.appendChild(mins);
-      var left = el('div', 'wleft'), off = el('div', 'woff', 'Turn off the timer');
+      var left = el('div', 'wleft');
       wheel.appendChild(times); wheel.appendChild(left);
-      if (cur.minutesLeft) wheel.appendChild(off);
       p.list.appendChild(wheel);
-      p.box.appendChild(el('p', 'help', '▲ ▼ choose · ◀ ▶ hours / minutes · OK starts'));
+      var cancel = cur.minutesLeft ? row('Turn off the timer', '›', function () { apply(0); }) : null;
+      if (cancel) p.list.appendChild(cancel);
+      var power = row('Turn TV off now', '›', function () {
+        confirmBox('Turn off the TV now?', 'Turn off', function () {
+          A.api('/sleep', { powerOff: true }, 22000).then(function (reply) {
+            if (reply.ok) A.popLayer(L);
+          }).catch(function () { A.toast('The TV did not confirm power-off'); });
+        });
+      });
+      p.list.appendChild(power);
+      p.box.appendChild(el('p', 'help', '▲ ▼ change the time · ▶ after minutes reaches actions · OK starts the timer'));
       function column(node, value, step, mod, active) {
         node.innerHTML = '';
         [-2, -1, 0, 1, 2].forEach(function (i) {
@@ -641,7 +600,6 @@
       }
       function paint() {
         column(hours, h, 1, 24, col === 0); column(mins, m, 5, 60, col === 1);
-        off.classList.toggle('active', col === 2);
         left.textContent = 'Turns off in ' + spanText(minutesUntil(h, m, new Date()));
       }
       function apply(minutes) {
@@ -652,8 +610,15 @@
       }
       paint();
       L = A.pushLayer({ el: p.box, onKey: function (dir) {
+        if (S.focus !== wheel) {
+          if (dir !== 'left') return false;
+          A.setFocus(wheel); return true;
+        }
         if (dir === 'left') col = Math.max(0, col - 1);
-        else if (dir === 'right') col = Math.min(cols - 1, col + 1);
+        else if (dir === 'right') {
+          if (col === 1) { A.setFocus(cancel || power); return true; }
+          col = 1;
+        }
         else {
           var d = dir === 'up' ? -1 : 1;
           if (col === 0) h = (h + d + 24) % 24;
@@ -884,7 +849,7 @@
     }, 28);
   }
 
-  /* ------------------------------------------------------------ TV tab and PC player */
+  /* ------------------------------------------------------------ TV tab */
   function tvTargetPanel(after) {
     var p = listPanel('TV tab'), L;
     p.list.appendChild(row('Watched in Aurora', cfg.tvLaunchMode === 'watched' ? '✓' : '', function () {
@@ -893,12 +858,14 @@
     p.list.appendChild(row('Browser', cfg.tvLaunchMode === 'browser' ? '✓' : '', function () {
       save({ tvLaunchMode: 'browser' }); A.popLayer(L); after();
     }));
-    p.list.appendChild(row('PlxNative', cfg.tvLaunchMode === 'plxnative' ? '✓' : '›', function () {
+    p.list.appendChild(row('PlxNative', cfg.tvLaunchMode === 'plxnative' || cfg.tvLaunchMode === 'aurora-play' ? '✓' : '›', function () {
       save({ tvLaunchMode: 'plxnative' }); A.popLayer(L); after();
     }));
-    p.list.appendChild(row('Live TV', cfg.tvLaunchMode === 'livetv' ? '✓' : '', function () {
-      save({ tvLaunchMode: 'livetv' }); A.popLayer(L); after();
-    }));
+    if (cfg.blockLiveTv === false) {
+      p.list.appendChild(row('Live TV', cfg.tvLaunchMode === 'livetv' ? '✓' : '', function () {
+        save({ tvLaunchMode: 'livetv' }); A.popLayer(L); after();
+      }));
+    }
     p.list.appendChild(row('Installed app', cfg.tvLaunchMode === 'app' ? '✓' : '›', function () {
       var picker = scrollPanel('Choose an app for the TV tab'), apps = S.all.filter(function (app) {
         return !app.store && app.id !== 'com.webos.app.browser';
@@ -911,19 +878,10 @@
       });
       A.pushLayer({ el: picker.box });
     }));
-    var selected = { watched: 1, browser: 2, plxnative: 3, livetv: 4, app: 5 };
+    var selected = { watched: 1, browser: 2, 'aurora-play': 3, plxnative: 3, app: cfg.blockLiveTv === false ? 5 : 4 };
+    if (cfg.blockLiveTv === false) selected.livetv = 4;
     L = A.pushLayer({ el: p.box, first: '.row:nth-child(' + (selected[cfg.tvLaunchMode] || 1) + ')' });
   }
-  function plexPlayerPanel(after) {
-    var p = listPanel('PC player'), L;
-    [['aurora', 'Aurora player'], ['plxnative', 'PlxNative']].forEach(function (choice) {
-      p.list.appendChild(row(choice[1], cfg.plexPlayer === choice[0] ? '✓' : '', function () {
-        save({ plexPlayer: choice[0] }); A.popLayer(L); after();
-      }));
-    });
-    L = A.pushLayer({ el: p.box, first: cfg.plexPlayer === 'plxnative' ? '.row:nth-child(2)' : '.row' });
-  }
-
   /* ------------------------------------------------------------ Aurora settings */
   function restartTv() {
     confirmBox('Restart the TV now?', 'Restart', function () {
@@ -957,9 +915,8 @@
     if (id === 'rudy') return confirmBox('Restore Rudy’s saved appearance?', 'Restore', function () { chooseRudy(done); });
     resetOption(OVERALL_THEMES[id] + ' appearance', function () {
       save({ overallTheme: id, theme: DEFAULTS.theme, inputPickerTheme: DEFAULTS.inputPickerTheme,
-        inputPickerSize: DEFAULTS.inputPickerSize, pcTheme: 'classic' });
+        inputPickerSize: DEFAULTS.inputPickerSize });
       applyTheme(cfg.theme);
-      if (A.pcThemes) A.pcThemes.apply(cfg.pcTheme);
       rememberInProfile();
       done();
     });
@@ -1083,7 +1040,7 @@
       ]; },
       streaming: function (draw) { return [
         ['TV tab', cfg.tvLaunchMode === 'app' ? A.titleOf(cfg.tvAppId) :
-          ({ browser: 'Browser', plxnative: 'PlxNative', livetv: 'Live TV' })[cfg.tvLaunchMode] || 'Watched in Aurora',
+          ({ browser: 'Browser', 'aurora-play': 'PlxNative', plxnative: 'PlxNative', livetv: 'Live TV' })[cfg.tvLaunchMode] || 'Watched in Aurora',
           function () { tvTargetPanel(function () { draw('TV tab'); }); }],
         ['Streaming theme', STREAMING_THEMES[cfg.streamingTheme], function () {
           settingChoices('Streaming theme', STREAMING_THEMES, cfg.streamingTheme, function (id) {
@@ -1098,17 +1055,19 @@
         }); }],
         ['Search & Cinema Mode', tmdb, function () { A.toast('Save your TMDB key as tv/tmdb.key, then deploy'); }]
       ]; },
-      pc: function (draw) { return [
-        ['PC player', cfg.plexPlayer === 'plxnative' ? 'PlxNative' : 'Aurora player',
-          function () { plexPlayerPanel(function () { draw('PC player'); }); }],
-        A.pcThemes ? ['PC theme', A.pcThemes.label(), function () { A.pcThemes.pick(function (id) {
-          save({ pcTheme: id }); A.pcThemes.apply(id); draw('PC theme');
-        }); }, function () { resetOption('PC theme', function () {
-          save({ pcTheme: 'classic' }); A.pcThemes.apply(cfg.pcTheme); draw('PC theme');
-        }); }] : null,
-        hooks.plexPlayerPreferences ? ['PC playback defaults', '›', hooks.plexPlayerPreferences] : null,
-        ['PC libraries: order and names', '›', libsPanel]
-      ]; },
+      pc: function (draw) {
+        var themes = { aurora: 'Aurora Night', classic: 'Classic', native: 'Native Stage',
+          cinema: 'Home Theater', fusion: 'Cinema Mix', showcase: 'Showcase' };
+        var modes = { native: 'PlxNative', previous: (themes[cfg.pcTheme] || themes.classic) + ' (previous)' };
+        return [
+          ['PC appearance', modes[cfg.pcAppearance] || modes.native, function () {
+            settingChoices('PC appearance', modes, cfg.pcAppearance, function (mode) {
+              save({ pcAppearance: mode }); draw('PC appearance');
+            });
+          }],
+          ['Open PlxNative', '›', function () { A.openNativePlex(); }]
+        ];
+      },
       apps: function () { return [['Hidden apps', (cfg.hiddenLauncherApps || []).length || '›', hiddenAppsPanel]]; },
       screensaver: function (draw) { return [
         ['Screensaver starts after', ssLabel(ssSeconds()), function () { ssTimePanel(function () { draw('Screensaver starts after'); }); }],
@@ -1214,8 +1173,8 @@
         if (cfg.tvLaunchMode === 'app') cfg.tvLaunchMode = 'browser';
         cfg.tvAppId = '';
       }
-      if (id === 'com.beb.plxnative') cfg.plexPlayer = 'aurora';
-      if (id === 'com.beb.plxnative' && cfg.tvLaunchMode === 'plxnative') cfg.tvLaunchMode = 'watched';
+      if (id === 'com.beb.plxnative' && ['plxnative', 'aurora-play'].indexOf(cfg.tvLaunchMode) >= 0)
+        cfg.tvLaunchMode = 'watched';
       A.store('settings', cfg); applyCc();
     },
     profile: profilePanel,
@@ -1276,7 +1235,6 @@
     if (S.mode !== 'ccmove') applyCc();
     A.renderTabs(cfg.headerHidden); A.renderInputs();
     if (S.view === 'apps') A.renderAppGrid();
-    if (A.pcThemes) A.pcThemes.apply(cfg.pcTheme);
     if (!cfg.intro) endIntro();
   }
   function reloadSettings() {

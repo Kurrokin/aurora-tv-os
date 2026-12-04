@@ -22,6 +22,7 @@
 
 const LG_HOME = 'com.webos.app.home';
 const AURORA = 'com.aurora.launcher';
+const LIVE_TV = 'com.webos.app.livetv';
 const BLOCK_SCHEMA = '/etc/palm/schemas/sam/applicationManager.blockSystemApp.schema';
 
 function create(opts) {
@@ -46,7 +47,7 @@ function create(opts) {
     return { id: LG_HOME, version: version, vendor: 'Aurora', type: 'web', main: 'index.html', title: 'Aurora',
       icon: 'icon.png', largeIcon: 'largeIcon.png', iconColor: '#0a1430', bgColor: '#0a1430', resolution: '1920x1080',
       visible: false, transparent: true, supportQuickStart: true,
-      splashBackground: 'wallpaper-splash.png', spinnerOnLaunch: false,
+      splashBackground: 'wallpaper-splash.png', noSplashOnLaunch: true, spinnerOnLaunch: false,
       disableBackHistoryAPI: true, handlesRelaunch: true, appCategory: ['home'] };
   }
 
@@ -104,19 +105,22 @@ function create(opts) {
     }
     return forceParam;
   }
-  async function samCall(method) {
-    const p = { id: LG_HOME };
+  async function samCall(method, id = LG_HOME) {
+    const p = { id };
     if (method === 'blockSystemApp' && needsForce()) p.forceBlockSystemApp = false;
     const r = await luna('luna://com.webos.applicationManager/' + method, p, 8000);
     if (!(r && r.returnValue)) log(method, 'refused:', (r && r.errorText) || '?');
     return { ok: !!(r && r.returnValue), r: r };
+  }
+  function isBlocked(reply) {
+    return reply?.returnValue === false && /invalid appid|not exist|blocked/i.test(reply.errorText || '');
   }
   async function releaseHome(tries) {
     for (let i = 0; i < tries; i++) {
       if ((await samCall('releaseBlockSystemApp')).ok) return true;
       await sleep(1000);
     }
-    log('could not release Home: it stays blocked until released (the boot script releases it at every start)');
+    log('could not release Home: it stays blocked until SAM accepts a release request');
     return false;
   }
   // sam must have the release call before anything is blocked: a TV with the block and not the release keeps Home blocked
@@ -212,7 +216,7 @@ function create(opts) {
     if (wasMounted && !(await unmount())) return { ok: false, error: 'Could not detach the old Aurora mount' };
     if (wasMounted) await luna('luna://com.palm.webappmanager/killApp', { appId: LG_HOME });
     const current = await luna('luna://com.webos.applicationManager/getAppInfo', { id: LG_HOME });
-    const alreadyBlocked = current?.returnValue === false && /invalid appid|not exist|blocked/i.test(current.errorText || '');
+    const alreadyBlocked = isBlocked(current);
     if (!alreadyBlocked) {
       const result = await samCall('blockSystemApp');
       if (!result.ok || await samInfo()) {
@@ -228,14 +232,33 @@ function create(opts) {
   }
 
   const startupBackup = path.join(path.dirname(stageDir), 'lg-startup-before-aurora.json');
+  const liveTvMarker = path.join(path.dirname(stageDir), 'live-tv-blocked-by-aurora');
+  async function blockLiveTv(enabled) {
+    const sam = 'luna://com.webos.applicationManager/';
+    if (!enabled && !fs.existsSync(liveTvMarker)) return { ok: true, blocked: false };
+    const current = await luna(sam + 'getAppInfo', { id: LIVE_TV }, 3000);
+    if (!enabled) {
+      if (!current?.appInfo && !(await samCall('releaseBlockSystemApp', LIVE_TV)).ok) return { ok: false };
+      fs.unlinkSync(liveTvMarker);
+      return { ok: true, blocked: false };
+    }
+    if (isBlocked(current)) return { ok: true, blocked: true };
+    if (current?.appInfo?.id !== LIVE_TV) return { ok: false };
+    const foreground = await luna(sam + 'getForegroundAppInfo', {}, 3000);
+    if (foreground?.returnValue !== true || !foreground.appId || foreground.appId === LIVE_TV) return { ok: false, deferred: true };
+    fs.writeFileSync(liveTvMarker, '1\n', { mode: 0o600 });
+    const change = await samCall('blockSystemApp', LIVE_TV);
+    const verified = change.ok && isBlocked(await luna(sam + 'getAppInfo', { id: LIVE_TV }, 3000));
+    return { ok: verified, blocked: verified };
+  }
   const settingsService = 'luna://com.webos.settingsservice/';
-  async function preferRecentInput() {
+  async function preferRecentInput(preservePowerOnScreen = false) {
     const result = await luna(settingsService + 'getSystemSettings',
       { category: 'general', keys: ['homeAutoLaunch', 'powerOnScreen', 'checkHomeAutoLaunchValue'] });
     const old = result && result.settings || {};
     const change = {};
     if (old.homeAutoLaunch === 'on') change.homeAutoLaunch = 'off';
-    if (old.powerOnScreen === 'todays') change.powerOnScreen = 'liveTv';
+    if (!preservePowerOnScreen && old.powerOnScreen === 'todays') change.powerOnScreen = 'liveTv';
     if (!Object.keys(change).length) return { ok: !!(old.homeAutoLaunch || old.powerOnScreen), changed: false };
     let original;
     try { original = JSON.parse(fs.readFileSync(startupBackup, 'utf8')); }
@@ -264,11 +287,12 @@ function create(opts) {
 
   return { take: take, release: release, status: status, stage: stage, mounted: mounted, manifest: manifest,
     lgHomePids: lgHomePids, preferRecentInput: preferRecentInput, restoreStartup: restoreStartup,
-    blockStock: blockStock, unblockStock: unblockStock };
+    blockStock: blockStock, unblockStock: unblockStock, blockLiveTv: blockLiveTv };
 }
 
 module.exports = create;
 create.LG_HOME = LG_HOME;
+create.LIVE_TV = LIVE_TV;
 
 if (require.main === module) {
   const cp = require('child_process');

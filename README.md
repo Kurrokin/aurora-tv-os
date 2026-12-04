@@ -1,6 +1,8 @@
 # Aurora: launcher and remote tweaks for an LG C4 (webOS, rooted)
 
-**Aurora 1.3** adds eased wheel scrolling and predictable remote navigation to Aurora Streaming. It uses webOS package version `1.18.0`.
+The TV runs Aurora package version **1.18.3**, which blocks Live TV, protects playback from unexpected black screens,
+and recovers the configured Homebrew SSH listener. Version 1.18.2 added the optional previous PC appearance,
+shutdown controls and Quick Settings service shortcuts.
 The Aurora 1.1 checkpoint introduced the wallpaper library and appearance reset. Releases before True 1.0 retain their original
 beta version numbers.
 
@@ -19,10 +21,12 @@ tv/         runs on the TV as root
   config.json      idle time, screensaver type, weather city, brightness step...
   privacy.js       ad & telemetry blocker, privacy switches, LG ad settings (from Glasshouse, MIT)
   services.js      switch off LG telemetry / promotion background services (from Glasshouse, MIT)
+  connectivity.js Quick Settings service controls and runtime masks
+  ssh.js          recover the configured Homebrew SSH listener
   privacyctl.sh    command line for the above, over ssh
   hosts-block.txt  static fallback table, used only if node fails at boot
   debloat.sh/.conf optional manual app debloat (see HANDOFF.md before using)
-  init.d/aurora    Homebrew Channel boot script: hosts block + services + starts aurorad
+  init.d/aurora    Homebrew Channel boot script: supervise and recover aurorad, then reapply privacy settings
   install.sh       installer run on the TV by deploy.ps1
 build.sh    rebuilds the IPK (Git Bash)
 deploy.ps1  copies everything to the TV and installs it
@@ -76,10 +80,11 @@ lginputhook's log (`/tmp/lginput-hook-lginput2.log`, `uinput_code=N`). To give B
 * Screen-off stays off even when YouTube or another app tries to wake the screen. Press any button to turn the screen back on.
 
 ## 3. Screensaver
-`aurorad` starts the screensaver after **15 seconds** without remote input in Aurora or other apps when media is idle, paused or stopped.
-Change the delay in **Aurora settings → Screensaver → Screensaver starts after** or in the Fireworks panel. HDMI inputs are excluded from automatic
-start. The TV's media and pipeline checks must confirm that playback is idle. When the screensaver covers an app, any key closes
-the overlay and reveals the app underneath.
+`aurorad` starts the screensaver after **15 seconds** without activity in Aurora or other apps when media is idle, paused or stopped.
+App switches, input changes and TV wake restart the countdown. Change the delay in **Aurora settings → Screensaver → Screensaver
+starts after** or in the Fireworks panel. Automatic fireworks skip HDMI and other live inputs. In other apps, the TV
+requires explicit idle playback state and confirms the foreground before the saver appears. Remote activity dismisses
+the overlay. **Screen off** blanks the panel once, and Home restores the picture if the TV still reports Screen Off.
 Choose **0 fireworks · black screen** in the Fireworks panel for a static black screen. The default shows one firework at a time.
 LG's own clock screensaver is switched off by aurorad
 (`"lgScreensaver": true` in `tv/config.json` gives it back).
@@ -105,7 +110,7 @@ Open **Aurora settings → Appearance → Overall theme** to choose **Aurora** o
 and offers Classic and Glass Home layouts. Liquid Glass applies across Aurora Home, Quick Settings, settings categories,
 pickers, dialogs, Recents, the PC interface and Watched’s catalog and player.
 Hold OK on **Aurora** or **Liquid Glass** in **Overall theme** to restore that theme’s default appearance. The reset covers
-Home layout, the input picker’s theme and size, and the PC theme. Hold OK on one of those setting rows to reset it individually.
+Home layout and the input picker’s theme and size. Hold OK on one of those setting rows to reset it individually.
 On the TV with the saved **Rudy** preset, choose **Rudy** to recall its Home, PC and streaming appearance, shortcut layout, and
 wallpaper. Hold OK on **Rudy** to copy the Aurora or Liquid Glass style into the preset.
 
@@ -130,6 +135,14 @@ Fireworks, Wallpaper (OK picks a random wallpaper), Eco, Launcher settings, Game
 Screen off and profiles are in the header. Press Screen off to turn off the panel. Hold it to open the restart confirmation.
 **Launcher settings** opens in the overlay when Quick Settings is over another app or input.
 
+**Sleep** schedules a full TV shutdown. Open the picker to cancel an active timer with **Turn off the timer** or request
+immediate shutdown with **Turn TV off now**. With a remote, press Right past the minutes column to reach those actions.
+
+AirPlay, Chromecast, Miracast, Device discovery and Voice listener have small shortcuts and default to off where Aurora
+recognizes their dedicated services. **Optional webOS services** defaults to on. It controls the optional services listed
+under **Privacy & ads → Background services** and respects each service's existing privacy setting. Core TV services keep
+running. A shortcut shows **Unavailable on this TV** when the firmware exposes no recognized service.
+
 **Aurora settings → Quick Settings → Large quick settings shortcuts** controls the large tiles. On the large **Wallpaper** tile,
 press OK once to enable adjustment. Left and Right change the wallpaper, and OK again opens the gallery.
 Back leaves adjustment mode. This shortcut also opens the gallery when the Wallpapers tab is hidden.
@@ -146,6 +159,10 @@ and the **Dashboard** tile both follow LG's switch. Turning Game Optimizer off r
 Game Dashboard when it is available. When Game Optimizer is off, OK opens its settings panel.
 
 ### Wallpapers
+Aurora switches to the configured Bing market's daily image at **06:00 TV time**. If the TV was asleep or Bing's image arrives late,
+the switch happens once the TV can fetch it. Manual selections after that switch stay active until the next daily image or the next
+configured rotation.
+
 **Refresh** looks for up to 50 new 4K wallpapers from Bing’s regional editions. Aurora uses the recent regional feeds and
 fills a small library from the monthly [Bing Wallpaper Archive](https://github.com/npanuhin/Bing-Wallpaper-Archive) indexes.
 It downloads image files from Bing when selected and verifies a minimum resolution of 3840 × 2160.
@@ -162,24 +179,22 @@ Related settings are grouped in categories. In **Reorder categories**, press OK 
 and press OK to save. **Home & header → Header tabs** shows or hides PC, TV, Apps and Wallpapers. **Restart the TV** remains last.
 
 ### PC (Plex) tab
-Sign in by code at plex.tv/link to browse your libraries. Change library names and order in Aurora settings.
-**Aurora settings → PC → PC player** lets you choose the built-in Aurora player or an installed PlxNative player signed in with access
-to the server. The Aurora player has separate controls for audio, subtitles, subtitle size, quality and screen fit.
-Open **Aurora settings → PC → PC playback defaults** to configure the same preferences before a stream. Subtitle size uses
-a 25–125% slider or named sizes. Text subtitles render over the current stream. Image subtitles use Plex's video transcoder.
-Aurora defaults to Original quality on direct connections and prefers English audio when available. Plex Relay offers
-lower-bandwidth quality options. Files recognized as episodes in flat Torrent libraries share a show poster.
-Dolby Vision titles at Original quality open in the installed PlxNative player when available. Aurora uses its web player
-when the native app is unavailable. The Aurora player also offers chapters and Skip Intro or Skip Credits when Plex supplies markers.
+Select **PC** in the header or in Quick Settings to open PlxNative. The native app provides Plex sign-in, libraries,
+profiles, search, watchlist and hardware-decoded playback. **Launcher settings → PC → PC appearance** can restore the
+saved Aurora PC theme for browsing libraries. Titles selected in that catalog open in the native app.
 
-**Aurora settings → PC → PC theme** offers Aurora Night, Classic, Native Stage, Home Theater, Cinema Mix and Showcase.
-The PC tab opens directly to libraries. Grouped Torrent shows use a plain episode list with the title in the heading.
-If only the TV needs to reach its server through the LAN router,
-deploy with both `-PlexServerAddress` and `-PlexGatewayAddress` to save a route for that server on the TV.
+On a fresh TV, install PlxNative from Homebrew Channel before using PC. For PlxNative 0.10.1, the optional
+`tools/plxnative-no-splash.py` repack changes only the webOS launch flags in the manifest. Use the exact release IPK as
+input and write the output as `dist/com.beb.plxnative_0.10.1_arm.ipk` before deployment. The native app ID and version
+stay the same so the install can retain its sign-in. [PlxNative 0.10.1 release](https://github.com/plxnative/plx-native/releases/tag/v0.10.1)
+
+If the TV needs to reach its Plex server through the LAN router, deploy with both `-PlexServerAddress` and `-PlexGatewayAddress`.
+Aurora refreshes this saved route as the TV reconnects. Use PlxNative for playback settings and library management.
 
 ### Watched and the TV tab
 
-Choose **Aurora settings → TV & streaming → TV tab → Live TV** to open LG’s Live TV app from the TV tab.
+Aurora blocks LG's Live TV app by default. To restore it, set `blockLiveTv` to `false` in `tv/config.json` and
+deploy. The installer preserves the app and its data.
 Open **Watched** from the apps list, or choose **Aurora settings → TV & streaming → TV tab → Installed app → Watched** to open it from the
 TV tab. Its IPK includes its own catalog service and player. Browse collections, search by title, or choose a season
 and episode. **OK** pauses or resumes, **Left** and **Right** seek ten seconds, and **Back** returns to your selection.
@@ -197,7 +212,7 @@ For this integrated mode, if Watched issued you a device session token, you can 
 `tv/watched.token` before deployment. The backend sends it to Watched. Git ignores this file.
 
 **Browser** opens the TV website using LG Web Browser’s saved session.
-**PlxNative** opens the installed native client and its Plex libraries from the TV tab.
+**PlxNative** also opens the native Plex library from the TV tab.
 
 ### Other features
 * **“hello” greeting** at start. Any key skips it; it can be turned off.

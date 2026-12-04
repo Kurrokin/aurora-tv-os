@@ -12,6 +12,9 @@
  * play?key= (POST playback options), progress (POST {key, time, duration, state}).
  */
 const crypto = require('crypto');
+const http = require('http');
+const https = require('https');
+const { isIPv4 } = require('net');
 
 const PRODUCT = 'Aurora';
 const VERSION = '1.5.1';
@@ -32,6 +35,36 @@ const VIDEO_QUALITY = [
   { id: '480p', label: '480p · 1 Mbps', bitrate: 1000, resolution: '720x480' }
 ];
 const TEXT_SUBTITLES = /^(srt|subrip|ass|ssa|text|mov_text|tx3g|vtt|webvtt|smi)$/i;
+
+// Some webOS Node builds ship without global fetch.
+function nodeRequest(url, options, redirects = 0) {
+  return new Promise((resolve, reject) => {
+    const address = new URL(url);
+    const transport = address.protocol === 'https:' ? https : http;
+    const request = transport.request(address, options, response => {
+      const status = response.statusCode;
+      const location = response.headers.location;
+      if ([301, 302, 303, 307, 308].includes(status) && location && redirects < 3) {
+        let next;
+        try { next = new URL(location, address); } catch (_) { /* report the redirect as an HTTP error */ }
+        if (next && next.origin === address.origin) {
+          response.resume();
+          return resolve(nodeRequest(next, options, redirects + 1));
+        }
+      }
+      async function bytes() {
+        const chunks = [];
+        for await (const chunk of response) chunks.push(chunk);
+        return Buffer.concat(chunks);
+      }
+      resolve({ ok: status >= 200 && status < 300, status, body: response,
+        text: async () => (await bytes()).toString('utf8'), arrayBuffer: bytes });
+    });
+    request.on('error', reject);
+    request.setTimeout(options.timeout, () => request.destroy(new Error('Plex request timed out')));
+    request.end();
+  });
+}
 
 /* ---------------- names: "animal.control.s05e01.1080p.web.h264-cakes[EZTVx.to]" -> Animal Control, S5 E1 ---------------- */
 const QUALITY = /\b(2160p|1080p|720p|576p|480p|4k|uhd|hdr10?|dv|web[ -]?dl|web[ -]?rip|web|hdtv|bluray|blu[ -]?ray|brrip|bdrip|dvdrip|remux|x26[45]|h ?26[45]|hevc|avc|aac\d?|ddp?\d?|atmos|proper|repack|extended|unrated|imax|10bit)\b/i;
@@ -78,15 +111,25 @@ function create(opts) {
   const path = opts.path || require('path');
   const base = opts.base || '/media/developer/aurora';
   const log = opts.log || function () { console.log.apply(console, ['[plex]'].concat([].slice.call(arguments))); };
-  const doFetch = opts.fetch || globalThis.fetch;
+  const doFetch = opts.fetch || globalThis.fetch || nodeRequest;
   const FILE = path.join(base, 'plex.json');
   const POSTERS_FILE = path.join(base, 'plex-posters.json');
   const CACHE_DIR = path.join(base, 'plex-cache');
 
-  function load(f) { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { return {}; } }
+  function load(f) {
+    try {
+      const value = JSON.parse(fs.readFileSync(f, 'utf8'));
+      return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+    } catch (e) { return {}; }
+  }
   let st = load(FILE);
+  let accountRevision = 0;
   function save() {
-    try { fs.writeFileSync(FILE, JSON.stringify(st, null, 2), { mode: 0o600 }); fs.chmodSync(FILE, 0o600); } catch (e) { log('could not save', e.message); }
+    try {
+      fs.writeFileSync(FILE + '.tmp', JSON.stringify(st, null, 2), { mode: 0o600 });
+      fs.chmodSync(FILE + '.tmp', 0o600);
+      fs.renameSync(FILE + '.tmp', FILE);
+    } catch (e) { log('could not save', e.message); }
   }
   if (!st.clientId) { st.clientId = 'aurora-' + crypto.randomBytes(12).toString('hex'); save(); }
 
@@ -98,8 +141,14 @@ function create(opts) {
   }
   async function fetchOk(url, o) {
     o = o || {};
-    const r = await doFetch(url, { method: o.method || 'GET', headers: o.headers || headers(o.token), signal: AbortSignal.timeout(o.timeout || 10000) });
-    if (!r.ok) { const e = new Error('HTTP ' + r.status); e.status = r.status; throw e; }
+    const timeout = o.timeout || 10000;
+    const r = await doFetch(url, { method: o.method || 'GET', headers: o.headers || headers(o.token), timeout,
+      signal: typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function' ? AbortSignal.timeout(timeout) : undefined });
+    if (!r.ok) {
+      if (r.body?.cancel) r.body.cancel().catch(() => {});
+      else if (r.body?.resume) r.body.resume();
+      const e = new Error('HTTP ' + r.status); e.status = r.status; throw e;
+    }
     return r;
   }
   async function req(url, o) {
@@ -107,12 +156,17 @@ function create(opts) {
     return text ? JSON.parse(text) : {};
   }
   async function reqBin(url, o) { return Buffer.from(await (await fetchOk(url, o)).arrayBuffer()); }
-  function netError(e) { return e.name === 'TimeoutError' || e.name === 'AbortError' || /fetch failed|ECONN|ENOTFOUND|EHOST|ENETUNREACH|socket/i.test(String(e.message) + String(e.cause && e.cause.code)); }
+  function netError(e) {
+    return e.name === 'TimeoutError' || e.name === 'AbortError' ||
+      /fetch failed|timed out|ECONN|ENOTFOUND|EAI_AGAIN|EHOST|ENETUNREACH|socket/i.test([e.message, e.code, e.cause?.code].join(' '));
+  }
 
   /* ---------------- sign-in by code ---------------- */
-  let pin = null, pinTimer = null;
+  let pin = null, pinTimer = null, pollingPin = false, linkRevision = 0;
   async function startLink() {
+    const revision = ++linkRevision;
     const j = await req(PLEX_TV + '/api/v2/pins?strong=false', { method: 'POST' });
+    if (linkRevision !== revision) throw Object.assign(new Error('Plex sign-in was replaced'), { status: 409 });
     pin = { id: j.id, code: j.code, expiresAt: Date.now() + (j.expiresIn || 900) * 1000 };
     clearInterval(pinTimer);
     pinTimer = setInterval(pollLink, 2000);
@@ -121,14 +175,21 @@ function create(opts) {
   async function pollLink() {
     if (!pin) return clearInterval(pinTimer);
     if (Date.now() > pin.expiresAt) { pin = null; return clearInterval(pinTimer); }
+    if (pollingPin) return;
+    const current = pin;
+    pollingPin = true;
     try {
-      const j = await req(PLEX_TV + '/api/v2/pins/' + pin.id);
-      if (!j.authToken) return;
+      const j = await req(PLEX_TV + '/api/v2/pins/' + current.id);
+      if (pin !== current || !j.authToken) return;
       clearInterval(pinTimer); pin = null;
-      st.token = j.authToken; st.server = null; save();
+      resetAccount(j.authToken);
       log('linked to Plex');
       chooseServer().catch(function (e) { log('no server yet:', e.message); });
-    } catch (e) { if (e.status === 404) { pin = null; clearInterval(pinTimer); } }
+    } catch (e) {
+      if (pin === current && e.status === 404) { pin = null; clearInterval(pinTimer); }
+    } finally {
+      pollingPin = false;
+    }
   }
 
   /* ---------------- the server ----------------
@@ -136,75 +197,110 @@ function create(opts) {
    * case the router blocks plex.direct names), through the internet, and through Plex's relay. The best one that answers
    * within 5 s wins (home network > internet > relay). The relay works anywhere but is slow, so while on it, the home
    * addresses are tried again every 5 minutes. One search runs at a time; callers share it. */
-  let choosing = null;
-  function chooseServer() {
-    if (!choosing) choosing = findServer().then(function (s) { choosing = null; return s; }, function (e) { choosing = null; throw e; });
-    return choosing;
+  let choosing = null, recoverAfter = 0;
+  function chooseServer(failed, cause) {
+    if (!st.token) return Promise.reject(new Error('not linked'));
+    if (failed && st.server && st.server !== failed) return Promise.resolve(st.server);
+    if (choosing) return choosing;
+    if (Date.now() < recoverAfter) return Promise.reject(cause || new Error('Plex server is temporarily unavailable'));
+    const revision = accountRevision;
+    const pending = findServer(st.token, st.server, failed, cause).then(server => {
+      if (accountRevision !== revision) throw new Error('Plex account changed');
+      const was = st.server;
+      if (JSON.stringify(was) === JSON.stringify(server)) return was;
+      st.server = server;
+      save();
+      if (was?.uri !== server.uri) log('server', server.name, server.local ? '(home network)' : server.relay ? '(Plex relay)' : '(internet)');
+      return server;
+    }).catch(err => {
+      if (accountRevision === revision) recoverAfter = Date.now() + 2500;
+      throw err;
+    }).finally(() => { if (choosing === pending) choosing = null; });
+    choosing = pending;
+    return pending;
   }
-  function probeAll(cands, token) {
+  function probeAll(cands, token, expectedId) {
     return new Promise(function (resolve) {
       let pending = cands.length, best = null, done = false;
       const finish = function () { if (!done) { done = true; clearTimeout(timer); resolve(best); } };
       const timer = setTimeout(finish, 5000);
       if (!pending) return finish();
       cands.forEach(function (c) {
-        req(c.uri + '/identity', { token: token, timeout: 4500 }).then(function () {
+        req(c.uri + '/identity', { token: token, timeout: 4500 }).then(function (identity) {
+          const id = identity.MediaContainer?.machineIdentifier || identity.machineIdentifier;
+          if (id && expectedId && id !== expectedId) return;
           if (!best || c.rank < best.rank) best = c;
           if (c.rank === 0) finish();                    // nothing beats it
         }, function () {}).then(function () { if (--pending === 0) finish(); });
       });
     });
   }
-  async function findServer() {
-    if (!st.token) throw new Error('not linked');
-    const list = await req(CLIENTS + '/api/v2/resources?includeHttps=1&includeRelay=1', { token: st.token, timeout: 15000 });
-    const servers = (list || []).filter(function (r) { return String(r.provides || '').split(',').indexOf('server') >= 0; })
+  function connections(resource) {
+    const seen = new Map();
+    let lan = '';
+    function add(raw, rank, local, relay) {
+      let url;
+      try { url = new URL(raw); } catch (_) { return; }
+      if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password || url.search || url.hash) return;
+      const uri = url.href.replace(/\/+$/, '');
+      if (!seen.has(uri) || seen.get(uri).rank > rank) seen.set(uri, { uri, rank, local, relay });
+    }
+    for (const c of resource.connections || []) {
+      if (!c) continue;
+      add(c.uri, c.relay ? 3 : c.local ? 0 : 2, !!c.local, !!c.relay);
+      if (c.local && isIPv4(c.address || '')) {
+        lan = lan || c.address;
+        add('http://' + c.address + ':' + (c.port || 32400), 1, true, false);
+      }
+    }
+    return { candidates: [...seen.values()], lan };
+  }
+  async function findServer(token, previous, failed, cause) {
+    if (failed && netError(cause)) {
+      const cached = Array.isArray(failed.candidates) ? failed.candidates : [];
+      const direct = isIPv4(failed.lan || '') ? [{ uri: 'http://' + failed.lan + ':32400', rank: 1, local: true, relay: false }] : [];
+      const repaired = opts.checkRoute && await opts.checkRoute();
+      const routes = (cached.length ? cached : direct).filter(c => c.uri !== failed.uri);
+      if (repaired && failed.local) routes.unshift({ uri: failed.uri, rank: 0, local: true, relay: false });
+      const alternate = await probeAll(routes, failed.token, failed.id);
+      if (alternate) return { ...failed, uri: alternate.uri, local: alternate.local, relay: alternate.relay };
+    }
+    const list = await req(CLIENTS + '/api/v2/resources?includeHttps=1&includeRelay=1', { token, timeout: 12000 });
+    const servers = (Array.isArray(list) ? list : []).filter(r => r &&
+      (!previous?.id || r.clientIdentifier === previous.id) && String(r.provides || '').split(',').includes('server'))
       .sort(function (a, b) { return (b.owned ? 1 : 0) - (a.owned ? 1 : 0); });
     for (const s of servers) {
-      const cands = [];
-      let lan = '';
-      (s.connections || []).forEach(function (c) {
-        cands.push({ uri: c.uri, rank: c.relay ? 3 : c.local ? 0 : 2, local: !!c.local, relay: !!c.relay });
-        if (c.local && /^\d+\.\d+\.\d+\.\d+$/.test(c.address || '')) {
-          lan = lan || c.address;
-          cands.push({ uri: 'http://' + c.address + ':' + (c.port || 32400), rank: 1, local: true, relay: false });
-        }
-      });
-      const best = await probeAll(cands, s.accessToken || st.token);
-      if (best) {
-        const was = st.server && st.server.uri;
-        st.server = { name: s.name, id: s.clientIdentifier, uri: best.uri, token: s.accessToken || st.token, local: best.local, relay: best.relay, lan: lan };
-        save();
-        if (was !== best.uri) log('server', s.name, best.local ? '(home network)' : best.relay ? '(Plex relay: the TV cannot reach ' + (lan || 'it') + ' directly)' : '(internet)');
-        return st.server;
-      }
+      const { candidates, lan } = connections(s);
+      const serverToken = s.accessToken || token;
+      const routes = failed && failed.token === serverToken ? candidates.filter(c => c.uri !== failed.uri) : candidates;
+      const best = await probeAll(routes, serverToken, s.clientIdentifier) ||
+        (failed && await probeAll(candidates.filter(c => c.uri === failed.uri), serverToken, s.clientIdentifier));
+      if (best) return { name: s.name, id: s.clientIdentifier, uri: best.uri, token: serverToken,
+        local: best.local, relay: best.relay, lan, candidates };
     }
     throw new Error('no reachable Plex server on this account');
   }
-  async function server() { return st.server || chooseServer(); }
-  // A call to the server; if the saved address stopped answering, look the server up again once
-  async function pms(p, o) {
-    let s = await server();
-    try { return await req(s.uri + p, Object.assign({ token: s.token }, o)); }
+  async function server() {
+    if (!st.token) throw new Error('not linked');
+    return st.server?.uri ? st.server : chooseServer();
+  }
+  async function pmsRequest(reader, p, o) {
+    const revision = accountRevision;
+    const s = await server();
+    const run = async connection => {
+      if (accountRevision !== revision) throw new Error('Plex account changed');
+      const result = await reader(connection.uri + p, { ...o, token: connection.token });
+      if (accountRevision !== revision) throw new Error('Plex account changed');
+      return result;
+    };
+    try { return await run(s); }
     catch (e) {
-      if (e.status === 401 || netError(e)) {
-        st.server = null; s = await chooseServer();
-        return req(s.uri + p, Object.assign({ token: s.token }, o));
-      }
-      throw e;
+      if (accountRevision !== revision || !([401, 403, 502, 503, 504].includes(e.status) || netError(e))) throw e;
+      return run(await chooseServer(s, e));
     }
   }
-  async function pmsBin(p, o) {
-    let s = await server();
-    try { return await reqBin(s.uri + p, Object.assign({ token: s.token }, o)); }
-    catch (e) {
-      if (e.status === 401 || netError(e)) {
-        st.server = null; s = await chooseServer();
-        return reqBin(s.uri + p, Object.assign({ token: s.token }, o));
-      }
-      throw e;
-    }
-  }
+  function pms(p, o) { return pmsRequest(req, p, o); }
+  function pmsBin(p, o) { return pmsRequest(reqBin, p, o); }
   const recheck = setInterval(function () {
     if (st.token && st.server && !st.server.local) chooseServer().catch(function () {});
   }, 5 * 60000);
@@ -281,7 +377,7 @@ function create(opts) {
   }
   function buildIndex() {
     if (libIndexing) return libIndexing;
-    libIndexing = (async function () {
+    const pending = (async function () {
       const idx = { tv: {}, movie: {} };
       const secs = await sectionList();
       await Promise.all(secs.filter(function (d) { return !UNMATCHED.test((d.agent || '') + '://'); }).map(async function (d) {
@@ -297,10 +393,11 @@ function create(opts) {
           });
         } catch (e) { log('library index:', d.title, e.message); }
       }));
-      libIndex = idx; libIndexAt = Date.now();
+      if (libIndexing === pending) { libIndex = idx; libIndexAt = Date.now(); }
       return idx;
-    })().then(function (x) { libIndexing = null; return x; }, function (e) { libIndexing = null; throw e; });
-    return libIndexing;
+    })().finally(() => { if (libIndexing === pending) libIndexing = null; });
+    libIndexing = pending;
+    return pending;
   }
   async function searchPoster(p) {
     const ck = (p.tv ? 'tv:' : 'movie:') + norm(p.name) + (p.year ? ':' + p.year : '');
@@ -415,15 +512,18 @@ function create(opts) {
       art: imgLink(m.art || m.grandparentArt, 1280, 720)
     };
   }
-  let sectionCache = null, sectionAt = 0;
-  async function sectionList() {
-    if (sectionCache && Date.now() - sectionAt < 5 * 60000) return sectionCache;
-    const j = await pms('/library/sections');
-    sectionCache = ((j.MediaContainer && j.MediaContainer.Directory) || [])
-      .filter(function (d) { return d.type === 'movie' || d.type === 'show'; })
-      .map(function (d) { return { key: d.key, title: d.title, type: d.type, agent: d.agent || '' }; });
-    sectionAt = Date.now();
-    return sectionCache;
+  let sectionCache = null, sectionAt = 0, sectionRead = null;
+  function sectionList() {
+    if (sectionCache && Date.now() - sectionAt < 5 * 60000) return Promise.resolve(sectionCache);
+    if (sectionRead) return sectionRead;
+    const pending = pms('/library/sections').then(j => {
+      const list = (j.MediaContainer?.Directory || []).filter(d => d.type === 'movie' || d.type === 'show')
+        .map(d => ({ key: d.key, title: d.title, type: d.type, agent: d.agent || '' }));
+      if (sectionRead === pending) { sectionCache = list; sectionAt = Date.now(); }
+      return list;
+    }).finally(() => { if (sectionRead === pending) sectionRead = null; });
+    sectionRead = pending;
+    return pending;
   }
   // Libraries with "torrent" in their name come first (the films one, then the shows one), then the others in the server's order
   async function sections() {
@@ -520,7 +620,7 @@ function create(opts) {
     if (!/^\d{1,20}$/.test(key)) throw Object.assign(new Error('key must be a number'), { status: 400 });
     const s = await server();
     if (!s.id) throw Object.assign(new Error('Plex server identity is unavailable'), { status: 409 });
-    return { plex: { server: s.id, ratingKey: key, action: 'play' } };
+    return { plex: { server: s.id, ratingKey: key, action: q.action === 'open' ? 'open' : 'play' } };
   }
 
   /* ---------------- playback ---------------- */
@@ -577,7 +677,7 @@ function create(opts) {
     if (!/^\d+$/.test(String(q.key || ''))) throw Object.assign(new Error('key must be a number'), { status: 400 });
     options = options || {};
     const j = await pms('/library/metadata/' + q.key + '?includeChapters=1&includeMarkers=1', { timeout: 20000 });
-    const s = await server();
+    let s = await server();
     const m = ((j.MediaContainer && j.MediaContainer.Metadata) || [])[0];
     if (!m) throw Object.assign(new Error('not found'), { status: 404 });
     const media = (m.Media || [])[0], part = media && (media.Part || [])[0];
@@ -615,7 +715,8 @@ function create(opts) {
     if (selection.size) {
       if (!/^\d+$/.test(String(part.id))) throw Object.assign(new Error('track selection is unavailable'), { status: 409 });
       // Plex remembers each user's chosen track on the media part.
-      await fetchOk(s.uri + '/library/parts/' + part.id + '?' + selection.toString(), { method: 'PUT', token: s.token, timeout: 10000 });
+      await pms('/library/parts/' + part.id + '?' + selection.toString(), { method: 'PUT', timeout: 10000 });
+      s = await server();
     }
     const session = crypto.randomBytes(8).toString('hex');
     const offset = (m.viewOffset || 0) / 1000;
@@ -659,13 +760,12 @@ function create(opts) {
     const movie = (meta.MediaContainer?.Metadata || [])[0];
     const track = movie?.Media?.[0]?.Part?.[0]?.Stream?.find(t => +t.streamType === 3 && String(t.id) === id);
     if (!track || !TEXT_SUBTITLES.test(track.codec || '')) throw Object.assign(new Error('text subtitle is unavailable'), { status: 404 });
-    const s = await server();
     const params = new URLSearchParams({ path: '/library/metadata/' + key, mediaIndex: '0', partIndex: '0',
       subtitleStreamID: id, subtitles: 'sidecar', advancedSubtitles: 'text' });
     const sidecar = new RegExp('^/library/streams/' + id + '(?:\\.[a-z0-9]+)?$', 'i').test(track.key || '');
     const route = sidecar ? '/library/streams/' + id + '.srt?format=srt&encoding=utf-8'
       : '/video/:/transcode/universal/subtitles?' + params.toString();
-    const res = await fetchOk(s.uri + route, { token: s.token, timeout: 20000 });
+    const res = await pmsRequest(fetchOk, route, { timeout: 20000 });
     const chunks = [];
     let size = 0;
     for await (const chunk of res.body || []) {
@@ -694,6 +794,18 @@ function create(opts) {
       server: st.server ? { name: st.server.name, local: st.server.local, relay: st.server.relay, lan: st.server.lan || '' } : null };
   }
 
+  function clearLibraries() {
+    sectionCache = null; sectionRead = null;
+    libIndex = null; libIndexing = null;
+    torrentCache.clear();
+  }
+  function resetAccount(token) {
+    accountRevision++;
+    st.token = token; st.server = null; choosing = null; recoverAfter = 0;
+    clearLibraries();
+    save();
+  }
+
   // [httpStatus, body]
   async function handle(name, q, body) {
     try {
@@ -701,8 +813,8 @@ function create(opts) {
         case 'status': return [200, await status()];
         case 'link': return [200, await startLink()];
         case 'unlink':
-          st.token = null; st.server = null; pin = null; clearInterval(pinTimer); save();
-          sectionCache = null; libIndex = null; torrentCache.clear();
+          linkRevision++; pin = null; clearInterval(pinTimer);
+          resetAccount(null);
           return [200, { ok: true }];
         case 'sections': return [200, { sections: await sections() }];
         case 'items': return [200, await items(q)];
@@ -715,7 +827,7 @@ function create(opts) {
         // "Sync library" in the control center: the server scans every library for new files
         case 'refresh':
           await pms('/library/sections/all/refresh', { timeout: 15000 });
-          sectionCache = null; libIndex = null; torrentCache.clear();
+          clearLibraries();
           log('library scan started');
           return [200, { ok: true }];
         default: return [404, { error: 'unknown' }];

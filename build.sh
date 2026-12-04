@@ -6,7 +6,7 @@ set -e
 cd "$(dirname "$0")"
 VER=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' app/appinfo.json)
 mkdir -p dist
-rm -f dist/*.ipk
+rm -f dist/com.aurora.launcher_*_all.ipk dist/com.aurora.cc_*_all.ipk dist/com.aurora.watched_*_all.ipk
 
 build() {   # build <id> <name>; the app's appinfo.json must already be in $W/data/usr/palm/applications/<id>/
   ID=$1; NAME=$2

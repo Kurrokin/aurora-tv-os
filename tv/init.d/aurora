@@ -1,83 +1,65 @@
 #!/bin/sh
-# Homebrew Channel startup script: /var/lib/webosbrew/init.d/aurora
+# Homebrew Channel hook and fallback supervisor for the local launcher.
 BASE=/media/developer/aurora
+RECOVERY=/var/lib/webosbrew/aurora-backend
+PIDFILE=/tmp/aurora.loop
 
-# In independent mode SAM has already blocked stock Home. Open the installed
-# Aurora at a real boot while Homebrew continues to the remote hook.
-if [ -f "$BASE/home-independent" ] && [ "$1" != --start ]; then
-  EVENT="${1:---boot}"
-  if [ "$EVENT" = --boot ]; then
-    (
-      node -e 'process.exit(require(process.argv[1]).launchLauncherOnBoot === true ? 0 : 1)' "$BASE/config.json" || exit 0
-      count=0
-      while [ "$count" -lt 4 ]; do
-        if luna-send -n 1 -w 2500 luna://com.webos.service.tvpower/power/getPowerState '{}' |
-          grep -Eq '"state"[[:space:]]*:[[:space:]]*"Active"'; then
-          result=$(luna-send -n 1 -w 3000 luna://com.webos.applicationManager/launch +            '{"id":"com.aurora.launcher","params":{"home":true}}')
-          if printf '%s' "$result" | grep -Eq '"returnValue"[[:space:]]*:[[:space:]]*true'; then
-            touch /tmp/aurora-opened-on-boot
-            exit 0
-          fi
-        fi
-        count=$((count + 1))
-        sleep 1
-      done
-    ) </dev/null >/dev/null 2>&1 &
+restore_backend() {
+  mkdir -p "$BASE" || return 1
+  for name in aurorad.js idle.js media.js watched.js wallpapers.js plex.js plex-route.js home.js privacy.js services.js connectivity.js ssh.js; do
+    if [ ! -s "$BASE/$name" ]; then
+      [ -s "$RECOVERY/$name" ] || return 1
+      cp -p "$RECOVERY/$name" "$BASE/$name.recover" && mv "$BASE/$name.recover" "$BASE/$name" || return 1
+      echo "Recovered $name"
+    fi
+  done
+  for name in config.json tvctl.sh; do
+    if [ ! -s "$BASE/$name" ] && [ -s "$RECOVERY/$name" ]; then
+      cp -p "$RECOVERY/$name" "$BASE/$name.recover" && mv "$BASE/$name.recover" "$BASE/$name" || return 1
+      echo "Recovered $name"
+    fi
+  done
+}
+
+if [ "$1" = --supervise ]; then
+  ARG=$2
+  while true; do
+    if restore_backend; then
+      UV_THREADPOOL_SIZE=48 node "$BASE/aurorad.js" "$ARG"
+      ARG=--recover
+    else
+      echo "Aurora backend is incomplete and its recovery copy is unavailable."
+    fi
+    sleep 2
+  done
+fi
+
+EVENT="${1:---boot}"
+start_supervisor() {
+  if [ -r "$PIDFILE" ]; then
+    read -r PID < "$PIDFILE"
+    case "$PID" in
+      ''|*[!0-9]*) ;;
+      *) if kill -0 "$PID" 2>/dev/null &&
+            tr '\000' '\n' < "/proc/$PID/cmdline" 2>/dev/null | grep -qx -- --supervise; then return 1; fi ;;
+    esac
   fi
-  sh "$0" --start "$EVENT" </dev/null >/dev/null 2>&1 &
-  exit 0
-fi
+  sh "$0" --supervise "$EVENT" 9>&- </dev/null >> /tmp/aurorad.log 2>&1 &
+  echo $! > "$PIDFILE"
+}
 
-# 0) Aurora takes LG Home's place with a block-and-release of Home (tv/home.js). A run cut short between the two would
-#    leave Home blocked across reboots, so it is released at every start (harmless when it is not blocked).
-if [ ! -f "$BASE/home-independent" ]; then
-  luna-send -n 1 -w 5000 luna://com.webos.applicationManager/releaseBlockSystemApp '{"id":"com.webos.app.home"}' >/dev/null 2>&1 </dev/null || true
-fi
+(
+  if command -v flock >/dev/null 2>&1; then flock -n 9 || exit 1; fi
+  start_supervisor
+) 9>/tmp/aurora.start.lock || exit 0
 
-# 1) Ad & telemetry blocker. privacy.js builds the hosts table (switch: $BASE/adblock.mode, default on),
-#    bind-mounts it over /etc/hosts and refreshes the copies in app sandboxes. HDMI is not touched.
-#    If node fails, fall back to the static table that install.sh generated.
-if [ -f "$BASE/privacy.js" ] && UV_THREADPOOL_SIZE=8 node "$BASE/privacy.js" boot >> /tmp/aurorad.log 2>&1; then
-  :
-elif [ -f "$BASE/hosts-block.txt" ] && ! grep -q aurora-block /etc/hosts; then
-  cat /etc/hosts "$BASE/hosts-block.txt" > /tmp/aurora-hosts
-  mount --bind /tmp/aurora-hosts /etc/hosts
-fi
-
-# 2) Background services you switched off (services-disabled.json): the mask lives in /run, so it is applied again at every boot.
-[ -f "$BASE/services.js" ] && UV_THREADPOOL_SIZE=8 node "$BASE/services.js" apply >> /tmp/aurorad.log 2>&1
-
-# A device may need to use its LAN gateway to reach the Plex server on another segment.
-# An explicit host/gateway pair keeps this route scoped to one server and this network.
-if [ -r "$BASE/plex-lan-route" ]; then
+# The daemon can answer Home while the existing privacy policy is reapplied.
+if [ "$EVENT" != --recover ]; then
   (
-    read -r plex_host plex_gateway extra < "$BASE/plex-lan-route"
-    [ -z "$extra" ] || exit 0
-    printf '%s\n%s\n' "$plex_host" "$plex_gateway" | awk -F. '
-      NF != 4 {exit 1}
-      {for (i = 1; i <= 4; i++) if ($i !~ /^[0-9]+$/ || $i > 255) exit 1}
-    ' || exit 0
-    retries=15
-    while [ "$retries" -gt 0 ]; do
-      interface=$(ip -4 route show default | awk -v gateway="$plex_gateway" '$2=="via" && $3==gateway && $4=="dev" {print $5; exit}')
-      if [ -n "$interface" ]; then
-        if ip -4 route show "$plex_host/32" | grep -q .; then break; fi
-        if ip -4 route add "$plex_host/32" via "$plex_gateway" dev "$interface" proto static; then
-          echo "Plex LAN route installed: $plex_host via $plex_gateway"
-        fi
-        break
-      fi
-      retries=$((retries - 1))
-      sleep 2
-    done
+    if [ -f "$BASE/privacy.js" ] && UV_THREADPOOL_SIZE=8 node "$BASE/privacy.js" boot; then
+      :
+    elif [ -f "$BASE/hosts-block.txt" ] && [ "$(cat "$BASE/adblock.mode" 2>/dev/null)" != off ] && ! grep -q aurora-block /etc/hosts; then
+      cat /etc/hosts "$BASE/hosts-block.txt" > /tmp/aurora-hosts && mount --bind /tmp/aurora-hosts /etc/hosts
+    fi
   ) </dev/null >> /tmp/aurorad.log 2>&1 &
 fi
-
-# 3) Start aurorad under a tiny supervisor (restarts it if it crashes).
-if [ -f /tmp/aurora.loop ] && kill -0 "$(cat /tmp/aurora.loop)" 2>/dev/null; then
-  exit 0
-fi
-EVENT="${2:-${1:---boot}}"
-sh -c 'ARG=$1; while true; do UV_THREADPOOL_SIZE=48 node "$2/aurorad.js" $ARG >> /tmp/aurorad.log 2>&1; ARG=; sleep 3; done' sh "$EVENT" "$BASE" \
-  </dev/null >/dev/null 2>&1 &
-echo $! > /tmp/aurora.loop

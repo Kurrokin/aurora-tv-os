@@ -61,7 +61,7 @@ test('imports regional variants and historical photos in verified 4K and avoids 
 });
 
 test('keeps favorite UHD files through pruning and remembers manual removals across restarts', async t => {
-  const { dir, feeds, open } = fixture(t, { libraryLimit: 3 });
+  const { dir, feeds, open } = fixture(t, { libraryLimit: 3, now: () => +new Date(2026, 10, 29, 6) });
   const legacy = bing('20261125', 'OldWolf', 'Wolf in autumn');
   fs.writeFileSync(path.join(dir, 'list.json'), JSON.stringify([{ id: legacy.startdate, urlbase: legacy.urlbase, title: legacy.title }]));
   fs.writeFileSync(path.join(dir, '20261125.uhd.jpg'), UHD);
@@ -72,6 +72,7 @@ test('keeps favorite UHD files through pruning and remembers manual removals acr
   feeds['en-US'] = [bing('20261129', 'Dunes', 'Sand dunes'), bing('20261128', 'CityRoad', 'City street'),
     bing('20261127', 'Puffins', 'Puffins'), bing('20261126', 'Falls', 'Waterfall')];
   await gallery.refresh();
+  await gallery.checkDaily();
   assert.deepEqual(gallery.snapshot().list.map(x => x.id), ['20261129-dunes', '20261128-cityroad', '20261125']);
   assert.ok(fs.existsSync(path.join(dir, '20261125.uhd.jpg')));
   const selectedFile = gallery.file();
@@ -82,6 +83,38 @@ test('keeps favorite UHD files through pruning and remembers manual removals acr
   await restarted.refresh();
   assert.equal(restarted.snapshot().list.some(x => x.id === '20261129-dunes'), false);
   assert.ok(restarted.snapshot().list.some(x => x.id === '20261125' && x.favorite));
+});
+
+test('switches to the primary daily picture at six local time, then preserves later manual picks', async t => {
+  let time = +new Date(2026, 10, 29, 5, 59);
+  const { feeds, open, downloads } = fixture(t, { now: () => time });
+  const yesterday = bing('20261128', 'Old', 'Yesterday');
+  const today = bing('20261129', 'New', 'Today');
+  feeds['en-US'] = [today, yesterday];
+  const gallery = open();
+  assert.equal(await gallery.checkDaily(), true);
+  assert.equal(gallery.current().id, '20261128-old');
+  time = +new Date(2026, 10, 29, 6);
+  assert.equal(await gallery.checkDaily(), true);
+  assert.equal(gallery.current().id, '20261129-new');
+  await gallery.pick({ id: '20261128-old' });
+  assert.equal(await open().checkDaily(), true);
+  assert.equal(open().current().id, '20261128-old');
+  assert.equal(downloads.length, 2);
+});
+
+test('keeps the previous wallpaper while the 6 am feed is late and applies it once available', async t => {
+  let time = +new Date(2026, 10, 29, 5, 59);
+  const { feeds, open } = fixture(t, { now: () => time });
+  feeds['en-US'] = [bing('20261128', 'Old', 'Yesterday')];
+  const gallery = open();
+  assert.equal(await gallery.checkDaily(), true);
+  time = +new Date(2026, 10, 29, 6);
+  assert.equal(await gallery.checkDaily(), false);
+  assert.equal(gallery.current().id, '20261128-old');
+  feeds['en-US'].unshift(bing('20261129', 'New', 'Today'));
+  assert.equal(await gallery.checkDaily(), true);
+  assert.equal(gallery.current().id, '20261129-new');
 });
 
 test('resumes a saved rotation and uses its favorite filter until turned off', async t => {

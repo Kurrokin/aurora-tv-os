@@ -47,7 +47,9 @@ test('titles match across punctuation, "The" and country tags', function () {
   assert.strictEqual(n('Ghosts (US)'), n('Ghosts US'));
 });
 test('item(): an episode shows its show poster, not a frame of the episode', function () {
-  const it = plex({ base: require('os').tmpdir(), fs: { readFileSync: function () { throw new Error('none'); }, writeFileSync: function () {}, chmodSync: function () {} } })
+  const it = plex({ base: require('os').tmpdir(), fs: {
+    readFileSync() { throw new Error('none'); }, writeFileSync() {}, chmodSync() {}, renameSync() {}
+  } })
     .item({ ratingKey: '9', type: 'episode', title: 'Pilot', grandparentTitle: 'Show', parentIndex: 1, index: 1,
       thumb: '/library/metadata/9/thumb/1', grandparentThumb: '/library/metadata/2/thumb/5' });
   assert.ok(it.poster.indexOf(encodeURIComponent('/library/metadata/2/thumb/5')) > 0, it.poster);

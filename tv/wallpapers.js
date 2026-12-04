@@ -52,6 +52,15 @@ function imageUrl(item, size) {
   return BING + '/th?id=' + encodeURIComponent(item.name + '_' + size + '.jpg');
 }
 
+function dailySlot(at) {
+  const due = new Date(at);
+  due.setHours(6, 0, 0, 0);
+  if (due.getTime() > at) due.setDate(due.getDate() - 1);
+  const key = String(due.getFullYear()) + String(due.getMonth() + 1).padStart(2, '0') + String(due.getDate()).padStart(2, '0');
+  due.setDate(due.getDate() + 1);
+  return { key, next: due.getTime() };
+}
+
 function is4K(buffer) {
   if (buffer.length < 4 || buffer.readUInt16BE(0) !== 0xffd8) return false;
   let offset = 2;
@@ -125,17 +134,19 @@ module.exports = function createWallpapers(options) {
   if (!saved.entries) entries.forEach(item => { item.id = item.date; }); // reuse existing UHD cache files
   const removed = new Set(Array.isArray(saved.removed) ? saved.removed : []);
   let rotation = Object.assign({}, DEFAULT_ROTATION, saved.rotation);
-  let meta = read(metaFile, null);
+  let dailyApplied = /^\d{8}$/.test(saved.dailyApplied || '') ? saved.dailyApplied : '';
+  let meta = read(metaFile, undefined);
+  let explicitlyEmpty = meta === null;
   const rudy = /^\d{8}-rudy$/.test(options.rudyWallpaper?.id || '') ? options.rudyWallpaper : null;
   const asset = id => rudy && id === rudy.id ? path.join(dir, 'rudy.uhd.jpg') :
     ID.test(id || '') ? path.join(dir, id + '.uhd.jpg') : '';
   if (meta && ID.test(meta.date) && fs.existsSync(asset(meta.date))) meta.file = asset(meta.date);
   else meta = null;
-  let refreshing = null, refreshResult = null, refreshTimer = null, rotateTimer = null;
-  let started = false;
+  let refreshing = null, refreshResult = null, refreshTimer = null, rotateTimer = null, dailyTimer = null, dailyRead = null;
+  let started = false, scheduleRevision = 0;
   let changes = Promise.resolve(), publication = Promise.resolve();
 
-  function persist() { write(storage, { entries, removed: [...removed], rotation }); }
+  function persist() { write(storage, { entries, removed: [...removed], rotation, dailyApplied }); }
   function mutate(operation) {
     const result = changes.then(operation);
     changes = result.catch(() => {});
@@ -164,7 +175,7 @@ module.exports = function createWallpapers(options) {
   }
   function current() {
     return meta ? { id: meta.date, url: '/wallpaper.jpg?id=' + encodeURIComponent(meta.date),
-      title: meta.title, copyright: meta.copyright } : { id: '', url: '' };
+      title: meta.title, copyright: meta.copyright } : { id: '', url: '', pending: !explicitlyEmpty };
   }
   function snapshot() {
     return { current: meta?.date || '', rotation: { ...rotation }, refreshing: !!refreshing, refresh: refreshResult,
@@ -199,6 +210,7 @@ module.exports = function createWallpapers(options) {
     const nextMeta = { date: item.id, file: target, title: item.title, copyright: item.copyright, latest };
     write(metaFile, nextMeta);
     meta = nextMeta;
+    explicitlyEmpty = false;
     publishCurrent();
     return { ok: true, ...current() };
   }
@@ -222,6 +234,38 @@ module.exports = function createWallpapers(options) {
   }
 
   async function fetchList(url) { return JSON.parse((await fetchBytes(url)).toString('utf8')); }
+  async function regionalFeed(m, index, size) {
+    const data = await fetchList(BING + '/HPImageArchive.aspx?format=js&n=' + size + '&idx=' + index + '&mkt=' + encodeURIComponent(m));
+    return (Array.isArray(data.images) ? data.images : []).map(row => fromFeed(row, m)).filter(Boolean);
+  }
+
+  function checkDaily() {
+    const slot = dailySlot(now());
+    if (dailyApplied >= slot.key) return Promise.resolve(true);
+    if (dailyRead) return dailyRead;
+    dailyRead = regionalFeed(market, 0, 3).then(feed => mutate(async () => {
+      const today = dailySlot(now()).key;
+      const candidate = feed.filter(item => item.date <= today).sort(order)[0];
+      if (!candidate || ((meta || explicitlyEmpty) && candidate.date < today)) return false;
+      if (dailyApplied >= today) return true;
+      if (!removed.has(candidate.key)) {
+        const existing = entries.find(item => item.key === candidate.key);
+        const item = existing || candidate;
+        if (!meta || meta.date !== item.id || meta.latest !== item.id) {
+          await activate(item, item.id);
+          if (rotation.enabled) resetRotationTimer();
+        }
+        if (!existing) { entries.push(item); entries.sort(order); }
+      }
+      if (candidate.date === today) dailyApplied = today;
+      const evicted = prune();
+      persist(); evicted.forEach(deleteFiles);
+      if (rotation.enabled) scheduleRotation();
+      return dailyApplied === today;
+    })).finally(() => { dailyRead = null; });
+    return dailyRead;
+  }
+
   async function verifyCandidates(byImage, available, limit = importLimit) {
     // Try the preferred edition first and another regional copy only if Bing cannot supply it in UHD.
     const known = new Set(entries.map(item => item.key));
@@ -250,10 +294,8 @@ module.exports = function createWallpapers(options) {
   async function collect(includeHistory) {
     const markets = [...new Set([market, ...MARKETS])];
     const feeds = await inBatches(markets.flatMap(m => [0, 8].map(index => ({ m, index }))), 7, async ({ m, index }) => {
-      try {
-        const data = await fetchList(BING + '/HPImageArchive.aspx?format=js&n=8&idx=' + index + '&mkt=' + encodeURIComponent(m));
-        return (Array.isArray(data.images) ? data.images : []).map(row => fromFeed(row, m)).filter(Boolean);
-      } catch (_) { return []; }
+      try { return await regionalFeed(m, index, 8); }
+      catch (_) { return []; }
     });
     const regional = new Map(), verified = new Map();
     groupImages(regional, feeds.flat());
@@ -284,11 +326,14 @@ module.exports = function createWallpapers(options) {
     if (refreshing) return refreshing;
     refreshResult = null;
     refreshing = collect(includeHistory).then(({ primary, additions }) => mutate(async () => {
-      const fresh = additions.filter(item => !removed.has(item.key));
+      const present = new Set(entries.map(item => item.key));
+      const fresh = additions.filter(item => !removed.has(item.key) && !present.has(item.key));
       entries.push(...fresh); entries.sort(order);
-      const daily = primary && entries.find(item => item.key === primary.key);
-      if (!rotation.enabled && (!meta || (daily && daily.id !== meta.latest))) {
-        const item = daily || (!meta && entries[0]);
+      if (!meta && !explicitlyEmpty && !rotation.enabled) {
+        const today = dailySlot(now()).key;
+        const eligible = started ? entries.filter(item => item.date <= today) : entries;
+        const daily = primary && eligible.find(item => item.key === primary.key);
+        const item = daily || eligible[0];
         if (item) {
           try { await activate(item, daily?.id); } catch (err) { log('daily wallpaper:', err.message); }
         }
@@ -338,7 +383,7 @@ module.exports = function createWallpapers(options) {
             if (nextItem) {
               try { await activate(nextItem, meta.latest); } catch (err) { log('wallpaper replacement:', err.message); }
             }
-            if (item.id === meta?.date) { write(metaFile, null); meta = null; publishCurrent(); }
+            if (item.id === meta?.date) { write(metaFile, null); meta = null; explicitlyEmpty = true; publishCurrent(); }
           }
         }
         const evicted = prune();
@@ -352,18 +397,31 @@ module.exports = function createWallpapers(options) {
   function start() {
     if (started) return;
     started = true;
-    publishCurrent();
+    const revision = ++scheduleRevision;
+    if (meta || explicitlyEmpty) publishCurrent();
     if (rotation.enabled && !rotation.nextAt) { resetRotationTimer(); persist(); }
     scheduleRotation();
     const poll = async () => {
       const result = await refresh(entries.length < importLimit);
-      if (!started) return;
+      if (revision !== scheduleRevision) return;
       refreshTimer = setTimeout(poll, result.error ? 5 * 60000 : 60 * 60000);
       refreshTimer.unref();
     };
-    poll();
+    const pollDaily = async () => {
+      try { await checkDaily(); } catch (err) { log('daily wallpaper:', err.message); }
+      if (revision !== scheduleRevision) return;
+      const at = now(), slot = dailySlot(at);
+      const delay = Math.min(slot.next - at, 5 * 60000);
+      dailyTimer = setTimeout(pollDaily, delay);
+      dailyTimer.unref();
+    };
+    pollDaily();
+    // A cached picture is already available while the wider gallery imports in the background.
+    refreshTimer = setTimeout(poll, 10000);
+    refreshTimer.unref();
   }
 
-  return { current, snapshot, file, edit, pick, refresh, start,
-    stop() { started = false; clearTimeout(rotateTimer); clearTimeout(refreshTimer); } };
+  return { current, snapshot, file, edit, pick, refresh, checkDaily, start,
+    stop() { started = false; scheduleRevision++; clearTimeout(rotateTimer); clearTimeout(refreshTimer); clearTimeout(dailyTimer); } };
 };
+module.exports.dailySlot = dailySlot;

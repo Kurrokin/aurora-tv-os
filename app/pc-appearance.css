@@ -1,0 +1,30 @@
+#viewPlex { --pc-accent: #8fafff; --pc-surface: #1d2234; --pc-radius: 22px; }
+#viewPlex[data-theme="aurora"] { --pc-accent: #7de8ff; --pc-surface: #12263e; --pc-radius: 26px; }
+#viewPlex[data-theme="native"] { --pc-accent: #a4eef1; --pc-surface: #131d20; --pc-radius: 12px; }
+#viewPlex[data-theme="cinema"] { --pc-accent: #ffbd66; --pc-surface: #2a201b; --pc-radius: 14px; }
+#viewPlex[data-theme="fusion"] { --pc-accent: #ffc497; --pc-surface: #252435; --pc-radius: 20px; }
+#viewPlex[data-theme="showcase"] { --pc-accent: #cdbbff; --pc-surface: #2a2040; --pc-radius: 32px; }
+
+.pcLibraries { position: absolute; left: 0; right: 0; top: 116px; }
+.pcLibraries .pillBtn { background: rgba(255,255,255,.08); }
+.pcLibraries .pillBtn.on { background: var(--pc-accent); color: #0f121e; }
+#viewPlex .pcPosters { top: 182px; bottom: 30px; left: 70px; right: 70px; }
+#viewPlex .pPic { background: var(--pc-surface); border-radius: var(--pc-radius); }
+#viewPlex .pPic img { position: absolute; inset: 0; }
+#viewPlex .pcProgress { position: absolute; height: 5px; background: var(--pc-accent); bottom: 0; left: 0; }
+#viewPlex[data-theme="native"] .posters { grid-template-columns: repeat(10,minmax(0,1fr)); gap: 26px 20px; }
+#viewPlex[data-theme="cinema"] .pcLibraries {
+  top: 132px; left: 75px; right: auto; width: 258px; max-height: 860px;
+  padding: 14px; border-radius: 18px; background: #1b1516e0;
+  overflow-y: auto; flex-direction: column; justify-content: flex-start; align-items: stretch;
+}
+#viewPlex[data-theme="cinema"] .pcLibraries .pillBtn { text-align: left; border-radius: 8px; min-height: 48px; }
+#viewPlex[data-theme="cinema"] .pcPosters { left: 350px; top: 130px; }
+#viewPlex[data-theme="cinema"] .posters { grid-template-columns: repeat(6,minmax(0,1fr)); }
+#viewPlex[data-theme="fusion"] .pcLibraries { justify-content: flex-start; padding-left: 88px; }
+#viewPlex[data-theme="showcase"] .posters { grid-template-columns: repeat(7,minmax(0,1fr)); }
+.pcMessage { position: absolute; left: 0; right: 0; top: 300px; text-align: center; }
+.pcMessage p { font-size: 24px; margin-bottom: 20px; }
+.pcMessage .btn + .btn { margin-left: 14px; }
+.pcMore { align-self: start; justify-self: start; }
+.pcEpisodeList .panelWrap { display: grid; align-content: start; gap: 8px; }

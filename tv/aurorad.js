@@ -18,6 +18,7 @@ const fs = require('fs');
 const path = require('path');
 const cp = require('child_process');
 const crypto = require('crypto');
+const { performance } = require('perf_hooks');
 const mediaIdle = require('./idle');
 
 const BASE = process.env.AURORA_BASE || '/media/developer/aurora';
@@ -33,6 +34,7 @@ const DEFAULTS = {
   launcherId: 'com.aurora.launcher',
   launchLauncherOnBoot: false,
   homeTakeover: true,                  // Aurora takes LG Home's place (tv/home.js); false gives LG Home back at the next start
+  blockLiveTv: true,
   recentsHoldMs: 450,                  // hold BACK this long, in any app, to open the recent apps (a normal press is ~150 ms)
   lgScreensaver: false,                // LG's own clock screensaver: off (Aurora's fireworks instead); true gives it back
   brightnessStep: 5,
@@ -50,6 +52,10 @@ const DEFAULTS = {
 function readJSON(file, fallback) {
   try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch (e) { return fallback; }
 }
+function readObject(file) {
+  const value = readJSON(file, null);
+  return value && typeof value === 'object' && !Array.isArray(value) ? value : {};
+}
 function writeJSON(file, obj) {
   const tmp = file + '.tmp';
   fs.writeFileSync(tmp, JSON.stringify(obj, null, 2));
@@ -57,6 +63,9 @@ function writeJSON(file, obj) {
 }
 const cfg = Object.assign({}, DEFAULTS, readJSON(CFG_FILE, {}));
 const independentHome = fs.existsSync(path.join(BASE, 'home-independent'));
+const LIVE_TV = 'com.webos.app.livetv';
+const liveTvDisabled = cfg.blockLiveTv !== false;
+if (liveTvDisabled) cfg.hiddenApps = (Array.isArray(cfg.hiddenApps) ? cfg.hiddenApps : []).concat(LIVE_TV);
 if (independentHome) cfg.launcherId = 'com.aurora.launcher';
 else if (fs.existsSync(path.join(BASE, 'home-standalone'))) cfg.launcherId = 'com.webos.app.home';
 cfg.weather = Object.assign({}, DEFAULTS.weather, cfg.weather || {});
@@ -92,9 +101,9 @@ const SETTINGS_FILE = path.join(BASE, 'settings.json');
 const RUDY_FILE = path.join(BASE, 'rudy-theme.json');
 const SETTING_TYPES = { theme: 'string', intro: 'boolean', notifications: 'boolean', dnd: 'boolean', profiles: 'object', activeProfile: 'string',
   fwSpeed: 'string', ccOrder: 'object', weather: 'object', idleSeconds: 'number', ccShown: 'object', ccApps: 'object', profilesOff: 'boolean',
-  plexLibs: 'object', tvLaunchMode: 'string', tvAppId: 'string', plexPlayer: 'string', pcTheme: 'string',
+  plexLibs: 'object', tvLaunchMode: 'string', tvAppId: 'string', plexPlayer: 'string', pcTheme: 'string', pcAppearance: 'string',
   headerHidden: 'object', ccGridShown: 'object', hiddenLauncherApps: 'object', settingsOrder: 'object',
-  overallTheme: 'string', inputPickerTheme: 'string', inputPickerSize: 'string', streamingTheme: 'string' };
+  overallTheme: 'string', inputPickerTheme: 'string', inputPickerSize: 'string', streamingTheme: 'string', ccFeatureButtonsManaged: 'boolean' };
 const PC_THEMES = ['aurora', 'classic', 'native', 'cinema', 'fusion', 'showcase'];
 const OPTIONAL_TABS = ['plex', 'tv', 'apps', 'walls'];
 const LARGE_SHORTCUTS = ['pictureCycle', 'wifi', 'bluetooth', 'sleep', 'dashboard', 'wallpaperCycle'];
@@ -104,21 +113,28 @@ function idleSecs() {
   const s = settings.idleSeconds;
   return typeof s === 'number' && s >= 0 && s <= 7200 ? s : cfg.idleSeconds;
 }
-const settings = readJSON(SETTINGS_FILE, {});
+const settings = readObject(SETTINGS_FILE);
 const savedRudy = readJSON(RUDY_FILE, null);
 const rudyTheme = ['aurora', 'glass'].includes(savedRudy?.appearance?.overallTheme) &&
   /^\d{8}-rudy$/.test(savedRudy?.wallpaper?.id || '') ? savedRudy : null;
 function settingsResponse() {
-  return rudyTheme ? { ...settings, rudyBase: rudyTheme.appearance.overallTheme } : settings;
+  const result = { ...settings, blockLiveTv: liveTvDisabled };
+  if (rudyTheme) result.rudyBase = rudyTheme.appearance.overallTheme;
+  return result;
 }
 function saveSettings(change) {
   Object.keys(SETTING_TYPES).forEach(function (k) {
     if (typeof change[k] === SETTING_TYPES[k] && change[k] !== null) settings[k] = change[k];
   });
-  if (!['app', 'browser', 'watched', 'plxnative', 'livetv'].includes(settings.tvLaunchMode)) delete settings.tvLaunchMode;
+  if (!['app', 'browser', 'watched', 'aurora-play', 'plxnative', 'livetv'].includes(settings.tvLaunchMode)) delete settings.tvLaunchMode;
+  if (liveTvDisabled && (settings.tvLaunchMode === 'livetv' || settings.tvAppId === LIVE_TV)) {
+    if (settings.tvLaunchMode === 'livetv' || settings.tvLaunchMode === 'app') settings.tvLaunchMode = 'watched';
+    if (settings.tvAppId === LIVE_TV) delete settings.tvAppId;
+  }
   if (settings.tvAppId && !/^[\w.-]{1,180}$/.test(settings.tvAppId)) delete settings.tvAppId;
-  if (settings.plexPlayer !== 'aurora' && settings.plexPlayer !== 'plxnative') delete settings.plexPlayer;
+  if (!['auto', 'aurora-play', 'aurora', 'plxnative'].includes(settings.plexPlayer)) delete settings.plexPlayer;
   if (!PC_THEMES.includes(settings.pcTheme)) delete settings.pcTheme;
+  if (!['native', 'previous'].includes(settings.pcAppearance)) delete settings.pcAppearance;
   if (!['aurora', 'glass'].includes(settings.overallTheme) && !(rudyTheme && settings.overallTheme === 'rudy'))
     delete settings.overallTheme;
   if (!['overall', 'aurora', 'glass', 'cinema'].includes(settings.streamingTheme)) delete settings.streamingTheme;
@@ -193,7 +209,7 @@ function queueBright(fn) {
 }
 
 const STATE_FILE = path.join(BASE, 'state.json');
-const state = readJSON(STATE_FILE, {});
+const state = readObject(STATE_FILE);
 function saveState() { try { writeJSON(STATE_FILE, state); } catch (e) {} }
 
 let soundbarQueue = Promise.resolve();
@@ -330,39 +346,41 @@ async function switchGame() {
 }
 
 /* ---------------------------------------------------------- screen off */
-let screenOffLatch = false, latchAt = 0;
-
-async function turnOffScreen() {
-  let r = await luna('luna://com.webos.service.tvpower/power/turnOffScreen', {});
-  if (!r.returnValue) r = await luna('luna://com.webos.service.tvpower/power/turnOffScreen', { standbyMode: 'active' });
-  if (!r.returnValue) r = await luna('luna://com.webos.service.tv.power/turnOffScreen', {});
+let panelRequest = null;
+const isPictureOff = state => /^screen off$/i.test(state);
+async function setPicturePower(method) {
+  let r = await luna('luna://com.webos.service.tvpower/power2/' + method, {}, 2000);
+  if (!r.returnValue) r = await luna('luna://com.webos.service.tvpower/power/' + method, {}, 2000);
   return r;
 }
-async function screenOff() {
-  screenOffLatch = true; latchAt = Date.now();
-  const r = await turnOffScreen();
-  log('screen-off', JSON.stringify(r));
-  return r;
+function screenOff() {
+  if (panelRequest) return panelRequest;
+  noteActivity(false);
+  panelRequest = setPicturePower('turnOffScreen').then(r => {
+    log('screen-off', r.returnValue ? 'accepted' : r.errorText || 'refused');
+    return r;
+  }).finally(() => { panelRequest = null; });
+  return panelRequest;
 }
-// Some apps (YouTube, Netflix...) turn the panel back on when playback state changes.
-// While latched and no key was pressed, force it off again.
-setInterval(async function () {
-  if (!screenOffLatch) return;
-  const s = await luna('luna://com.webos.service.tvpower/power/getPowerState', {}, 3000);
-  if (s && s.state === 'Active' && screenOffLatch) {
-    log('screen woke without user input -> off again');
-    await turnOffScreen();
-  }
-}, 2000);
+async function restorePicture() {
+  if (panelRequest) await panelRequest;
+  if (isPictureOff(tvPower)) await setPicturePower('turnOnScreen');
+}
 
 /* ---------------------------------------------------------- launching */
 /* Aurora handles relaunches itself, and webOS can hand a running app its previous launch parameters again when the next
  * launch has none (Home pressed after the fireworks had been started over HDMI used to start them again). Every launch of
  * Aurora carries the time it was made (_t): Aurora acts on each one once, and ignores old ones. */
-function launch(id, params) {
+let lastLaunchStamp = 0;
+function launch(id, params, timeout) {
+  if (id === LIVE_TV && liveTvDisabled) return Promise.resolve({ returnValue: false, errorText: 'Live TV is blocked' });
   params = Object.assign({}, params || {});
-  if (isLauncher(id) || id === CC_APP) params._t = Date.now();
-  return luna('luna://com.webos.applicationManager/launch', { id: id, params: params });
+  if (isLauncher(id) || id === CC_APP) {
+    const now = Date.now();
+    lastLaunchStamp = lastLaunchStamp > now + 1000 ? now : Math.max(now, lastLaunchStamp + 1);
+    params._t = lastLaunchStamp;
+  }
+  return luna('luna://com.webos.applicationManager/launch', { id: id, params: params }, timeout);
 }
 const CC_APP = 'com.aurora.cc';        // the control center, inputs, recents and fireworks overlay (build.sh)
 
@@ -371,45 +389,79 @@ const HOME_ID = 'com.webos.app.home';
 let homeTaken = false;                  // set by the home takeover once sam runs Aurora as Home
 let stockHomeBlocked = false;
 function launcherId() { return homeTaken ? HOME_ID : cfg.launcherId; }
-async function prepareHomeOnHdmi() {
-  if ((!homeTaken && !independentHome) || !/^com\.webos\.app\.hdmi\d+$/.test(fgApp)) return;
-  const id = launcherId();
-  const before = fgApp;
-  const state = await luna('luna://com.webos.applicationManager/running', {}, 3000);
-  if (fgApp !== before || !Array.isArray(state.running) || state.running.some(app => app.id === id)) return;
-  await luna('luna://com.webos.applicationManager/launch',
-    { id: id, preload: 'full', launchHidden: true, noSplash: true, spinner: false });
+let homeRequest = null, tvPower = '';
+function openHome() {
+  if (homeRequest) return homeRequest;
+  noteActivity();
+  const started = performance.now();
+  const ready = panelRequest || isPictureOff(tvPower) ? restorePicture() : Promise.resolve();
+  homeRequest = ready.then(() => launch(launcherId(), { home: true }, 1800)).then(result => {
+    log('Home request', result.returnValue ? 'accepted' : 'failed', Math.round(performance.now() - started) + 'ms');
+    return result;
+  }).finally(() => { homeRequest = null; });
+  return homeRequest;
 }
 function isLauncher(id) { return id === cfg.launcherId || (homeTaken && id === HOME_ID); }
-// Apps that show something live: Aurora never jumps in front of these by itself (boot launch, deploys)
-const LIVE_APPS = /^com\.webos\.app\.(hdmi|livetv|externalinput|tvpassthrough|camera|screensaver)/;
 function canAutoScreensave(id) {
   return !!id && id !== CC_APP && id !== cfg.nativeScreensaverId &&
-    !/^com\.webos\.app\.(hdmi|externalinput|tvpassthrough)/.test(id) && cfg.idleIgnoreApps.indexOf(id) < 0;
+    !mediaIdle.isInput(id) && !(Array.isArray(cfg.idleIgnoreApps) && cfg.idleIgnoreApps.includes(id));
 }
 
-let ssActive = false;                   // the idle watcher started it and nothing has been pressed since
-let fwApp = '', fwShownAt = 0;          // window showing Aurora's fireworks
-async function startScreensaver() {
-  const app = isLauncher(fgApp) ? fgApp : CC_APP;
-  if (cfg.screensaver === 'native') {
-    const r = await launch(cfg.nativeScreensaverId, {});
-    if (r.returnValue) { ssActive = true; return r; }
-    log('native screensaver failed, using Aurora fireworks:', r.errorText);
+let ssActive = false, ssStarting = false, failedSaverApp = '';
+let fwApp = '', fwToken = '', fwShownAt = 0, fwConfirmed = false, fwGuard = null;
+function clearFireworks() {
+  fwApp = ''; fwToken = ''; fwConfirmed = false; fwGuard = null;
+}
+async function startScreensaver(automatic = false) {
+  if (fwApp || ssStarting) return { returnValue: true };
+  ssStarting = true;
+  const app = isLauncher(actualForeground) ? actualForeground : CC_APP;
+  const previous = actualForeground;
+  const activity = userActivity;
+  try {
+    if (cfg.screensaver === 'native') {
+      const r = await launch(cfg.nativeScreensaverId, {});
+      if (r.returnValue) {
+        if (automatic && (userActivity !== activity || (actualForeground !== previous && actualForeground !== cfg.nativeScreensaverId)))
+          await luna('luna://com.webos.applicationManager/closeByAppId', { id: cfg.nativeScreensaverId });
+        else ssActive = true;
+        return r;
+      }
+      if (automatic && (userActivity !== activity || actualForeground !== previous)) return r;
+      log('native screensaver failed, using Aurora fireworks:', r.errorText);
+    }
+    const token = crypto.randomBytes(8).toString('hex');
+    fwApp = app; fwToken = token; fwShownAt = performance.now();
+    if (automatic) fwGuard = { previous, activity };
+    const r = await launch(app, { fireworks: true, fwToken: token, fwAuto: automatic, fwSpeed: settings.fwSpeed || 'slow' });
+    if (fwToken === token) {
+      if (!r.returnValue) clearFireworks();
+      else if (automatic && (userActivity !== activity || (actualForeground !== previous && actualForeground !== app)))
+        await stopScreensaver();
+    }
+    return r;
+  } finally {
+    ssStarting = false;
   }
-  fwApp = app; fwShownAt = Date.now();
-  const r = await launch(app, { fireworks: true, fwSpeed: settings.fwSpeed || 'slow' });
-  if (!r.returnValue && fwApp === app) fwApp = '';
-  return r;
 }
 // A button the hook takes for itself never reaches the window showing the fireworks.
-function stopScreensaver() {
-  if (!fwApp) return Promise.resolve({ ok: true, wasShowing: false });
+async function stopScreensaver() {
+  if (!fwApp) return { ok: true, wasShowing: false };
   const app = fwApp;
-  fwApp = ''; ssActive = false;
+  clearFireworks();
+  resetIdle();
+  if (app === CC_APP) return actualForeground === CC_APP
+    ? luna('luna://com.webos.applicationManager/closeByAppId', { id: app }) : { ok: true };
+  if (await readForeground() !== app || fwApp) return { ok: true, wasShowing: false };
   return launch(app, { stopFireworks: true });
 }
-function toggleScreensaver() { return fwApp ? stopScreensaver() : startScreensaver(); }
+function toggleScreensaver() {
+  if (actualForeground === cfg.nativeScreensaverId) {
+    resetIdle();
+    return luna('luna://com.webos.applicationManager/closeByAppId', { id: cfg.nativeScreensaverId });
+  }
+  return fwApp ? stopScreensaver() : startScreensaver();
+}
 
 /* ---------------------------------------------------------- sleep timer */
 // Kept in memory only: restarting aurorad (or the TV) cancels it.
@@ -418,14 +470,18 @@ let sleepAt = 0, sleepTimer = 0, sleepWarnTimer = 0;
 function sleepInfo() {
   return { minutesLeft: sleepAt ? Math.max(1, Math.ceil((sleepAt - Date.now()) / 60000)) : 0 };
 }
-async function powerOff() {
-  let r = await luna('luna://com.webos.service.tvpower/power/turnOff', { reason: 'remoteKey' });
-  if (!r.returnValue) r = await luna('luna://com.webos.service.tv.power/turnOff', {});
-  if (!r.returnValue) {
-    log('power off failed, turning the screen off instead:', r.errorText);
-    r = await screenOff();
-  }
+async function powerOff(reason) {
+  let r = await luna('luna://com.webos.service.tvpower/power2/shutDown', { reason }, 4500);
+  if (!r.returnValue) r = await luna('luna://com.webos.service.tvpower/power/shutDown', { reason }, 4500);
+  if (!r.returnValue) r = await luna('luna://com.webos.service.power2/shutdown', { reason }, 4500);
+  if (!r.returnValue) r = await luna('luna://com.webos.service.power/shutdown', { reason }, 4500);
+  if (!r.returnValue) log('TV power-off was refused:', r.errorText || '?');
   return r;
+}
+let poweringOff = null;
+function requestPowerOff(reason) {
+  if (!poweringOff) poweringOff = powerOff(reason).finally(() => { poweringOff = null; });
+  return poweringOff;
 }
 function setSleep(minutes) {
   clearTimeout(sleepTimer); clearTimeout(sleepWarnTimer);
@@ -434,29 +490,36 @@ function setSleep(minutes) {
   const ms = Math.min(SLEEP_MAX_MINUTES, minutes) * 60000;
   sleepAt = Date.now() + ms;
   if (ms > 60000) sleepWarnTimer = setTimeout(function () { toast('Sleep timer: TV turns off in 1 minute', true); }, ms - 60000);
-  sleepTimer = setTimeout(function () { sleepAt = 0; log('sleep timer expired'); powerOff(); }, ms);
+  sleepTimer = setTimeout(function () {
+    sleepAt = 0; log('sleep timer expired');
+    requestPowerOff('offTimer').catch(err => log('TV power-off:', err.message));
+  }, ms);
   log('sleep timer set:', minutes, 'min');
   return sleepInfo();
 }
 
 /* ---------------------------------------------------------- input / idle */
-let lastInput = Date.now();
+let lastInput = performance.now(), idleRevision = 0, userActivity = 0;
+function resetIdle() {
+  lastInput = performance.now();
+  idleRevision++;
+  ssActive = false;
+}
 const opened = new Set();
 const EVSIZE = (process.arch === 'arm64' || process.arch === 'x64') ? 24 : 16;
 const TYPE_OFF = EVSIZE - 8; // type(u16) code(u16) value(s32) at the end of the struct
 
 function onInputChunk(buf) {
+  let activity = false, wake = false;
   for (let off = 0; off + EVSIZE <= buf.length; off += EVSIZE) {
     const type = buf.readUInt16LE(off + TYPE_OFF);
-    if (type === 1 /* EV_KEY */ || type === 2 /* EV_REL: pointer/wheel */) {
-      lastInput = Date.now();
-      ssActive = false;
-      if (type === 1 && screenOffLatch && Date.now() - latchAt > 1500) {
-        screenOffLatch = false;
-        log('key pressed -> screen-off latch released');
-      }
+    if (type === 1 && buf.readInt32LE(off + TYPE_OFF + 4) === 1) {
+      activity = true;
+      if (buf.readUInt16LE(off + TYPE_OFF + 2) !== BACK_CODE) wake = true;
     }
+    if (type === 2) activity = true;  // EV_REL: pointer or wheel
   }
+  if (activity) noteActivity(wake);
 }
 function scanInputs() {
   let names = [];
@@ -481,9 +544,13 @@ scanInputs();
 setInterval(scanInputs, 10000); // Magic Remote reconnects create new devices
 
 // The user did something: restart the idle timer
-function noteActivity() {
-  lastInput = Date.now(); ssActive = false;
-  if (screenOffLatch && Date.now() - latchAt > 1500) { screenOffLatch = false; log('key pressed -> screen-off latch released'); }
+function noteActivity(key = true) {
+  resetIdle();
+  userActivity++;
+  if (key) failedSaverApp = '';
+  if (key && fwApp && fwApp === actualForeground && performance.now() - fwShownAt >= 350) {
+    stopScreensaver().catch(err => log('screensaver dismiss:', err.message));
+  }
 }
 
 // Activity signal #2: lginputhook logs every remote button press with its state (1 down, 0 up), in every app.
@@ -546,7 +613,10 @@ function backRelease() {
   backDown = false;
   const short = !!backTimer;
   clearTimeout(backTimer); backTimer = 0;
-  if (short && backTaken()) sendBack();
+  if (short && backTaken()) {
+    if (fwApp && actualForeground === fwApp) stopScreensaver().catch(err => log('screensaver dismiss:', err.message));
+    else sendBack();
+  }
   if (holdOpened && holdLost) {
     log('BACK released after something took the screen away -> recent apps again');
     openRecentsFromHold();
@@ -557,7 +627,7 @@ function onHookLine(line) {
   const m = /state=(\d+) uinput_code=(\d+)/.exec(line);
   if (!m) return;
   const state = +m[1], code = +m[2];
-  if (state === 1) noteActivity();
+  if (state === 1) noteActivity(code !== BACK_CODE);
   if (code === BLUE_CODE) return blueKey(state);
   if (code !== BACK_CODE || !backTaken()) return;
   if (state === 1) backPress(); else if (state === 0) backRelease();
@@ -585,17 +655,22 @@ function unwatchHook() { if (hookWatch) { try { hookWatch.close(); } catch (e) {
 function readHookLog() {
   let st;
   try { st = fs.statSync(HOOK_LOG); } catch (e) { hookPos = -1; unwatchHook(); return; }
-  if (st.ino !== hookIno) { hookIno = st.ino; unwatchHook(); if (hookPos >= 0) hookPos = 0; }  // a new log file: read it from its start
+  if (st.ino !== hookIno) {
+    hookIno = st.ino; unwatchHook();
+    if (hookPos >= 0) hookPos = 0;
+    hookRest = '';
+  }
   watchHook();
-  if (hookPos < 0 || st.size < hookPos) { hookPos = st.size; hookRest = ''; return; }   // first look, or the log was restarted
+  if (hookPos < 0) { hookPos = st.size; hookRest = ''; return; }
+  if (st.size < hookPos) { hookPos = 0; hookRest = ''; }
   if (st.size === hookPos) return;
   let fd;
   try {
     fd = fs.openSync(HOOK_LOG, 'r');
     const len = Math.min(st.size - hookPos, 256 * 1024), buf = Buffer.alloc(len);
-    fs.readSync(fd, buf, 0, len, hookPos);
-    hookPos += len;
-    const text = hookRest + buf.toString('utf8'), lines = text.split('\n');
+    const bytes = fs.readSync(fd, buf, 0, len, hookPos);
+    hookPos += bytes;
+    const text = hookRest + buf.toString('utf8', 0, bytes), lines = text.split('\n');
     hookRest = lines.pop();
     lines.forEach(onHookLine);
   } catch (e) { /* retried on the next tick */ }
@@ -606,7 +681,7 @@ setInterval(readHookLog, 100);
 // Recently opened apps (for the launcher's app switcher)
 let recent = Array.isArray(state.recent) ? state.recent : [];
 function noteRecent(id) {
-  if (!id || isLauncher(id) || id === cfg.launcherId || /screensaver|com\.webos\.app\.home$/.test(id)) return;
+  if (!id || recent[0] === id || isLauncher(id) || id === cfg.launcherId || /screensaver|com\.webos\.app\.home$/.test(id)) return;
   recent = [id].concat(recent.filter(function (x) { return x !== id; })).slice(0, 10);
   state.recent = recent; saveState();
 }
@@ -638,12 +713,22 @@ async function closeAllRecent() {
   return { ok: !failed.length, failed: failed.length, recent };
 }
 
-// Activity signal #3: switching apps/inputs restarts the idle timer
-let fgApp = '';
+// The overlay has its own foreground identity. Keep the underlying app for Back and Recents.
+const FOREGROUND_URI = 'luna://com.webos.applicationManager/getForegroundAppInfo';
+const POWER_URI = 'luna://com.webos.service.tvpower/power/getPowerState';
+let fgApp = '', actualForeground = '', foregroundSeenAt = -Infinity, foregroundRevision = 0;
+const subscriptions = new Set();
+let exiting = false;
+process.once('SIGTERM', () => {
+  exiting = true;
+  subscriptions.forEach(sub => sub.kill());
+  process.exit(0);
+});
 function subscribe(uri, params, onMsg) {
   const start = function () {
     const p = cp.spawn('luna-send', ['-i', uri, JSON.stringify(Object.assign({ subscribe: true }, params || {}))],
       { stdio: ['ignore', 'pipe', 'ignore'] });
+    subscriptions.add(p);
     let buf = '';
     p.stdout.on('data', function (d) {
       buf += d;
@@ -654,35 +739,47 @@ function subscribe(uri, params, onMsg) {
         if (j >= 0) { try { onMsg(JSON.parse(line.slice(j))); } catch (e) {} }
       }
     });
-    p.on('exit', function () { setTimeout(start, 3000); });
+    p.on('error', function (err) { log('subscription:', uri, err.message); });
+    p.on('close', function () {
+      subscriptions.delete(p);
+      if (!exiting) setTimeout(start, 3000);
+    });
   };
   start();
 }
-subscribe('luna://com.webos.applicationManager/getForegroundAppInfo', {}, function (m) {
-  if (typeof m.appId !== 'string' || m.appId === fgApp) return;
-  if (m.appId === CC_APP) return;      // the control-center overlay sits on top: the app below is still the one in front
+function updateForeground(m) {
+  if (m.returnValue === false || typeof m.appId !== 'string') return;
+  foregroundSeenAt = performance.now();
+  if (m.appId === actualForeground) return;
+  const previousWindow = actualForeground;
+  actualForeground = m.appId;
+  foregroundRevision++;
+  resetIdle();
+  if (actualForeground === CC_APP) return;
   const prev = fgApp;
-  fgApp = m.appId;
-  if (/^com\.webos\.app\.hdmi\d+$/.test(fgApp)) {
-    setTimeout(() => prepareHomeOnHdmi().catch(err => log('Home preload:', err.message)), 1500);
-  }
+  fgApp = actualForeground;
+  if (fgApp && fgApp !== failedSaverApp) failedSaverApp = '';
+  if (fwApp && (previousWindow === CC_APP || fgApp !== prev)) clearFireworks();
   // during a BACK hold that opened Recently opened: note it if something else takes the screen (logged, to see what webOS does)
   if (backDown && holdOpened) {
     log('during the BACK hold:', prev || '?', '->', fgApp, '(' + (Date.now() - holdOpened) + ' ms after opening recent apps)');
     if (!isLauncher(fgApp)) holdLost = true;
   }
-  // LG's own screensaver (a clock): Aurora's fireworks take its place, going back to what was on screen
-  if (fgApp === cfg.nativeScreensaverId && cfg.screensaver === 'aurora') {
-    log('LG screensaver opened over', prev || '?', '-> fireworks instead');
+  if (fgApp === cfg.nativeScreensaverId && cfg.screensaver === 'aurora' && !cfg.lgScreensaver) {
+    log('closing LG screensaver over', prev || '?');
     luna('luna://com.webos.applicationManager/closeByAppId', { id: cfg.nativeScreensaverId });
-    if (canAutoScreensave(prev)) automaticScreensaver(prev).catch(function (e) { log('idle error', e.message); });
     return;
   }
-  noteRecent(fgApp);
-  lastInput = Date.now();
-  ssActive = false;
-  if (fwApp !== fgApp) fwApp = '';
-});
+  if (fgApp !== prev) noteRecent(fgApp);
+}
+subscribe(FOREGROUND_URI, {}, updateForeground);
+async function readForeground() {
+  const revision = foregroundRevision;
+  const result = await luna(FOREGROUND_URI, {}, 3000);
+  if (result.returnValue !== true || typeof result.appId !== 'string') return null;
+  if (foregroundRevision === revision) updateForeground(result);
+  return actualForeground;
+}
 
 /* LG's own screensaver (general/screenSaverEnabled, a clock after 3 minutes) is switched off: it used to come up over
  * Aurora's fireworks. "lgScreensaver": true in config.json gives it back (to the value it had before). Checked again every
@@ -703,29 +800,34 @@ setTimeout(function () { lgScreensaver().catch(function () {}); }, 8000);
 setInterval(function () { lgScreensaver().catch(function () {}); }, 30 * 60000);
 
 let idleBusy = false;
-async function automaticScreensaver(expectedApp) {
-  if (!canAutoScreensave(expectedApp)) return;
-  const p = await luna('luna://com.webos.service.tvpower/power/getPowerState', {}, 3000);
-  if (p.returnValue !== true || p.state !== 'Active') return;
-  const results = await Promise.all([
-    luna('luna://com.webos.media/getForegroundAppInfo', {}, 3000),
-    luna('luna://com.webos.media/getActivePipelines', {}, 3000)
-  ]);
-  if (!mediaIdle(results[0], results[1], expectedApp)) return;
-  const current = await luna('luna://com.webos.applicationManager/getForegroundAppInfo', {}, 3000);
-  if (current.returnValue !== true || current.appId !== expectedApp || fgApp !== expectedApp) return;
-  if (fwApp || screenOffLatch || !idleSecs() || Date.now() - lastInput < idleSecs() * 1000) return;
-  log('idle ' + idleSecs() + 's in ' + expectedApp + ' -> screensaver');
-  await startScreensaver();
+function idleDue(app) {
+  return canAutoScreensave(app) && app !== failedSaverApp && !ssActive && !ssStarting && !fwApp && !panelRequest && !isPictureOff(tvPower) &&
+    idleSecs() > 0 && performance.now() - lastInput >= idleSecs() * 1000;
 }
 setInterval(async function () {
-  if (idleBusy || ssActive || fwApp || screenOffLatch) return;
-  if (!idleSecs() || Date.now() - lastInput < idleSecs() * 1000) return;   // 0 = never
-  // HDMI stays outside the idle watcher even when the media service reports no playback.
-  if (!canAutoScreensave(fgApp)) return;
+  if (idleBusy) return;
   idleBusy = true;
   try {
-    await automaticScreensaver(fgApp);
+    if (performance.now() - foregroundSeenAt >= 10000) await readForeground();
+    if (fwApp && !fwConfirmed && performance.now() - fwShownAt >= 5000) {
+      if (fwGuard) failedSaverApp = fwGuard.previous;
+      log('screensaver window did not confirm its launch; closing it');
+      await stopScreensaver();
+      return;
+    }
+    const expected = actualForeground;
+    if (!idleDue(expected)) return;
+    const revision = idleRevision;
+    const stillIdle = () => idleRevision === revision && actualForeground === expected && idleDue(expected);
+    const readMedia = () => Promise.all([
+      luna(POWER_URI, {}, 3000),
+      luna('luna://com.webos.media/getForegroundAppInfo', {}, 3000),
+      luna('luna://com.webos.media/getActivePipelines', {}, 3000)
+    ]);
+    if (await mediaIdle.readyToStart(expected, readForeground, readMedia, stillIdle, !isLauncher(expected))) {
+      log('idle ' + idleSecs() + 's in ' + expected + ' -> screensaver');
+      await startScreensaver(true);
+    }
   } catch (e) {
     log('idle error', e && e.message);
   } finally {
@@ -744,9 +846,22 @@ function removalMethod(app) {
   if (app.folderPath === '/media/cryptofs/apps/usr/palm/applications/' + app.id) return 'remove';
   return '';
 }
-async function listApps() {
+let appsRead = null, appsCache = null, appsCachedAt = 0, appListRevision = 0;
+function listApps() {
+  if (appsCache && performance.now() - appsCachedAt < 2500) return Promise.resolve(appsCache);
+  if (appsRead) return appsRead;
+  const revision = appListRevision;
+  const pending = readApps().then(apps => {
+    if (revision === appListRevision) { appsCache = apps; appsCachedAt = performance.now(); }
+    return apps;
+  }).finally(() => { if (appsRead === pending) appsRead = null; });
+  appsRead = pending;
+  return pending;
+}
+async function readApps() {
   const r = await luna('luna://com.webos.applicationManager/listApps', {}, 8000);
-  return (r.apps || [])
+  if (!Array.isArray(r.apps)) throw new Error('Could not read installed apps');
+  return r.apps
     .filter(function (a) { return a.visible !== false && a.id !== cfg.launcherId && a.id !== HOME_ID && cfg.hiddenApps.indexOf(a.id) < 0; })
     .map(function (a) {
       let ic = a.extraLargeIcon || a.largeIcon || a.icon || '';
@@ -779,13 +894,15 @@ async function uninstallApp(id) {
       await new Promise(function (resolve) { setTimeout(resolve, 600); });
       const current = await luna('luna://com.webos.applicationManager/listApps', {}, 3000);
       if (!current.returnValue || !Array.isArray(current.apps) || current.apps.some(function (app) { return app.id === id; })) continue;
+      appListRevision++; appsCache = null; appsRead = null;
       const dock = readJSON(DOCK_FILE, null);
       if (Array.isArray(dock)) writeJSON(DOCK_FILE, dock.filter(function (item) { return item !== id; }));
       if (Array.isArray(settings.ccApps)) saveSettings({ ccApps: settings.ccApps.filter(function (item) { return item !== id; }) });
       if (id === settings.tvAppId) saveSettings(settings.tvLaunchMode === 'app' ?
         { tvLaunchMode: 'browser', tvAppId: '' } : { tvAppId: '' });
-      if (id === 'com.beb.plxnative' && settings.tvLaunchMode === 'plxnative') saveSettings({ tvLaunchMode: 'watched' });
-      if (id === 'com.beb.plxnative' && settings.plexPlayer === 'plxnative') saveSettings({ plexPlayer: 'aurora' });
+      const plexMode = { 'com.aurora.play': 'aurora-play', 'com.beb.plxnative': 'plxnative' }[id];
+      if (plexMode && settings.tvLaunchMode === plexMode) saveSettings({ tvLaunchMode: 'watched' });
+      if (plexMode && settings.plexPlayer === plexMode) saveSettings({ plexPlayer: 'auto' });
       recent = recent.filter(function (item) { return item !== id; }); state.recent = recent; saveState();
       log('uninstalled app', id);
       return [200, { ok: true }];
@@ -847,7 +964,7 @@ function hdmiState(device) {
   return 'unknown';
 }
 async function listInputs() {
-  const saved = readJSON(INPUTS_FILE, {});
+  const saved = readObject(INPUTS_FILE);
   // Distinguish unplugged, active video, CEC power and an active port with a blank picture.
   const r = await luna('luna://com.webos.service.eim/getAllInputStatus', {}, 3000);
   const devices = (r && r.devices) || [];
@@ -873,7 +990,7 @@ async function listInputs() {
   };
 }
 function saveInput(change) {
-  const saved = readJSON(INPUTS_FILE, {});
+  const saved = readObject(INPUTS_FILE);
   const cur = Object.assign({}, saved[change.id]);
   if (INPUT_KINDS.indexOf(change.kind) >= 0) cur.kind = change.kind;
   if (typeof change.hidden === 'boolean') cur.hidden = change.hidden;
@@ -903,25 +1020,32 @@ async function publishWallpaper(meta) {
         [path.join(BASE, 'wallpaper.py'), meta.file, previewFile, splashFile],
         { timeout: 30000 }, err => err ? reject(err) : resolve()));
     }
-    preview = fs.readFileSync(previewFile);
+    preview = await fs.promises.readFile(previewFile);
   } catch (err) { log('wallpaper preview:', err.message); }
-  dirs.forEach(function (dir) {
+  const hasSplash = fs.existsSync(splashFile);
+  const background = preview ? 'url("data:image/jpeg;base64,' + preview.toString('base64') + '")' :
+    'url("wallpaper-local.jpg?d=' + meta.date + '")';
+  const stylesheet = ':root{--wallpaper-day:' + meta.date + '}#bg{background:' + background + ' center/cover}\n';
+  await Promise.all(dirs.map(async function (dir) {
     if (!fs.existsSync(path.join(dir, 'index.html'))) return;
     try {
       const image = path.join(dir, 'wallpaper-local.jpg'), css = path.join(dir, 'wallpaper-local.css');
-      fs.copyFileSync(meta.file, image + '.tmp');
-      fs.renameSync(image + '.tmp', image);
-      if (fs.existsSync(splashFile)) {
-        const splash = path.join(dir, 'wallpaper-splash.png');
-        fs.copyFileSync(splashFile, splash + '.tmp');
-        fs.renameSync(splash + '.tmp', splash);
+      const splash = path.join(dir, 'wallpaper-splash.png');
+      const currentStylesheet = await fs.promises.readFile(css, 'utf8').catch(err => {
+        if (err.code !== 'ENOENT') throw err;
+        return '';
+      });
+      if (currentStylesheet === stylesheet && fs.existsSync(image) && (!hasSplash || fs.existsSync(splash))) return;
+      await fs.promises.copyFile(meta.file, image + '.tmp');
+      await fs.promises.rename(image + '.tmp', image);
+      if (hasSplash) {
+        await fs.promises.copyFile(splashFile, splash + '.tmp');
+        await fs.promises.rename(splash + '.tmp', splash);
       }
-      const background = preview ? 'url("data:image/jpeg;base64,' + preview.toString('base64') + '")' :
-        'url("wallpaper-local.jpg?d=' + meta.date + '")';
-      fs.writeFileSync(css + '.tmp', ':root{--wallpaper-day:' + meta.date + '}#bg{background:' + background + ' center/cover}\n');
-      fs.renameSync(css + '.tmp', css);
+      await fs.promises.writeFile(css + '.tmp', stylesheet);
+      await fs.promises.rename(css + '.tmp', css);
     } catch (err) { log('local wallpaper:', err.message); }
-  });
+  }));
 }
 const wallpapers = require('./wallpapers')({ dir: WP_DIR, market: cfg.bingMarket, publish: publishWallpaper, log,
   rudyWallpaper: rudyTheme?.wallpaper });
@@ -960,22 +1084,52 @@ try {
   services.start();
   privacy.start();
 } catch (e) { log('privacy module failed to start:', e && e.message); }
+const connections = require('./connectivity')({
+  base: BASE, log,
+  optional: (services?.catalog || []).map(item => item.unit).filter(Boolean),
+  run: args => new Promise(resolve => {
+    const command = args[0], timeout = command === 'daemon-reload' ? 12000 : 4500;
+    cp.execFile('systemctl', args, { timeout }, (err, stdout, stderr) => {
+      if (err) log('Feature controls:', command, String(stderr || err.message).trim().split('\n')[0]);
+      resolve(err ? null : stdout.trim());
+    });
+  })
+});
+connections.start();
 
 /* ---------------------------------------------------------- Plex library (tv/plex.js) */
 let plex = null;
-try { plex = require('./plex')({ base: BASE, log: log }); } catch (e) { log('plex module failed to start:', e && e.message); }
+const plexRouteFile = path.join(BASE, 'plex-lan-route');
+const checkPlexRoute = require('./plex-route')(() => {
+  try { return fs.readFileSync(plexRouteFile, 'utf8'); } catch (err) { if (err.code === 'ENOENT') return ''; throw err; }
+}, args => new Promise(resolve => {
+  cp.execFile('ip', args, { timeout: 2500 }, (err, stdout) => resolve(err ? null : stdout));
+}), log);
+if (fs.existsSync(plexRouteFile)) {
+  checkPlexRoute();
+  setInterval(checkPlexRoute, 30000);
+}
+try { plex = require('./plex')({ base: BASE, log: log, checkRoute: checkPlexRoute }); }
+catch (e) { log('plex module failed to start:', e && e.message); }
 
 /* ---------------------------------------------------------- Aurora in LG Home's place (tv/home.js) */
-let home = null;
+let home = null, liveTvBlocked = false, liveTvCheck = null;
+function enforceLiveTv() {
+  if (liveTvCheck || !home) return;
+  liveTvCheck = home.blockLiveTv(liveTvDisabled).then(result => {
+    if (liveTvBlocked !== !!result.blocked) log('Live TV', result.blocked ? 'blocked by SAM' : 'released');
+    liveTvBlocked = !!result.blocked;
+    if (!result.ok && !result.deferred) log('Live TV SAM policy could not be applied');
+  }).catch(err => log('Live TV:', err.message)).finally(() => { liveTvCheck = null; });
+}
 try {
-  home = require('./home')({ log: log, luna: luna, run: function (cmd, args) {
+  home = require('./home')({ stageDir: path.join(BASE, 'home-app'), log: log, luna: luna, run: function (cmd, args) {
     return new Promise(function (resolve) { cp.execFile(cmd, args, { timeout: 8000 }, function (err, out) { resolve({ err: err, stdout: String(out || '') }); }); });
   } });
   if (independentHome) {
     home.blockStock().then(function (r) {
       stockHomeBlocked = !!r.ok;
       log('LG Home:', JSON.stringify(r));
-      if (r.ok) return prepareHomeOnHdmi();
     }).catch(function (e) { log('could not block LG Home:', e.message); });
   } else if (cfg.homeTakeover) {
     setTimeout(function () {
@@ -983,14 +1137,18 @@ try {
         homeTaken = !!r.ok;
         log('home takeover:', JSON.stringify(r));
       }).catch(function (e) { log('home takeover failed:', e && e.message); });
-    }, 4000);
+    }, 1500);
   } else {
     home.release().then(function (r) { if (r.wasTaken) log('home takeover off: LG Home is back', JSON.stringify(r)); }).catch(function () {});
   }
-  if (independentHome || (cfg.homeTakeover && !cfg.launchLauncherOnBoot)) home.preferRecentInput().then(function (r) {
+  if (independentHome || (cfg.homeTakeover && !cfg.launchLauncherOnBoot)) home.preferRecentInput(liveTvDisabled).then(function (r) {
     if (r.changed || !r.ok) log('boot screen:', JSON.stringify(r));
   }).catch(function (e) { log('could not set boot screen:', e.message); });
 } catch (e) { log('home module failed to start:', e && e.message); }
+setTimeout(enforceLiveTv, 2000);
+setInterval(function () {
+  if (liveTvDisabled && !liveTvBlocked && tvPower === 'Active') enforceLiveTv();
+}, 30000);
 
 /* ---------------------------------------------------------- commands */
 const COMMANDS = {
@@ -1021,15 +1179,7 @@ const COMMANDS = {
   // Movies button: start the fireworks, or close them if they are on screen
   'screensaver': toggleScreensaver,
   'screensaver-start': startScreensaver,
-  // Home button: close the overlay before intentionally switching to Aurora Home.
-  'launcher': async function () {
-    if (fwApp === CC_APP) await stopScreensaver();
-    return launch(launcherId(), { home: true });
-  },
-  'prepare-home': async function () {
-    await prepareHomeOnHdmi();
-    return { ok: true };
-  },
+  'launcher': openHome,
   'recents': function () { return openRecents(false); },
   'inputs': function () {
     return launch(isLauncher(fgApp) ? launcherId() : CC_APP, { inputs: true });
@@ -1048,6 +1198,10 @@ const COMMANDS = {
   },
   // The launcher reports key presses, in case no other activity signal sees them
   'activity': function () { noteActivity(); return { ok: true }; },
+  'media-active': function () {
+    if (isLauncher(actualForeground)) noteActivity(false);
+    return { ok: true };
+  },
   // The hook's command for BACK (tvctl.sh back): only says aurorad is alive; the press and release come from the hook log
   'back': function () { return { ok: true, taken: backTaken() }; },
   'wallpaper-next': function () { return wallpapers.pick({ direction: 1 }); }
@@ -1058,13 +1212,17 @@ const ICON_ROOTS = ['/usr/palm/', '/media/cryptofs/', '/media/developer/', '/mnt
   path.join(BASE, 'logos') + '/'];
 const MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml' };
 
-function send(res, code, body, type) {
+function sendHeaders(res, code, type) {
   res.writeHead(code, {
     'Content-Type': type || 'application/json',
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Headers': 'Content-Type',
     'Cache-Control': type && type.indexOf('image') === 0 ? 'max-age=86400' : 'no-store'
   });
+}
+function send(res, code, body, type) {
+  if (res.destroyed || res.writableEnded) return;
+  sendHeaders(res, code, type);
   res.end(typeof body === 'string' || Buffer.isBuffer(body) ? body : JSON.stringify(body));
 }
 // The daemon runs as root: refuse requests made by ordinary web pages (the launcher is a local app, tvctl.sh sends no Origin)
@@ -1083,22 +1241,40 @@ function authorizedApp(body) {
 }
 function readBody(req) {
   return new Promise(function (resolve) {
-    let s = '';
-    req.on('data', function (c) { s += c; if (s.length > 1e6) req.destroy(); });
-    req.on('end', function () { try { resolve(JSON.parse(s || '{}')); } catch (e) { resolve(null); } });
+    let length = 0;
+    const chunks = [];
+    req.on('data', function (chunk) {
+      length += chunk.length;
+      if (length > 1e6) { resolve(null); req.destroy(); }
+      else chunks.push(chunk);
+    });
+    req.on('end', function () {
+      try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}')); }
+      catch (e) { resolve(null); }
+    });
+    req.on('aborted', () => resolve(null));
+    req.on('error', () => resolve(null));
   });
 }
 function sendFile(res, file) {
-  let data;
-  try { data = fs.readFileSync(file); } catch (e) { return send(res, 404, { error: 'not found' }); }
-  send(res, 200, data, MIME[path.extname(file).toLowerCase()] || 'application/octet-stream');
+  const stream = fs.createReadStream(file);
+  res.once('close', () => stream.destroy());
+  stream.once('open', () => {
+    if (res.destroyed) return stream.destroy();
+    sendHeaders(res, 200, MIME[path.extname(file).toLowerCase()] || 'application/octet-stream');
+    stream.pipe(res);
+  });
+  stream.once('error', () => {
+    if (res.headersSent) res.destroy();
+    else send(res, 404, { error: 'not found' });
+  });
 }
 
 const server = http.createServer(async function (req, res) {
   if (fromWebsite(req)) return send(res, 403, { error: 'forbidden' });
   if (req.method === 'OPTIONS') return send(res, 204, '');
-  const u = new URL(req.url, 'http://localhost');
   try {
+    const u = new URL(req.url, 'http://localhost');
     if (u.pathname === '/apps') return send(res, 200, { apps: await listApps() });
     if (u.pathname === '/apps/uninstall' && req.method === 'POST') {
       const body = await readBody(req);
@@ -1117,6 +1293,7 @@ const server = http.createServer(async function (req, res) {
     if (u.pathname === '/launch' && req.method === 'POST') {
       const b = await readBody(req);
       if (!b || !b.id) return send(res, 400, { error: 'expected {id}' });
+      noteActivity();
       return send(res, 200, await launch(b.id, b.params));
     }
     if (u.pathname === '/icon') {
@@ -1152,10 +1329,24 @@ const server = http.createServer(async function (req, res) {
     }
     if (u.pathname === '/sleep' && req.method === 'POST') {
       const b = await readBody(req);
+      if (b?.powerOff === true) {
+        const r = await requestPowerOff('remoteKey');
+        if (r.returnValue) setSleep(0);
+        return send(res, r.returnValue ? 200 : 502, { ok: !!r.returnValue, ...sleepInfo() });
+      }
       if (!b || typeof b.minutes !== 'number') return send(res, 400, { error: 'expected {minutes}' });
       return send(res, 200, setSleep(b.minutes));
     }
     if (u.pathname === '/sleep') return send(res, 200, sleepInfo());
+    if (u.pathname === '/connection-features') {
+      if (req.method === 'GET') return send(res, 200, await connections.status());
+      if (req.method === 'POST') {
+        const b = await readBody(req);
+        if (!b || !connections.supports(b.id) || typeof b.enabled !== 'boolean')
+          return send(res, 400, { error: 'Expected a feature and an enabled value' });
+        return send(res, 200, await connections.set(b.id, b.enabled));
+      }
+    }
     if (u.pathname === '/inputs' && req.method === 'POST') {
       const b = await readBody(req);
       if (!b || !INPUT_ID.test(b.id || '')) return send(res, 400, { error: 'expected {id, kind?, hidden?}' });
@@ -1223,9 +1414,19 @@ const server = http.createServer(async function (req, res) {
     if (u.pathname === '/screensaver' && req.method === 'POST') {
       const b = await readBody(req) || {};
       const app = b.overlay ? CC_APP : (isLauncher(fgApp) ? fgApp : launcherId());
-      if (b.showing) { fwApp = app; fwShownAt = Date.now(); }
-      else if (fwApp === app) { fwApp = ''; ssActive = false; }
-      return send(res, 200, { ok: true, showing: !!fwApp });
+      if (b.showing && !fwApp && !b.overlay && actualForeground === app && /^local-[\da-z-]+$/.test(b.token || '')) {
+        fwApp = app; fwToken = b.token; fwShownAt = performance.now();
+      }
+      const matches = app === fwApp && fwToken && b.token === fwToken;
+      let accepted = false;
+      if (matches) {
+        const onOrigin = !fwGuard || (userActivity === fwGuard.activity && fgApp === fwGuard.previous &&
+          (actualForeground === fwGuard.previous || actualForeground === fwApp));
+        accepted = !!b.showing && onOrigin;
+        if (accepted) fwConfirmed = true;
+        else { clearFireworks(); resetIdle(); }
+      }
+      return send(res, 200, { ok: true, showing: !!fwApp, accepted });
     }
     // "Restart the TV" in launcher settings: a full restart (everything closes, the TV starts again); nothing is deleted.
     // Answered first, then the restart 1.5 s later (LG's tvpower reboot; the system's reboot if that is refused).
@@ -1239,7 +1440,7 @@ const server = http.createServer(async function (req, res) {
     }
     if (u.pathname === '/home') return send(res, 200, {
       taken: homeTaken, enabled: independentHome || !!cfg.homeTakeover, launcherId: launcherId(),
-      stockBlocked: stockHomeBlocked
+      stockBlocked: stockHomeBlocked, liveTvBlocked
     });
     // Plex posters, fetched once (through the server, or the poster site) and kept on the TV
     if (u.pathname === '/plex/img') {
@@ -1280,10 +1481,11 @@ const server = http.createServer(async function (req, res) {
       // The button that just opened them is ignored for a moment, and the screensaver buttons decide for themselves.
       // Not BACK: the BACK sent on its release closes them in the launcher itself.
       if (fwApp && m[1] !== 'activity' && m[1] !== 'back' && m[1].indexOf('screensaver') !== 0 && m[1] !== 'recents' &&
-          m[1] !== 'launcher' && Date.now() - fwShownAt > 800) {
+          m[1] !== 'launcher' && performance.now() - fwShownAt > 800) {
         await stopScreensaver();
       }
-      return send(res, 200, (await fn()) || { ok: true });
+      const result = (await fn()) || { ok: true };
+      return send(res, m[1] === 'launcher' && result.returnValue !== true ? 503 : 200, result);
     }
     send(res, 404, { error: 'not found' });
   } catch (e) {
@@ -1293,37 +1495,55 @@ const server = http.createServer(async function (req, res) {
 });
 server.listen(cfg.port, '127.0.0.1', function () { log('listening on 127.0.0.1:' + cfg.port, 'evsize=' + EVSIZE); });
 
-if (cfg.launchLauncherOnBoot) {
-  const powerEndpoint = 'luna://com.webos.service.tvpower/power/getPowerState';
+{
+  const ensureSsh = require('./ssh')({ fs, log, run: (command, args) => new Promise((resolve, reject) => {
+    cp.execFile(command, args, { timeout: 5000 }, error => error ? reject(error) : resolve());
+  }) });
+  const checkSsh = () => {
+    if (tvPower === 'Active' || isPictureOff(tvPower) || /^screen saver$/i.test(tvPower)) return ensureSsh();
+  };
+  setInterval(checkSsh, 15000);
   const bootMarker = '/tmp/aurora-opened-on-boot';
   const returningFromStandby = /^(active standby|standby|suspend(?:ed)?|power off)$/i;
-  let lastPower = '', wakeTimer;
+  let wakeTimer;
   let coldPending = process.argv.includes('--boot');
   async function openOnPower(reason, retries) {
-    const power = await luna(powerEndpoint, {}, 3000);
-    if (power.state !== 'Active') return;
+    const retry = () => {
+      if (retries > 0 && tvPower === 'Active') wakeTimer = setTimeout(() => {
+        openOnPower(reason, retries - 1).catch(err => log('Home startup:', err.message));
+      }, 900);
+    };
     if (reason === 'boot' && fs.existsSync(bootMarker)) return;
-    if (cfg.homeTakeover && !independentHome && !homeTaken && retries > 0) {
-      wakeTimer = setTimeout(() => openOnPower(reason, retries - 1), 1200);
-      return;
-    }
+    if (cfg.homeTakeover && !independentHome && !homeTaken) return retry();
+    const [power, foreground] = await Promise.all([luna(POWER_URI, {}, 3000), readForeground()]);
+    if (tvPower !== 'Active') return;
+    if (power.state !== 'Active' || foreground === null) return retry();
+    if (foreground && foreground !== HOME_ID && !isLauncher(foreground)) return;
+    if (reason === 'boot' && fs.existsSync(bootMarker)) return;
+    if (foreground === launcherId()) return;
     const result = await launch(launcherId(), { home: true });
     if (result.returnValue === true) {
       if (reason === 'boot') fs.closeSync(fs.openSync(bootMarker, 'a'));
       log('Aurora opened on ' + reason);
-    } else if (retries > 0) wakeTimer = setTimeout(() => openOnPower(reason, retries - 1), 1200);
+    } else retry();
   }
   function updatePower(reply) {
-    if (typeof reply.state !== 'string' || reply.state === lastPower) return;
-    const before = lastPower;
-    lastPower = reply.state;
+    if (typeof reply.state !== 'string' || reply.state === tvPower) return;
+    const before = tvPower;
+    tvPower = reply.state;
+    noteActivity(false);
     clearTimeout(wakeTimer);
-    if (lastPower !== 'Active') return;
+    checkSsh();
+    if (tvPower !== 'Active') return;
+    checkPlexRoute();
+    wallpapers.checkDaily().catch(err => log('daily wallpaper:', err.message));
+    if (!liveTvBlocked) enforceLiveTv();
+    if (!cfg.launchLauncherOnBoot) return;
     const reason = coldPending ? 'boot' : returningFromStandby.test(before) ? 'wake' : '';
     coldPending = false;
-    if (reason) wakeTimer = setTimeout(() => openOnPower(reason, 5), 1200);
+    if (reason) wakeTimer = setTimeout(() => openOnPower(reason, 5).catch(err => log('Home startup:', err.message)), 350);
   }
-  subscribe(powerEndpoint, {}, updatePower);
+  subscribe(POWER_URI, {}, updatePower);
   // Some firmware releases omit a subscription change during suspend.
-  setInterval(() => luna(powerEndpoint, {}, 3000).then(updatePower), 5000);
+  setInterval(() => luna(POWER_URI, {}, 3000).then(updatePower), 5000);
 }

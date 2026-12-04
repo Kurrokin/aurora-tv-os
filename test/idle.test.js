@@ -1,5 +1,6 @@
 'use strict';
 const assert = require('assert');
+const { test } = require('node:test');
 const mediaIdle = require('../tv/idle');
 
 const empty = { returnValue: true, foregroundAppInfo: [] };
@@ -31,3 +32,33 @@ const netflixStarting = { returnValue: true, foregroundAppInfo: [{ playState: 's
 assert.strictEqual(mediaIdle(netflixStarting, [Object.assign({}, netflix, { mediaState: 'pause' })], 'netflix'), true);
 assert.strictEqual(mediaIdle(netflixStarting, [Object.assign({}, netflix, { mediaState: 'play' })], 'netflix'), false);
 console.log('21 idle media safety checks passed');
+
+test('only explicit inactive or empty playback data allows the saver', () => {
+  assert.equal(mediaIdle(empty, { returnValue: true, pipelines: [{ state: 'stopped' }] }, 'netflix'), true);
+  assert.equal(mediaIdle(empty, [{ resource: [], state: 'buffering' }], 'netflix'), false);
+  assert.equal(mediaIdle(empty, [], 'com.webos.app.livetv'), false);
+  assert.equal(mediaIdle(empty, [], 'com.webos.app.hdmi3'), false);
+  for (const prefix of ['ad', 'fooddelivery', 'nais', 'overlaycontainer'])
+    assert.equal(mediaIdle(empty, [], 'com.webos.app.' + prefix + 'hdmi3'), false);
+});
+
+test('the idle check requires the same foreground and activity before and after slow media probes', async () => {
+  const activePower = { returnValue: true, state: 'Active' };
+  const media = () => [activePower, empty, []];
+  assert.equal(await mediaIdle.readyToStart('netflix', () => 'netflix', media, () => true), true);
+  assert.equal(await mediaIdle.readyToStart('netflix', () => 'netflix', media, () => true, true), false);
+  assert.equal(await mediaIdle.readyToStart('netflix', () => 'netflix',
+    () => [activePower, empty, [{ playbackState: 'paused', currentAppId: 'netflix' }]], () => true, true), true);
+  assert.equal(await mediaIdle.readyToStart('netflix', () => 'netflix',
+    () => [activePower, empty, [{ playbackState: 'paused', currentAppId: 'youtube' }]], () => true, true), false);
+  let front = 'netflix';
+  assert.equal(await mediaIdle.readyToStart('netflix', () => front, () => {
+    front = 'com.webos.app.hdmi3';
+    return media();
+  }, () => true), false);
+  let idle = true;
+  assert.equal(await mediaIdle.readyToStart('netflix', () => 'netflix', () => {
+    idle = false;
+    return media();
+  }, () => idle), false);
+});
