@@ -6,7 +6,7 @@ PIDFILE=/tmp/aurora.loop
 
 restore_backend() {
   mkdir -p "$BASE" || return 1
-  for name in aurorad.js idle.js media.js watched.js wallpapers.js plex.js plex-route.js home.js privacy.js services.js connectivity.js ssh.js pixel-cleaning.js; do
+  for name in aurorad.js idle.js media.js watched.js watched-media.js wallpapers.js plex.js plex-route.js home.js privacy.js services.js connectivity.js ssh.js pixel-cleaning.js; do
     if [ ! -s "$BASE/$name" ]; then
       [ -s "$RECOVERY/$name" ] || return 1
       cp -p "$RECOVERY/$name" "$BASE/$name.recover" && mv "$BASE/$name.recover" "$BASE/$name" || return 1

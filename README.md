@@ -1,6 +1,6 @@
 # Aurora: launcher and remote tweaks for an LG C4 (webOS, rooted)
 
-Aurora **2.0.2** fixes pointer dragging on the TV playback timeline.
+Aurora **2.0.3** fixes seeking on Watched MP4 streams in the TV tab. Version **2.0.2** fixed pointer dragging on the playback timeline.
 Version **2.0.1** refined checkpoint **2.0**. Daily wallpapers recover from an older saved date, Quick Settings reorders mixed-width
 tiles correctly, and playback recovery preserves the bar visibility set with Green. Quick Settings and the player reuse unchanged UI.
 Checkpoint **2.0.0** added pointer seeking and the Green-button playback bar toggle, adjustable Quick Settings tile widths, and daily wallpapers at 7 AM.
@@ -223,6 +223,7 @@ The webOS port supports on-demand movies and series. Account sync and live TV ar
 The streaming header provides **Home**, **TV**, **Movies**, **Anime** and **Search**. The Watched TV API supplies
 the catalog and playable title IDs. If the first playback response contains a placeholder, Aurora tries the available
 API servers for that title. Individual titles can still be unavailable from the provider.
+The TV tab supplies webOS with the length and byte ranges of Watched MP4 files so timeline jumps and ten-second skips work.
 The player menu exposes the servers and qualities returned for the title, audio tracks the TV can select, subtitles,
 subtitle size, playback speed, screen fit, sound and episode auto-advance. Public streams work without a key.
 For this integrated mode, if Watched issued you a device session token, you can put the raw token in

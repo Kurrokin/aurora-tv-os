@@ -293,7 +293,7 @@
     var source, stream = {}, variants = [], loading = false, resolving = false, failed = false, closed = false;
     var timer, startTimer, seekTimer, bufferTimer, pendingPosition = null, lastActivity = 0;
     var scrubPointer = null, scrubBounds, controlsHiddenByGreen = false;
-    var fallback = [], previous, seekTo = 0, autoplay = true, captionRequest = 0;
+    var fallback = [], previous, seekTo = 0, autoplay = true, captionRequest = 0, usingSeekUrl = false;
     var lastPosition = 0, lastPaint = 0, lastPointer = 0, opened = 0, attempted = new Set();
     var speed = 1, fit = 'Fit', captionId = '', captionSize = 100, autoNext = false;
     box.appendChild(video);
@@ -312,11 +312,16 @@
       var hour = Math.floor(sec / 3600), min = Math.floor(sec % 3600 / 60), rest = sec % 60;
       return (hour ? hour + ':' + String(min).padStart(2, '0') : min) + ':' + String(rest).padStart(2, '0');
     }
+    function usableTime(time) {
+      // GStreamer can expose its unsigned unknown-time sentinel as finite seconds.
+      return Number.isFinite(time) && time >= 0 && time < 18446744073;
+    }
     function paint() {
-      var ranges = video.seekable, live = !isFinite(video.duration);
+      var ranges = video.seekable, live = !usableTime(video.duration);
       var position = pendingPosition === null ? video.currentTime : pendingPosition;
-      var start = live && ranges.length ? ranges.start(0) : 0;
-      var end = live ? (ranges.length ? ranges.end(ranges.length - 1) : 0) : video.duration;
+      var end = live && ranges.length ? ranges.end(ranges.length - 1) : video.duration;
+      if (!usableTime(end)) end = 0;
+      var start = live && end > 0 ? ranges.start(0) : 0;
       if (scrubPointer === null) {
         var min = String(Math.floor(start)), max = String(Math.ceil(end));
         if (timeline.min !== min) timeline.min = min;
@@ -369,7 +374,7 @@
       var fraction = Math.max(0, Math.min(1, (e.clientX - scrubBounds.left) / scrubBounds.width));
       var min = Number(timeline.min), max = Number(timeline.max);
       timeline.value = Math.round(min + (max - min) * fraction);
-      paintPosition(Number(timeline.value), min, max, !isFinite(video.duration));
+      paintPosition(Number(timeline.value), min, max, !usableTime(video.duration));
     }
     function clearSeek() {
       clearTimeout(seekTimer);
@@ -378,9 +383,9 @@
     function seekPosition(position) {
       if (video.readyState && isFinite(position)) {
         var ranges = video.seekable;
-        if (isFinite(video.duration) && video.duration > 0) {
+        if (usableTime(video.duration) && video.duration > 0) {
           position = Math.max(0, Math.min(video.duration, position));
-        } else if (ranges.length && ranges.end(ranges.length - 1) > ranges.start(0)) {
+        } else if (ranges.length && usableTime(ranges.end(ranges.length - 1)) && ranges.end(ranges.length - 1) > ranges.start(0)) {
           var closest = NaN;
           for (var i = 0; i < ranges.length; i++) {
             var clamped = Math.max(ranges.start(i), Math.min(ranges.end(i), position));
@@ -388,6 +393,7 @@
           }
           position = closest;
         } else {
+          if (!loading) status.textContent = 'Seeking is unavailable for this source.';
           reveal(true); return;
         }
         try {
@@ -416,19 +422,21 @@
         }
       });
     }
-    function openSource(candidate, position, paused) {
+    function openSource(candidate, position, paused, direct) {
       clearTimeout(startTimer); clearSeek(); clearBuffer();
       opened++; attempted.add(candidate.url);
       source = candidate; seekTo = position; autoplay = !paused; loading = true; failed = false;
       lastPosition = position;
       status.textContent = 'Opening stream…'; reveal();
-      video.src = source.url;
+      usingSeekUrl = !direct && !!source.seekUrl;
+      video.src = usingSeekUrl ? source.seekUrl : source.url;
       if (autoplay) start(); else video.load();
       startTimer = setTimeout(nextSource, 20000);
     }
     function nextSource() {
       clearTimeout(startTimer); clearBuffer();
       if (closed || failed) return;
+      if (loading && usingSeekUrl) return openSource(source, seekTo, !autoplay, true);
       fallback = fallback.filter(function (item) { return !attempted.has(item.url); });
       if (fallback.length) return openSource(fallback.shift(), seekTo, !autoplay);
       if (previous) {
@@ -629,11 +637,11 @@
       scrubPointer = e.pointerId;
       A.setFocus(timeline);
       clearTimeout(timer);
-      if (timeline.setPointerCapture) timeline.setPointerCapture(e.pointerId);
+      try { if (timeline.setPointerCapture) timeline.setPointerCapture(e.pointerId); } catch (_) {}
       updateScrub(e);
     };
     timeline.oninput = function () {
-      paintPosition(Number(timeline.value), Number(timeline.min), Number(timeline.max), !isFinite(video.duration));
+      paintPosition(Number(timeline.value), Number(timeline.min), Number(timeline.max), !usableTime(video.duration));
     };
     timeline.onchange = function () {
       if (scrubPointer === null) seekPosition(Number(timeline.value));

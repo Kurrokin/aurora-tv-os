@@ -1098,7 +1098,7 @@
       privacy: function () { return [['Privacy & ads', '›', function () { if (hooks.privacy) hooks.privacy(); }]]; },
       system: function () { return [
         ['TV settings', '›', function () { A.launchFirst(['com.palm.app.settings'], 'Settings'); }],
-        ['Aurora version', '2.0.2', function () { A.toast('Aurora 2.0.2'); }]
+        ['Aurora version', '2.0.3', function () { A.toast('Aurora 2.0.3'); }]
       ]; }
     };
     function category(id) {

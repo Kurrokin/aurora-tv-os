@@ -1,6 +1,6 @@
 # Handoff: Aurora TV OS
 
-_Last updated 2026-12-04 after deploying Aurora 2.0.2_
+_Last updated 2026-12-04 after deploying Aurora 2.0.3_
 
 This file tells whoever picks this up next (a person or an AI session) where things stand.
 **Read [RULES.md](RULES.md) first.** For current status, see [TASKS.md](TASKS.md). For how the parts
@@ -8,10 +8,18 @@ fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [R
 
 ## Where things stand (latest first)
 
-* **Aurora 2.0.2 is deployed.** All three packages report 2.0.2, the backend returned HTTP 200, and the installed
+* **Aurora 2.0.3 fixes seeking with actual Watched streams.** With the previous build and a real TV episode, the
+  emulator received an unknown-duration value from the native player and never completed the seek. The local media
+  relay supplies the exact file length and byte ranges. With the same episode and the new build, the player reported
+  a 55-minute duration and completed jumps to 120 and 45 seconds. A real Anime episode passed both timeline jumps
+  and both ten-second buttons during playback, with jumps from 50.78 to 60.78 seconds and from 62.79 to 52.79 seconds.
+* **2.0.3 deployment.** All 41 Node test entries passed on the LG C4. All three packages report 2.0.3, and the
+  deployed TV, Movie and Anime sources returned byte-identical HTTP 206 responses against their original providers at
+  50 MiB. The TV stayed on HDMI 3. Playback controls were exercised in the installed webOS emulator app.
+* **Aurora 2.0.2 was deployed.** All three packages reported 2.0.2, the backend returned HTTP 200, and the installed
   player, stylesheet and wallpaper scheduler matched the release files. HDMI 3 stayed in front. The Git checkpoint
   remains `v2.0.0`.
-* **After checkpoint 2.0, Aurora fixed 4 bugs and made 2 performance improvements.** The 2.0.1 pass fixed the
+* **Through 2.0.2, Aurora fixed 4 bugs and made 2 performance improvements after checkpoint 2.0.** The 2.0.1 pass fixed the
   saved daily wallpaper date, mixed-width tile reordering and the Green-hidden bar reopening after playback recovery.
   It reduced DOM work in Quick Settings and the player. The 2.0.2 pass fixed the remaining pointer drag failure.
 * **TV seeking.** In webOS OSE 2.28.0, the 2.0.1 launcher stayed at
