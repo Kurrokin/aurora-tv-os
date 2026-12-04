@@ -292,6 +292,7 @@
     timeline.setAttribute('aria-label', 'Playback position');
     var source, stream = {}, variants = [], loading = false, resolving = false, failed = false, closed = false;
     var timer, startTimer, seekTimer, bufferTimer, pendingPosition = null, lastActivity = 0;
+    var scrubPointer = null;
     var fallback = [], previous, seekTo = 0, autoplay = true, captionRequest = 0;
     var lastPosition = 0, lastPaint = 0, lastPointer = 0, opened = 0, attempted = new Set();
     var speed = 1, fit = 'Fit', captionId = '', captionSize = 100, autoNext = false;
@@ -316,21 +317,38 @@
       var position = pendingPosition === null ? video.currentTime : pendingPosition;
       var start = live && ranges.length ? ranges.start(0) : 0;
       var end = live ? (ranges.length ? ranges.end(ranges.length - 1) : 0) : video.duration;
-      timeline.min = Math.floor(start); timeline.max = Math.ceil(end);
-      timeline.value = Math.max(start, Math.min(end, Math.floor(position || 0)));
+      if (scrubPointer === null) {
+        timeline.min = Math.floor(start); timeline.max = Math.ceil(end);
+        timeline.value = Math.max(start, Math.min(end, Math.floor(position || 0)));
+      } else position = Number(timeline.value);
+      paintPosition(position, start, end, live);
+      toggle.textContent = failed ? 'Retry' : video.paused ? 'Play' : 'Pause';
+    }
+    function paintPosition(position, start, end, live) {
       timeline.style.setProperty('--stream-progress', (end > start ? Math.max(0, Math.min(100, (position - start) / (end - start) * 100)) : 0) + '%');
       times.textContent = clock(position) + ' / ' + (live && end ? 'Live' : clock(end));
-      toggle.textContent = failed ? 'Retry' : video.paused ? 'Play' : 'Pause';
+    }
+    function hideControls() {
+      clearTimeout(timer);
+      bar.classList.add('hide'); box.classList.remove('controlsVisible');
+      A.setFocus(timeline);
     }
     function reveal() {
       clearTimeout(timer);
       bar.classList.remove('hide'); box.classList.add('controlsVisible');
       paint();
-      if (!video.paused && !failed && A.topLayer() === layer) timer = setTimeout(function () {
-        if (A.topLayer() !== layer) return;
-        bar.classList.add('hide'); box.classList.remove('controlsVisible');
-        A.setFocus(timeline);
+      if (scrubPointer === null && !video.paused && !failed && A.topLayer() === layer) timer = setTimeout(function () {
+        if (A.topLayer() === layer) hideControls();
       }, 4500);
+    }
+    function endScrub(e) {
+      if (e.pointerId !== scrubPointer) return;
+      // Let the range's native change event commit the final position first.
+      setTimeout(function () {
+        if (closed || scrubPointer !== e.pointerId) return;
+        scrubPointer = null;
+        reveal();
+      }, 0);
     }
     function clearSeek() {
       clearTimeout(seekTimer);
@@ -339,15 +357,15 @@
     function seekPosition(position) {
       if (video.readyState && isFinite(position)) {
         var ranges = video.seekable;
-        if (ranges.length && ranges.end(ranges.length - 1) > ranges.start(0)) {
+        if (isFinite(video.duration) && video.duration > 0) {
+          position = Math.max(0, Math.min(video.duration, position));
+        } else if (ranges.length && ranges.end(ranges.length - 1) > ranges.start(0)) {
           var closest = NaN;
           for (var i = 0; i < ranges.length; i++) {
             var clamped = Math.max(ranges.start(i), Math.min(ranges.end(i), position));
             if (!isFinite(closest) || Math.abs(clamped - position) < Math.abs(closest - position)) closest = clamped;
           }
           position = closest;
-        } else if (isFinite(video.duration) && video.duration > 0) {
-          position = Math.max(0, Math.min(video.duration, position));
         } else {
           reveal(); return;
         }
@@ -581,17 +599,40 @@
     });
     bar.appendChild(el('div', 'pTitle', title)); bar.appendChild(timeline); bar.appendChild(times); bar.appendChild(status);
     timeline.run = togglePlayback;
-    timeline.oninput = function () { seekPosition(Number(timeline.value)); };
-    actions.appendChild(button('btn', '−10 s', function () { seek(-10); }));
+    timeline.onpointerdown = function (e) {
+      if (e.button !== 0) return;
+      scrubPointer = e.pointerId;
+      clearTimeout(timer);
+    };
+    timeline.oninput = function () {
+      paintPosition(Number(timeline.value), Number(timeline.min), Number(timeline.max), !isFinite(video.duration));
+    };
+    timeline.onchange = function () {
+      var position = Number(timeline.value);
+      scrubPointer = null;
+      seekPosition(position);
+    };
+    window.addEventListener('pointerup', endScrub);
+    window.addEventListener('pointercancel', endScrub);
+    var rewind = button('btn', '−10 s', function () { seek(-10); });
+    rewind.setAttribute('aria-label', 'Rewind 10 seconds');
+    actions.appendChild(rewind);
     actions.appendChild(toggle);
-    actions.appendChild(button('btn', '+10 s', function () { seek(10); }));
+    var fastForward = button('btn', '+10 s', function () { seek(10); });
+    fastForward.setAttribute('aria-label', 'Fast-forward 10 seconds');
+    actions.appendChild(fastForward);
     if (nextEpisode) actions.appendChild(button('btn', 'Next episode', advance));
     actions.appendChild(button('btn', 'Restart', function () { seekPosition(0); }));
     actions.appendChild(gear);
     actions.appendChild(button('btn', 'Back', function () { A.popLayer(layer); }));
     bar.appendChild(actions); box.appendChild(bar);
-    var layer = A.pushLayer({ el: box, first: '.wScrub', onMedia: function (key) {
-      if (key === 415) start(); else if (key === 19) video.pause();
+    var layer = A.pushLayer({ el: box, first: '.wScrub', onMedia: function (key, e) {
+      if (key === 404) {
+        if (!e.repeat) {
+          if (bar.classList.contains('hide')) reveal();
+          else hideControls();
+        }
+      } else if (key === 415) start(); else if (key === 19) video.pause();
       else if (key === 412 || key === 417) seek(key === 412 ? -10 : 10);
       else if (key === 413) A.popLayer(layer); else return false;
       return true;
@@ -615,6 +656,8 @@
     }, onClose: function () {
       closed = true; clearTimeout(timer); clearTimeout(startTimer); clearSeek(); clearBuffer(); captions.clear();
       if (catalogLayer) catalogLayer.el.classList.remove('streamCovered');
+      window.removeEventListener('pointerup', endScrub);
+      window.removeEventListener('pointercancel', endScrub);
       document.removeEventListener('visibilitychange', visibility);
       video.onerror = video.onended = video.onpause = video.onplaying = video.ontimeupdate = video.oncanplay =
         video.onloadedmetadata = video.onseeked = video.onwaiting = video.onstalled = null;

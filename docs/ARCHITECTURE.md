@@ -50,8 +50,9 @@ original Bing image URLs. JPEG dimensions are checked before an import and again
 translated copies of a photo and retains distinct regional releases. Existing daily selections and cached files migrate by date ID.
 
 `wallpaper/library.json` stores entries, favorites, removals, the last applied daily slot and the next rotation deadline.
-At 06:00 TV time a small request checks the configured Bing market independently of gallery imports. Power wake and periodic checks
-catch up after sleep, clock changes or delayed feeds. The scheduler applies each day's image once and restarts any active rotation
+At 07:00 TV time a small request checks the configured Bing market independently of gallery imports. If that feed is late, Aurora
+tries editions from the UK, Germany and Japan for the same date. Power wake and periodic checks catch up after sleep, clock changes
+or delayed feeds. The scheduler applies each day's image once and restarts any active rotation
 interval. The active picture and its cached file are in
 `meta.json`. The daemon serializes library edits, selection and rotation. It saves the catalog before evicting old files, preserving
 favorites and the current wallpaper. Current image URLs contain the library ID. A visible launcher polls local metadata to update
@@ -167,7 +168,8 @@ input device: webOS reads it, the hook never sees it); held 450 ms it opens Rece
 never sees a held BACK, so its built-in long-BACK action (in `surface-manager`, no setting) cannot fire. If aurorad does not answer within
 1 s, `tvctl.sh` sends the BACK itself. Blue (401) held 600 ms toggles Game Optimizer (no binding: the short press passes). Hook-mapped
 buttons reach Aurora only as `/cmd/*` calls, so `/cmd/*` closes the fireworks first (the screensaver commands, `launcher`,
-`recents` and `back` handle dismissal themselves). `/screensaver` records which Aurora window opened or closed the fireworks.
+`recents` and `back` handle dismissal themselves). The input watcher counts the bound screensaver key as activity and lets its
+command toggle the overlay. `/screensaver` records which Aurora window opened or closed the fireworks.
 Aurora ignores keydown 1536/1537 (the Magic
 Remote pointer appearing / hiding), which used to close the fireworks after ~5 s.
 
@@ -239,7 +241,8 @@ video element receives the direct HTTPS media URLs and fetches the stream itself
 `com.aurora.watched` packages the shared catalog and player with its own focus navigation and
 `com.aurora.watched.service`. The standalone page requests catalog data and playback URLs through this Luna service.
 The service uses the same HTTPS client as the launcher. The video element streams media directly. The shared player uses
-the seekable ranges when present and the transport row uses adjacent buttons for remote focus. A sustained stall can
+the full duration for on-demand seeking and the current seekable ranges for live streams. Pointer drags preview the timeline
+and commit one seek on release. The transport row uses adjacent buttons for remote focus. A sustained stall can
 switch to an untried source at the current position. The player keeps the active source when it has no alternative.
 The catalog, featured carousel, playback controls and option panels use `app/streaming.css` in both packages. The streaming
 viewports hide native scrolling chrome. `app/streaming-motion.js` batches wheel input and focus reveals on animation frames.
@@ -247,8 +250,8 @@ The catalog maps remote focus by row and column, and search and player menus use
 preference applies independently of the launcher theme. The standalone app reads Aurora's settings at startup and when it
 resumes, and keeps the last selection locally.
 
-The Quick Settings overlay handles Launcher Settings directly. Header tabs, input visibility and large shortcut visibility use
-the shared settings data. The Wallpaper tile has an adjustment mode with Left and Right assigned to cycling.
+The Quick Settings overlay handles Launcher Settings directly. Header tabs, input visibility, large shortcut visibility and
+per-tile widths use the shared settings data. The Wallpaper tile has an adjustment mode with Left and Right assigned to cycling.
 The second OK opens the gallery even with the Wallpapers header tab hidden. The small Wallpaper control selects a
 random entry. A long press on an overall theme option shows a confirmation before resetting the appearance preferences.
 

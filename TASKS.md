@@ -2,6 +2,16 @@
 
 Status: ✅ done and verified on the TV · 🟡 done in code, not deployed or not verified · 🔨 in progress · ⬜ not started · ⛔ declined
 
+## Deployed checkpoint 2.0
+
+- 🟡 Verified pointer click and drag seeking, both ten-second buttons and the Green playback bar toggle in Chromium.
+- 🟡 Verified the Fireworks toggle with mock Luna and remote input, and full-width and half-width Quick Settings
+  tiles in Chromium.
+- 🟡 Verified that the daily wallpaper changes at 7 AM local time, uses a same-day regional fallback and retries
+  late feeds in clock-controlled tests. The next real 7 AM rollover has yet to occur.
+- ✅ Verified the three 2.0.0 packages and the running backend. All 38 Node tests passed on the TV. HDMI 3 stayed in front.
+- 🔨 Continue performance and bug fixes after deployment and record the counts.
+
 ## Deployed package version 1.18.5
 
 - ✅ Integrated the Watched browse and playback-server endpoints from the supplied API. The deployed backend

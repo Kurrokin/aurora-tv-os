@@ -103,12 +103,12 @@ const RUDY_FILE = path.join(BASE, 'rudy-theme.json');
 const SETTING_TYPES = { theme: 'string', intro: 'boolean', notifications: 'boolean', dnd: 'boolean', profiles: 'object', activeProfile: 'string',
   fwSpeed: 'string', ccOrder: 'object', weather: 'object', idleSeconds: 'number', ccShown: 'object', ccApps: 'object', profilesOff: 'boolean',
   plexLibs: 'object', tvLaunchMode: 'string', tvAppId: 'string', plexPlayer: 'string', pcTheme: 'string', pcAppearance: 'string',
-  headerHidden: 'object', ccGridShown: 'object', hiddenLauncherApps: 'object', settingsOrder: 'object',
+  headerHidden: 'object', ccGridShown: 'object', ccGridWidths: 'object', hiddenLauncherApps: 'object', settingsOrder: 'object',
   overallTheme: 'string', inputPickerTheme: 'string', inputPickerSize: 'string', streamingTheme: 'string',
   ccFeatureButtonsManaged: 'boolean', ccPixelButtonsManaged: 'boolean' };
 const PC_THEMES = ['aurora', 'classic', 'native', 'cinema', 'fusion', 'showcase'];
 const OPTIONAL_TABS = ['plex', 'tv', 'apps', 'walls'];
-const LARGE_SHORTCUTS = ['pictureCycle', 'wifi', 'bluetooth', 'sleep', 'dashboard', 'wallpaperCycle'];
+const LARGE_SHORTCUTS = ['pictureCycle', 'wifi', 'bluetooth', 'sleep', 'dashboard', 'wallpaperCycle', 'pixelCleaningBig'];
 const SETTINGS_CATEGORIES = ['appearance', 'home', 'quick', 'inputs', 'streaming', 'pc', 'apps', 'screensaver', 'profiles', 'privacy', 'system'];
 // Screensaver start time: the launcher's setting (seconds, 0 = never) wins over config.json
 function idleSecs() {
@@ -152,6 +152,8 @@ function saveSettings(change) {
     if (Array.isArray(settings[key])) settings[key] = allowed.filter(value => settings[key].includes(value));
     else delete settings[key];
   });
+  if (settings.ccGridWidths) settings.ccGridWidths = Object.fromEntries(LARGE_SHORTCUTS
+    .map(act => [act, settings.ccGridWidths[act]]).filter(([, width]) => width === 'full' || width === 'half'));
   if (settings.weather && !validWeather(settings.weather)) delete settings.weather;
   writeJSON(SETTINGS_FILE, settings);
   return settings;
@@ -538,7 +540,7 @@ function onInputChunk(buf) {
     const type = buf.readUInt16LE(off + TYPE_OFF);
     if (type === 1 && buf.readInt32LE(off + TYPE_OFF + 4) === 1) {
       activity = true;
-      if (buf.readUInt16LE(off + TYPE_OFF + 2) !== BACK_CODE) wake = true;
+      if (keyDismissesScreensaver(buf.readUInt16LE(off + TYPE_OFF + 2))) wake = true;
     }
     if (type === 2) activity = true;  // EV_REL: pointer or wheel
   }
@@ -602,17 +604,30 @@ function openRecents(hold) {
  * and went back to HDMI 3 within 0.5 s, with no line in the hook log. Removing 412 from keybinds.json gives BACK back to
  * webOS; backTaken() reads that file, so the two never disagree. If aurorad is not running, tvctl.sh sends the BACK. */
 const KEYBINDS = '/home/root/.config/lginputhook/keybinds.json';
-let kbStamp = '', kbTaken = false;
-function backTaken() {
+let kbStamp = '', kbTaken = false, kbScreensaver = new Set();
+function readKeybinds() {
   try {
     const st = fs.statSync(KEYBINDS), stamp = st.mtimeMs + ':' + st.size;
     if (stamp !== kbStamp) {
       kbStamp = stamp;
-      const b = JSON.parse(fs.readFileSync(KEYBINDS, 'utf8'))[String(BACK_CODE)];
+      const bindings = JSON.parse(fs.readFileSync(KEYBINDS, 'utf8'));
+      const b = bindings[BACK_CODE];
       kbTaken = !!(b && b.action && b.action !== 'passthrough');
+      kbScreensaver = new Set(Object.keys(bindings).filter(code => bindings[code]?.action === 'exec' &&
+        /(?:^|\/)tvctl\.sh\s+screensaver\s*$/.test(bindings[code].command || '')).map(Number));
     }
-  } catch (e) { kbStamp = ''; kbTaken = false; }
+  } catch (e) { kbStamp = ''; kbTaken = false; kbScreensaver.clear(); }
+}
+function backTaken() {
+  readKeybinds();
   return kbTaken;
+}
+function keyDismissesScreensaver(code) {
+  if (code === BACK_CODE) return false;
+  if (!fwApp) return true;
+  readKeybinds();
+  // The bound toggle performs the dismissal itself. Doing it here first would restart the saver.
+  return !kbScreensaver.has(code);
 }
 function sendBack() {
   return luna('luna://com.webos.service.networkinput/sendSpecialKey', { key: 'BACK' }, 2000).then(function (r) {
@@ -651,7 +666,7 @@ function onHookLine(line) {
   const m = /state=(\d+) uinput_code=(\d+)/.exec(line);
   if (!m) return;
   const state = +m[1], code = +m[2];
-  if (state === 1) noteActivity(code !== BACK_CODE);
+  if (state === 1) noteActivity(keyDismissesScreensaver(code));
   if (code === BLUE_CODE) return blueKey(state);
   if (code !== BACK_CODE || !backTaken()) return;
   if (state === 1) backPress(); else if (state === 0) backRelease();

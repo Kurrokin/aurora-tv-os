@@ -1,12 +1,20 @@
 # Handoff: Aurora TV OS
 
-_Last updated 2026-12-04 after deploying Aurora 1.18.5_
+_Last updated 2026-12-04 after deploying Aurora checkpoint 2.0_
 
 This file tells whoever picks this up next (a person or an AI session) where things stand.
 **Read [RULES.md](RULES.md) first.** For current status, see [TASKS.md](TASKS.md). For how the parts
 fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [README.md](README.md).
 
 ## Where things stand (latest first)
+
+* **Checkpoint 2.0 is deployed.** All three Aurora packages report version 2.0.0. The backend returned HTTP 200
+  and HDMI 3 stayed in front. The TV passed 38 Node test entries.
+* **TV playback and Quick Settings.** Chromium verified pointer click and drag seeking, the two ten-second buttons
+  and the Green toggle. Hold a large shortcut to set its width. Quick Settings and the Movies remote key toggle
+  Fireworks. The remote-key sequence passed with mocked Luna and input events.
+* **Daily wallpaper.** The 7 AM schedule uses the TV clock. If the preferred feed is late, Aurora checks for the
+  same date in other regions. Simulated-clock tests covered the 7 AM boundary, late feeds and manual picks.
 
 * **Aurora 1.18.5 is deployed.** The supplied API showed that Watched's initial playback response can be a placeholder.
   Aurora now resolves it through Watched's advertised servers. A title from each of Home, TV, Movies and Anime

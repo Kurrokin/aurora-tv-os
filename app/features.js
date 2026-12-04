@@ -383,7 +383,7 @@
   }
   function applyCc() {
     A.renderCcRound(visibleCcButtons(), cfg.ccApps);
-    A.renderCcGrid(visibleCcGrid());
+    A.renderCcGrid(visibleCcGrid(), cfg.ccGridWidths);
     A.applyCcOrder(cfg.ccOrder);
     paintDnd();
   }
@@ -475,6 +475,10 @@
     draw(0);
     L = A.pushLayer({ el: p.box, onClose: function () { if (S.view === 'apps') A.renderAppGrid(); } });
   }
+  hooks.ccWidth = function (act, width) {
+    save({ ccGridWidths: Object.assign({}, cfg.ccGridWidths, { [act]: width }) });
+    A.renderCcGrid(visibleCcGrid(), cfg.ccGridWidths);
+  };
   hooks.ccRemove = function (act) {
     if (/^app:/.test(act)) save({ ccApps: (cfg.ccApps || []).filter(function (x) { return x !== act.slice(4); }) });
     else if (A.CC_GRID_DEFAULT.indexOf(act) >= 0)
@@ -1094,7 +1098,7 @@
       privacy: function () { return [['Privacy & ads', '›', function () { if (hooks.privacy) hooks.privacy(); }]]; },
       system: function () { return [
         ['TV settings', '›', function () { A.launchFirst(['com.palm.app.settings'], 'Settings'); }],
-        ['Aurora version', '1.3', function () { A.toast('Aurora 1.3'); }]
+        ['Aurora version', '2.0.0', function () { A.toast('Aurora 2.0.0'); }]
       ]; }
     };
     function category(id) {

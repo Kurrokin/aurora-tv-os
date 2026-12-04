@@ -54,7 +54,7 @@ function imageUrl(item, size) {
 
 function dailySlot(at) {
   const due = new Date(at);
-  due.setHours(6, 0, 0, 0);
+  due.setHours(7, 0, 0, 0);
   if (due.getTime() > at) due.setDate(due.getDate() - 1);
   const key = String(due.getFullYear()) + String(due.getMonth() + 1).padStart(2, '0') + String(due.getDate()).padStart(2, '0');
   due.setDate(due.getDate() + 1);
@@ -239,17 +239,28 @@ module.exports = function createWallpapers(options) {
     return (Array.isArray(data.images) ? data.images : []).map(row => fromFeed(row, m)).filter(Boolean);
   }
 
+  async function dailyCandidates(date) {
+    const preferred = await regionalFeed(market, 0, 3).catch(() => []);
+    const exact = preferred.filter(item => item.date === date);
+    if (exact.some(item => !removed.has(item.key))) return exact;
+    const markets = ['en-GB', 'de-DE', 'ja-JP'].filter(m => m !== market);
+    const feeds = await Promise.all(markets.map(m => regionalFeed(m, 0, 1).catch(() => [])));
+    const today = exact.concat(feeds.flat().filter(item => item.date === date));
+    return today.length ? today : preferred.filter(item => item.date < date).sort(order);
+  }
+
   function checkDaily() {
     const slot = dailySlot(now());
     if (dailyApplied >= slot.key) return Promise.resolve(true);
     if (dailyRead) return dailyRead;
-    dailyRead = regionalFeed(market, 0, 3).then(feed => mutate(async () => {
+    dailyRead = dailyCandidates(slot.key).then(feed => mutate(async () => {
       const today = dailySlot(now()).key;
-      const candidate = feed.filter(item => item.date <= today).sort(order)[0];
+      if (today !== slot.key) return false;
+      const candidate = feed.find(item => !removed.has(item.key)) || feed[0];
       if (!candidate || ((meta || explicitlyEmpty) && candidate.date < today)) return false;
       if (dailyApplied >= today) return true;
       if (!removed.has(candidate.key)) {
-        const existing = entries.find(item => item.key === candidate.key);
+        const existing = entries.find(item => item.key === candidate.key && item.date === candidate.date);
         const item = existing || candidate;
         if (!meta || meta.date !== item.id || meta.latest !== item.id) {
           await activate(item, item.id);

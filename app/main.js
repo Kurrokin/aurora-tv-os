@@ -1033,7 +1033,7 @@
     wallpaper: 'Random wallpaper · hold for the gallery or to move', screenOff: 'Screen off', profile: 'Profiles',
     wallpaperCycle: 'OK to adjust the wallpaper',
     search: 'Search movies and shows', input: 'Inputs', picture: 'Picture mode', apps: 'All apps', volume: 'Sound',
-    screensaver: 'Fireworks speed · hold to start them or to move', eco: 'Eco, pressed again Cinema', recent: 'Recently opened apps',
+    screensaver: 'Toggle fireworks · hold for speed settings', eco: 'Eco, pressed again Cinema', recent: 'Recently opened apps',
     settings: 'TV settings', plex: 'Your PC library', aurora: 'Launcher settings: theme and features',
     game: 'Game Optimizer on / off', dashboard: 'Open Game Dashboard', soundbar: 'Soundbar power',
     plexSync: 'Sync PC: scan the libraries for new files',
@@ -1120,8 +1120,12 @@
     if (wallpaperAdjusting) adjustWallpaper(false);
     var act = el.dataset.act, items = [];
     if (act === 'wallpaper') items.push({ t: 'Wallpaper gallery', icon: UI.walls, run: function () { ACTIONS.walls(); } });
-    if (act === 'screensaver') items.push({ t: 'Start the fireworks now', icon: UI.spark, run: startFireworks });
+    if (act === 'screensaver') items.push({ t: 'Fireworks speed', icon: UI.spark, run: function () { hook('screensaverPanel'); } });
     if (act === 'sleep') items.push({ t: 'Cancel sleep timer', icon: UI.recent, run: function () { setSleep(0).catch(needBackend); } });
+    if (el.parentNode.classList.contains('ccGrid')) {
+      var width = el.dataset.width === 'full' ? 'half' : 'full';
+      items.push({ t: 'Use ' + width + ' width', icon: MI.width, run: function () { hook('ccWidth', act, width); } });
+    }
     items.push({ t: 'Move', icon: MI.move, run: function () { startCcMove(el); } });
     items.push({ t: 'Remove from quick settings', icon: MI.remove, run: function () { hook('ccRemove', act); } });
     showMenu(el, ccName(act) || 'Control center', items);
@@ -1193,10 +1197,13 @@
     .concat(CC_FEATURE_IDS.map(function (id) { return [id, id]; }));
   var CC_DEFAULT = ['picture', 'volume', 'input', 'settings', 'screensaver', 'wallpaper', 'eco', 'aurora', 'game', 'plexSync', 'soundbar', 'pixelCleaning'].concat(CC_FEATURE_IDS);
   var CC_GRID_DEFAULT = ['pictureCycle', 'wifi', 'bluetooth', 'sleep', 'dashboard', 'wallpaperCycle', 'pixelCleaningBig'];
-  function renderCcGrid(shown) {
+  function renderCcGrid(shown, widths) {
     shown = Array.isArray(shown) ? shown : CC_GRID_DEFAULT;
     all('#cc .ccGrid > [data-act]').forEach(function (node) {
-      var visible = shown.indexOf(node.dataset.act) >= 0;
+      var act = node.dataset.act, width = widths && widths[act];
+      var visible = shown.indexOf(act) >= 0;
+      node.dataset.width = width === 'full' || width === 'half' ? width :
+        (act === 'pictureCycle' || act === 'pixelCleaningBig' ? 'full' : 'half');
       node.classList.toggle('hidden', !visible); node.classList.toggle('f', visible);
       if (!visible && S.focus === node) setFocus(document.querySelector('#cc .ccRound .f') || $('cc').querySelector('.f'));
     });
@@ -1363,7 +1370,7 @@
         toast('The PC is scanning your libraries for new files');
       }).catch(function () { toast('Could not reach the PC'); });
     },
-    screensaver: function () { return HOOKS.screensaverPanel ? hook('screensaverPanel') : startFireworks(); },
+    screensaver: startFireworks,
     wallpaper: function () { changeWallpaper({ random: true }, true); },
     brightness: function () {},
     input: function () { hook('inputMenu'); },
@@ -1414,6 +1421,7 @@
   var MI = {
     open: SVG('<path d="M8 5l11 7-11 7z"/>'),
     move: SVG('<path d="M4 12h16M8 8l-4 4 4 4M16 8l4 4-4 4"/>'),
+    width: SVG('<rect x="3" y="6" width="18" height="12" rx="2"/><path d="M12 6v12"/>'),
     remove: SVG('<path d="M5 7h14M10 7V4.5h4V7M7 7l1 13h8l1-13"/>'),
     add: SVG('<path d="M12 5v14M5 12h14"/>')
   };
@@ -1511,8 +1519,9 @@
     }).catch(function () {});
   }
   function startFireworks() {
-    if (OVERLAY) return api('/cmd/screensaver-start').then(function (r) {
-      if (!r.returnValue) toast('Could not open the screensaver');
+    if (S.mode === 'fireworks') return dismissFireworks();
+    if (OVERLAY) return api('/cmd/screensaver').then(function (r) {
+      if (r.returnValue === false || r.ok === false) toast('Could not toggle the screensaver');
     }).catch(needBackend);
     showFireworks();
   }
@@ -1631,7 +1640,7 @@
       return;
     }
     var L = topLayer();
-    if (L && L.onMedia && L.onMedia(k)) { e.preventDefault(); return; }
+    if (L && L.onMedia && L.onMedia(k, e)) { e.preventDefault(); return; }
     var typing = !!(L && L.onChar);    // a screen with a keyboard: letters and Backspace belong to it
     var back = k === K.BACK || k === K.ESC || (k === K.BKSP && !typing), dir = DIRS[k];
     if (back || dir || k === K.OK) e.preventDefault();
