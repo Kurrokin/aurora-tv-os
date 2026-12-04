@@ -1,6 +1,6 @@
 # Handoff: Aurora TV OS
 
-_Last updated 2026-12-04 after deploying Aurora 1.18.3_
+_Last updated 2026-12-04 after deploying Aurora 1.18.4_
 
 This file tells whoever picks this up next (a person or an AI session) where things stand.
 **Read [RULES.md](RULES.md) first.** For current status, see [TASKS.md](TASKS.md). For how the parts
@@ -8,7 +8,23 @@ fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [R
 
 ## Where things stand (latest first)
 
-* **Aurora 1.18.3 is deployed.** Verified all three Aurora packages, daemon and recovery copy on the TV.
+* **Aurora 1.18.4 is deployed.** Verified all three packages and a single running backend. Netflix stayed in front.
+  All 35 Node test entries passed on the TV. The live Watched catalogs returned 20 TV titles, 18 movies and 110 anime entries.
+* **Sleep and PC.** **Cancel sleep timer** is in the Sleep picker and the Sleep tile's hold menu. A short Back from
+  a PlxNative title launched by the themed PC catalog requests Stop and returns to that catalog. Its **Settings**
+  item opens a shortcut and directions to the native gear. PlxNative 0.10.1 only exposes direct launch links for titles.
+  [PlxNative launch links](https://github.com/plxnative/plx-native/blob/v0.10.1/docs/launch-links.md)
+* **Home and streaming.** Home requests webOS keep-alive and preserves the current Home page on a warm return.
+  Streaming scripts load when the TV tab is first opened. TV, Movies and Anime use the Watched site's catalogs.
+  The player tries a lower available quality after a sustained stall and resumes at the saved position. Chromium verified
+  category navigation, retained PC focus and stalling recovery. The physical remote return and playback smoothness remain
+  unmeasured on the television.
+* **Additional audit fixes.** A backend that was terminating could hold port 7777 and block its replacement.
+  The installer now verifies the old process and clears it if it is stuck. Verified the fix during the final redeploy.
+  Late catalog replies also used to redraw the wrong tab after a quick switch. Requests are now scoped to the selected tab.
+  Wallpaper decoding and covered catalog rendering wait while the player is active.
+
+* **Aurora 1.18.3 was deployed.** Verified all three Aurora packages, daemon and recovery copy on the TV.
   SAM reports Live TV blocked, and Aurora omits it from its app list and TV tab choices. HDMI 3 remained in front.
 * **Black-screen safeguards.** Home no longer preloads a renderer over apps or HDMI. Automatic fireworks skip all HDMI
   app variants and require explicit playback state in other apps. Aurora closes an unresponsive fireworks window

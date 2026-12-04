@@ -329,7 +329,7 @@
   var waitingForPreview = wallId.test(localDay);
   var pendingWallpaper = null;
   function flushWallpaper() {
-    if (document.hidden || waitingForPreview || !pendingWallpaper) return;
+    if (document.hidden || waitingForPreview || activeMedia?.size || !pendingWallpaper) return;
     var pending = pendingWallpaper;
     pendingWallpaper = null;
     setWallpaper(pending.url, pending.localImage);
@@ -345,7 +345,7 @@
   }
   function setWallpaper(url, localImage) {
     if (!url) return;
-    if (waitingForPreview || document.hidden) {
+    if (waitingForPreview || document.hidden || activeMedia?.size) {
       if (!pendingWallpaper || pendingWallpaper.url !== url || !localImage)
         pendingWallpaper = { url: url, localImage: localImage };
       return;
@@ -401,6 +401,8 @@
   }
   function updateWallpaper() {
     if (OVERLAY) return Promise.resolve();          // the overlay shows no wallpaper (the app below stays visible)
+    if (activeMedia?.size) return Promise.resolve();
+    flushWallpaper();
     if (wallpaperRead) return wallpaperRead;
     clearTimeout(wpRetryT);
     var revision = wallpaperRevision;
@@ -723,7 +725,7 @@
     return id !== 'com.webos.app.livetv' || (window.Aurora && window.Aurora.cfg && window.Aurora.cfg.blockLiveTv === false);
   }
   // resolves true when webOS accepted the launch
-  function tryLaunch(id, params) {
+  function tryLaunch(id, params, returnToPc) {
     if (!appAllowed(id)) return Promise.resolve(false);
     if (id === 'com.aurora.watched' && window.Aurora && window.Aurora.cfg) {
       var appearance = window.Aurora.cfg;
@@ -735,7 +737,9 @@
         .then(function (r) { return r.returnValue === true; });
     };
     if (direct) return viaLuna();
-    return api('/launch', { id: id, params: params }).then(function (r) { return !!r && r.returnValue === true; }, viaLuna);
+    var body = { id: id, params: params };
+    if (returnToPc) body.returnToPc = true;
+    return api('/launch', body).then(function (r) { return !!r && r.returnValue === true; }, viaLuna);
   }
   function launchFirst(ids, name) {
     tryLaunch(ids[0]).then(function (ok) {
@@ -752,7 +756,7 @@
     launchFirst([id], titleOf(id));
   }
   var openingPlex = false;
-  function openNativePlex(params) {
+  function openNativePlex(params, returnToPc) {
     if (openingPlex) return;
     openingPlex = true;
     function launched(ok) {
@@ -760,15 +764,16 @@
       if (!ok) toast('Could not open PlxNative');
       return ok;
     }
-    return tryLaunch(PLEX_APP, params).then(launched, function () { return launched(false); });
+    return tryLaunch(PLEX_APP, params, returnToPc).then(launched, function () { return launched(false); });
   }
   function prefersThemedPc() {
     return window.Aurora && window.Aurora.cfg && window.Aurora.cfg.pcAppearance === 'previous';
   }
   var pcModule;
-  function openPlex() {
+  function openPlex(resume) {
     if (!prefersThemedPc() || OVERLAY) return openNativePlex();
-    showView('plex', true);
+    if (S.view !== 'plex') showView('plex', true, resume === true);
+    if (resume === true && window.Aurora.pcCatalog) return window.Aurora.pcCatalog.resume();
     if (window.Aurora.pcCatalog) return window.Aurora.pcCatalog.open();
     if (pcModule) return pcModule;
     var view = $('viewPlex');
@@ -791,16 +796,35 @@
     }).then(function () { pcModule = null; });
     return pcModule;
   }
-  var openingWatched = false;
+  var openingWatched = false, watchedAssets = null, watchedReady = false;
+  function openWatchedPage() {
+    if (watchedReady) return hook('watched');
+    if (watchedAssets) return;
+    watchedAssets = Promise.all(['streaming.css', 'captions.js', 'streaming-motion.js', 'watched.js'].map(function (name) {
+      return new Promise(function (resolve, reject) {
+        if (document.querySelector('[data-watched-asset="' + name + '"]')) return resolve();
+        var css = name.endsWith('.css'), node = document.createElement(css ? 'link' : 'script');
+        if (css) { node.rel = 'stylesheet'; node.href = name; }
+        else { node.async = false; node.src = name; }
+        node.onload = function () { node.dataset.watchedAsset = name; resolve(); };
+        node.onerror = function () { node.remove(); reject(new Error('Could not load ' + name)); };
+        document.head.appendChild(node);
+      });
+    })).then(function () {
+      watchedReady = true;
+      if (S.focus === $('tvTab') && !document.hidden && !topLayer()) hook('watched');
+    }).catch(function () { toast('Could not open Aurora Streaming'); }).then(function () { watchedAssets = null; });
+    return watchedAssets;
+  }
   function openWatched() {
     if (openingWatched) return;
     var cfg = window.Aurora && window.Aurora.cfg;
-    if (cfg && cfg.tvLaunchMode === 'watched') return hook('watched');
+    if (cfg && cfg.tvLaunchMode === 'watched') return openWatchedPage();
     if (cfg && (cfg.tvLaunchMode === 'plxnative' || cfg.tvLaunchMode === 'aurora-play')) return openNativePlex();
     if (cfg && cfg.tvLaunchMode === 'livetv') {
-      return appAllowed('com.webos.app.livetv') ? launchFirst(['com.webos.app.livetv'], 'Live TV') : hook('watched');
+      return appAllowed('com.webos.app.livetv') ? launchFirst(['com.webos.app.livetv'], 'Live TV') : openWatchedPage();
     }
-    if (cfg && cfg.tvLaunchMode === 'app' && !appAllowed(cfg.tvAppId)) return hook('watched');
+    if (cfg && cfg.tvLaunchMode === 'app' && !appAllowed(cfg.tvAppId)) return openWatchedPage();
     var appMode = cfg && cfg.tvLaunchMode === 'app';
     var id = appMode ? cfg.tvAppId : 'com.webos.app.browser';
     if (!id || (appMode && !S.apps[id])) {
@@ -1096,6 +1120,7 @@
     var act = el.dataset.act, items = [];
     if (act === 'wallpaper') items.push({ t: 'Wallpaper gallery', icon: UI.walls, run: function () { ACTIONS.walls(); } });
     if (act === 'screensaver') items.push({ t: 'Start the fireworks now', icon: UI.spark, run: startFireworks });
+    if (act === 'sleep') items.push({ t: 'Cancel sleep timer', icon: UI.recent, run: function () { setSleep(0).catch(needBackend); } });
     items.push({ t: 'Move', icon: MI.move, run: function () { startCcMove(el); } });
     items.push({ t: 'Remove from quick settings', icon: MI.remove, run: function () { hook('ccRemove', act); } });
     showMenu(el, ccName(act) || 'Control center', items);
@@ -1281,10 +1306,10 @@
     document.querySelector('#cc [data-act="sleep"]').classList.toggle('on', !!left);
   }
   function setSleep(minutes) {
-    sleepSeq++;
+    var seq = ++sleepSeq;
     return api('/sleep', { minutes: minutes }).then(function (r) {
       if (!r || typeof r.minutesLeft !== 'number') throw new Error('old backend');
-      paintSleep(r.minutesLeft);
+      if (seq === sleepSeq) paintSleep(r.minutesLeft);
       return r;
     });
   }
@@ -1512,7 +1537,7 @@
   }
   function endBlackout(instant) {
     clearTimeout(blackT); clearTimeout(blackLaunchT); cancelAnimationFrame(blackFrame);
-    var b = $('blackout'); if (!b) return;
+    var b = $('blackout'); if (!b || !b.classList.contains('on')) return;
     if (instant) b.style.transition = 'none';
     b.classList.remove('on');
     if (instant) { void b.offsetWidth; b.style.transition = ''; }
@@ -1830,6 +1855,7 @@
   }
   function goHome() {
     paramsAt = Date.now();
+    if (S.view === 'home' && !S.layers.length && !S.cc && S.mode === 'nav') return;
     closeOverlays();
     if (S.view !== 'home') showView('home', false, true); else focusDock();
   }
@@ -1888,7 +1914,7 @@
       hook('openRecents', p.recent, { instant: OVERLAY || instant, returnTo: p.returnTo });
       return;
     }
-    if (p.view === 'plex' || p.open === 'openPlex') { paramsAt = Date.now(); closeOverlays(true); return openPlex(); }
+    if (p.view === 'plex' || p.open === 'openPlex') { paramsAt = Date.now(); closeOverlays(true); return openPlex(p.resumePc === true); }
     if (p.view && VIEW_IDS[p.view]) { paramsAt = Date.now(); closeOverlays(); showView(p.view); return; }
     if (p.open && HOOKS[p.open]) { paramsAt = Date.now(); closeOverlays(); hook(p.open); return; }   // from the overlay
     if (OVERLAY) { if (!S.cc) openCC(); return; }
@@ -1923,7 +1949,7 @@
     visT = setTimeout(function () {
       flushWallpaper();
       updateWallpaper();
-      if (Date.now() - refreshedAt > 20000) { refreshedAt = Date.now(); refresh(); }
+      if (Date.now() - refreshedAt > 60000) { refreshedAt = Date.now(); refresh(); }
       hook('visible');
     }, 700);
   });

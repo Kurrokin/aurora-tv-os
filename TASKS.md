@@ -2,6 +2,20 @@
 
 Status: ✅ done and verified on the TV · 🟡 done in code, not deployed or not verified · 🔨 in progress · ⬜ not started · ⛔ declined
 
+## Deployed package version 1.18.4
+
+- ✅ Installed the three packages and verified the backend, live catalogs and Netflix foreground. The 35 test entries
+  passed on the TV.
+- 🟡 Added **Cancel sleep timer** to the picker and the Sleep tile's hold menu. Checked cancellation with Chromium and mock Luna.
+- 🟡 Changed the themed PC catalog's entry to **Settings** and provided access to the native app's gear.
+  The installed PlxNative release has no direct Settings link.
+- 🟡 Routed short Back from a movie opened in the themed PC catalog back to its saved library and focus. Chromium and
+  mock Luna passed. A physical Plex title and remote have yet to be used for this check.
+- 🟡 Enabled webOS keep-alive for Aurora and deferred streaming assets until TV opens. Checked the relaunch and lazy loading in Chromium.
+- ✅ Added live Watched TV, Movies and Anime categories. The deployed backend returned titles in all three.
+- 🟡 Added playback stall detection and quality fallback with position restoration. Chromium passed the controlled stall test.
+- ✅ Fixed the stale Aurora listener that blocked a backend restart during deployment. Verified a single healthy daemon afterward.
+
 ## Deployed package version 1.18.3
 
 - ✅ Blocked unsolicited Live TV launches through webOS and removed the blocked target from Aurora's app list.

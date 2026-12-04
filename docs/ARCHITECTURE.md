@@ -31,7 +31,8 @@ Aurora also filters the blocked app out of its launcher and rejects direct launc
 
 The supervisor restores missing or empty backend modules from the copy in `/var/lib/webosbrew/aurora-backend` and
 retries when the Node process exits. The Home fallback can restart the supervisor. Explicit Home requests share an
-in-flight launch. A running Home page handles the relaunch in place.
+in-flight launch. Aurora requests SAM's `keepAlive` flag for the launcher. A running Home page handles the relaunch
+in place and keeps its existing view when it is already on an unobstructed Home screen.
 
 LG's startup setting stays on Recent Input. The boot hook opens Aurora once when the TV becomes active and Home can be shown
 without interrupting the current app or input. aurorad uses the same foreground check after standby. The installation invokes the hook with `--deploy`
@@ -141,6 +142,11 @@ optional previous PC appearance loads `pc-catalog.js` and its stylesheet on dema
 and linked Plex account to browse libraries. `/plex/native` hands a server-scoped title to the native app for playback.
 The 0.10.1 repack changes only the webOS splash and spinner settings in the native manifest.
 
+The themed catalog asks the daemon to scope Back to the title it launches in PlxNative. The first short Back from
+that native foreground sends Stop and returns to the existing PC view. The handoff ends when another app takes
+the foreground. The native release's published launch links take a Plex title and action, so the Settings item
+provides access to the native app with directions to its gear.
+
 The `tv/plex.js` service still provides Sync PC and compatibility endpoints.
 The backend handles PIN sign-in through `plex.tv/api/v2/pins` and server discovery through `clients.plex.tv/api/v2/resources`.
 It prefers the home network, then internet access and Plex Relay. Concurrent requests share discovery. A failed connection probes
@@ -210,19 +216,23 @@ Rudy stores a TV-local appearance snapshot in `rudy-theme.json` and an independe
 Choosing Rudy restores the snapshot through `POST /settings`. Holding OK on Rudy selects a new base style through the same
 endpoint. The snapshot's Home layout, shortcut preferences and wallpaper are retained when changing the base style.
 
-The TV header reads `tvLaunchMode`. The `watched` mode opens the catalog and video player in `app/watched.js`.
+The TV header reads `tvLaunchMode`. The `watched` mode loads its stylesheet, catalog and video player on demand.
 The home API provides the artwork and collections for the in-launcher shelves. Its playback response gets mapped into
 the player controls. An unavailable server or quality leaves the active stream alone.
-The launcher posts to aurorad’s `/watched/home`, `search`, `seasons`, `episodes` and `play` handlers with its local capability.
+The launcher posts to aurorad’s `/watched/home`, `category`, `search`, `seasons`, `episodes` and `play` handlers
+with its local capability. Category data comes from the public Watched pages. The backend shares catalog requests and
+caches successful results for five minutes. Titles with a Watched TV mapping use the episode player. Other anime titles
+open their own Watched page in LG Web Browser.
 `tv/watched.js` contacts Watched's fixed HTTPS API origin. It can authenticate using a personal device session in
 `/media/developer/aurora/watched.token`. The video element receives the direct HTTPS media URLs and fetches the stream itself.
 `browser` opens the website in LG Web Browser. The `app` mode launches the selected installed app, including Watched.
 `plxnative` opens PlxNative directly. Old `aurora-play` settings resolve to the same app.
-`livetv` opens LG's native `com.webos.app.livetv` from the TV header.
+`livetv` opens LG's native `com.webos.app.livetv` when the Live TV block is disabled.
 `com.aurora.watched` packages the shared catalog and player with its own focus navigation and
 `com.aurora.watched.service`. The standalone page requests catalog data and playback URLs through this Luna service.
 The service uses the same HTTPS client as the launcher. The video element streams media directly. The shared player uses
-the seekable ranges when present and the transport row uses adjacent buttons for remote focus.
+the seekable ranges when present and the transport row uses adjacent buttons for remote focus. A sustained stall can
+switch to an untried source at the current position. The player keeps the active source when it has no alternative.
 The catalog, featured carousel, playback controls and option panels use `app/streaming.css` in both packages. The streaming
 viewports hide native scrolling chrome. `app/streaming-motion.js` batches wheel input and focus reveals on animation frames.
 The catalog maps remote focus by row and column, and search and player menus use the same motion controller. The saved `streamingTheme`
