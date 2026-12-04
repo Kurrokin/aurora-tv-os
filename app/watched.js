@@ -184,13 +184,7 @@
   }
 
   function openTitle(item) {
-    if (item.animeId && item.type === 'tv' && Number.isInteger(item.season)) episodes(item, item.season, 1);
-    else if (item.type === 'anime') {
-      var url = 'https://watched.cx/anime/' + item.animeId;
-      if (A.watchedBrowser) A.watchedBrowser(url);
-      else A.tryLaunch('com.webos.app.browser', { target: url });
-    }
-    else if (item.type === 'tv') seasons(item);
+    if (item.type === 'tv') seasons(item);
     else play(item.title, { type: 'movie', id: item.id });
   }
   function poster(item) {
@@ -207,7 +201,7 @@
     card.appendChild(el('div', 'pSub', titleMeta(item)));
     return card;
   }
-  function titleMeta(item) { return [item.animeId ? 'Anime' : item.type === 'tv' ? 'Series' : 'Movie', item.year].filter(Boolean).join(' · '); }
+  function titleMeta(item) { return [item.anime ? 'Anime' : item.type === 'tv' ? 'Series' : 'Movie', item.year].filter(Boolean).join(' · '); }
   function posters(list, data) {
     list.className = 'grid posters streamResults';
     data.items.forEach(function (item) { list.appendChild(poster(item)); });
@@ -431,7 +425,7 @@
         var options = result.variants || (result.sources || []).map(function (url) { return { url: url, quality: 'Original' }; });
         if (server) options = options.filter(function (item) { return (item.server || result.server) === server; });
         if (!options.length) {
-          if (!source) return unavailable('Watched has no playable stream for this title.');
+          if (!source) { stream = result; return unavailable('Watched has no playable source for this title right now.'); }
           status.textContent = 'This server did not return a stream for this title.'; reveal();
           return;
         }

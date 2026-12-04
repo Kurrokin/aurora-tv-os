@@ -34,6 +34,7 @@ test('episode playback sends only the chosen episode and returns direct HTTPS so
   const mock = upstream(t, (url, opts, data) => {
     assert.equal(url, 'https://watched.cx/api/tvapp/v1/play');
     assert.equal(opts.headers.Authorization, 'Bearer fixture-user-session');
+    assert.equal(opts.headers['X-Watched-Provider-Routes'], '1');
     assert.deepEqual(JSON.parse(data), { tmdbId: 23, mediaType: 'tv', season: 0, episode: 4 });
     return { body: { access: 'fixture-metadata', stream: { sources: [
       { url: 'file:///etc/passwd' }, { url: 'https://example.org/video.mp4' }
@@ -54,24 +55,21 @@ test('unavailable streams and rejected sessions stay unavailable', async t => {
   const mock = upstream(t, () => ({ status, body: {
     stream: { placeholder: true, sources: [{ url: 'https://example.org/preview.mp4' }] }
   } }));
-  assert.deepEqual(await handle('play', target), [200, { sources: [] }]);
+  assert.deepEqual(await handle('play', target), [200, { sources: [], servers: [] }]);
   status = 401;
   assert.equal((await handle('play', target))[0], 401);
   assert.equal(mock.mock.callCount(), 2);
 });
 
-test('website category queries share a cache and map movie and anime titles to the correct player', async t => {
+test('browse queries share a cache and preserve playable movie and anime IDs', async t => {
   const handle = watched(os.tmpdir());
-  const flight = props => '<script>self.__next_f.push(' + JSON.stringify(
-    [1, '17:' + JSON.stringify(['$', '$L1', null, props]) + '\n']) + ')</script>';
-  const movie = { id: 11, title: 'Movie', poster_path: '/poster.jpg', release_date: '2026-12-04', overview: 'A {quoted} title.' };
-  const anime = { id: 88, title: { english: 'Anime' }, coverImage: { large: 'https://example.org/poster.jpg' } };
+  const movie = { id: 11, type: 'movie', title: 'Movie', poster: 'https://image.tmdb.org/t/p/w342/poster.jpg' };
+  const anime = { id: 452, type: 'tv', title: 'Anime', poster: 'https://example.org/poster.jpg' };
   const query = upstream(t, (url, options) => {
     assert.equal(options.headers.Authorization, undefined);
-    if (url.endsWith('/movies')) return { body: flight({ initialPage: { results: [movie] } }) };
-    assert.ok(url.endsWith('/anime'));
-    return { body: '<a href="/tv/452?s=2&amp;e=1&amp;back=%2Fanime%2F88"></a>' +
-      flight({ initial: { rows: [{ media: [anime] }, { media: [anime] }] } }) };
+    if (url.endsWith('/browse/movies')) return { body: { hero: [movie], rails: [{ items: [movie, anime] }] } };
+    assert.ok(url.endsWith('/browse/anime'));
+    return { body: { rails: [{ items: [anime] }, { items: [anime] }] } };
   });
   const movies = await Promise.all([handle('category', { category: 'movie' }), handle('category', { category: 'movie' })]);
   assert.equal(query.mock.callCount(), 1);
@@ -80,5 +78,35 @@ test('website category queries share a cache and map movie and anime titles to t
   assert.deepEqual(movies[0], movies[1]);
   const [status, animePage] = await handle('category', { category: 'anime' });
   assert.equal(status, 200);
-  assert.deepEqual(animePage.items.map(item => [item.type, item.id, item.season, item.animeId]), [['tv', 452, 2, 88]]);
+  assert.deepEqual(animePage.items.map(item => [item.type, item.id, item.anime]), [['tv', 452, true]]);
+});
+
+test('placeholder playback resolves the first working API server and labels the source', async t => {
+  const handle = watched(os.tmpdir()), attempts = [];
+  upstream(t, (url, opts, data) => {
+    const request = JSON.parse(data);
+    if (url.endsWith('/play')) {
+      assert.equal(opts.headers['X-Watched-Provider-Routes'], '1');
+      assert.ok(!Object.hasOwn(request, 'server'));
+      return { body: { stream: { placeholder: true, sources: [] }, servers: [
+        { id: 'opaque', name: 'Opaque', resolver: 'box' }, { id: 'offline', name: 'Offline', online: false },
+        { id: 'empty', name: 'Empty', resolver: 'api' }, { id: 'working', name: 'Working', resolver: 'api' }
+      ] } };
+    }
+    assert.ok(url.endsWith('/server'));
+    attempts.push(request);
+    if (request.server === 'empty') return { status: 404, body: { stream: null } };
+    assert.equal(request.server, 'working');
+    return { body: { stream: { sources: [{ url: 'https://example.org/movie.mp4', quality: '720p' }] } } };
+  });
+  const [status, result] = await handle('play', { id: 19, type: 'movie' });
+  assert.equal(status, 200);
+  assert.equal(result.server, 'working');
+  assert.equal(result.variants[0].server, 'working');
+  assert.deepEqual(attempts, [
+    { tmdbId: 19, mediaType: 'movie', server: 'empty' }, { tmdbId: 19, mediaType: 'movie', server: 'working' }
+  ]);
+  attempts.length = 0;
+  assert.equal((await handle('play', { id: 19, type: 'movie', server: 'working' }))[1].sources.length, 1);
+  assert.deepEqual(attempts.map(a => a.server), ['working']);
 });

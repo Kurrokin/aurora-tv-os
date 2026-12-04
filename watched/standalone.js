@@ -98,12 +98,6 @@
       bridge.call('luna://com.aurora.watched.service/request', JSON.stringify({ action: action, params: params || {} }));
     });
   }
-  function watchedBrowser(url) {
-    var bridge = new PalmServiceBridge();
-    pending.add(bridge);
-    bridge.onservicecallback = function () { pending.delete(bridge); };
-    bridge.call('luna://com.webos.applicationManager/launch', JSON.stringify({ id: 'com.webos.app.browser', params: { target: url } }));
-  }
   document.addEventListener('focusin', function (e) {
     if (state.focus !== e.target && e.target.matches('.f')) setFocus(e.target);
   });
@@ -142,7 +136,7 @@
     setFocus(best);
   });
   window.Aurora = { S: state, cfg: cfg, hooks: {}, el: el, button: button, pushLayer: pushLayer, popLayer: popLayer,
-    topLayer: top, setFocus: setFocus, askText: askText, watchedRequest: watchedRequest, watchedBrowser: watchedBrowser };
+    topLayer: top, setFocus: setFocus, askText: askText, watchedRequest: watchedRequest };
   refreshAppearance(launchParams());
   document.addEventListener('visibilitychange', function () { if (!document.hidden) refreshAppearance(); });
   document.addEventListener('webOSRelaunch', function (event) {

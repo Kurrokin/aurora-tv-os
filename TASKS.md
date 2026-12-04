@@ -2,6 +2,16 @@
 
 Status: ✅ done and verified on the TV · 🟡 done in code, not deployed or not verified · 🔨 in progress · ⬜ not started · ⛔ declined
 
+## Deployed package version 1.18.5
+
+- ✅ Integrated the Watched browse and playback-server endpoints from the supplied API. The deployed backend
+  returned a playable video source for a sample selected from each of Home, TV, Movies and Anime.
+  Chromium decoded video frames from the four samples.
+- ✅ Installed the large and small Pixel Cleaning shortcuts. Verified the last completion timestamp on the TV and the
+  confirmation actions in Chromium. Earlier activation history is unavailable, and future activations can be recorded.
+- 🟡 The native Pixel Cleaning start and completion sequence still needs physical verification when the TV is free.
+- ✅ Verified all three packages and ran the 37 test entries on the TV. Installation left Prime Video in front.
+
 ## Deployed package version 1.18.4
 
 - ✅ Installed the three packages and verified the backend, live catalogs and Netflix foreground. The 35 test entries

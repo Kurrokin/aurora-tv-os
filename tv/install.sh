@@ -45,6 +45,7 @@ node --check "$SRC/tv/privacy.js" || { echo "privacy.js has a syntax error - not
 node --check "$SRC/tv/services.js" || { echo "services.js has a syntax error - nothing changed"; exit 1; }
 node --check "$SRC/tv/connectivity.js" || exit 1
 node --check "$SRC/tv/ssh.js" || exit 1
+node --check "$SRC/tv/pixel-cleaning.js" || exit 1
 node --check "$SRC/tv/plex.js" || { echo "plex.js has a syntax error - nothing changed"; exit 1; }
 node --check "$SRC/tv/plex-route.js" || exit 1
 node --check "$SRC/tv/home.js" || { echo "home.js has a syntax error - nothing changed"; exit 1; }
@@ -55,10 +56,10 @@ cp "$SRC/tv/idle.js" "$SRC/tv/watched.js" "$SRC/tv/wallpapers.js" "$BASE/"
 cp "$SRC/tv/wallpaper.py" "$BASE/"
 # Privacy: ad & telemetry blocker, privacy switches, background services (ported from Glasshouse, MIT)
 cp "$SRC/tv/privacy.js" "$SRC/tv/services.js" "$SRC/tv/privacyctl.sh" "$BASE/"
-cp "$SRC/tv/connectivity.js" "$SRC/tv/ssh.js" "$BASE/"
+cp "$SRC/tv/connectivity.js" "$SRC/tv/ssh.js" "$SRC/tv/pixel-cleaning.js" "$BASE/"
 RECOVERY=/var/lib/webosbrew/aurora-backend
 mkdir -p -m 700 "$RECOVERY"
-for file in aurorad.js idle.js media.js watched.js wallpapers.js plex.js plex-route.js home.js privacy.js services.js connectivity.js ssh.js; do
+for file in aurorad.js idle.js media.js watched.js wallpapers.js plex.js plex-route.js home.js privacy.js services.js connectivity.js ssh.js pixel-cleaning.js; do
   cp "$BASE/$file" "$RECOVERY/$file.new"
   mv "$RECOVERY/$file.new" "$RECOVERY/$file"
 done
@@ -217,7 +218,10 @@ if (!/^[a-f0-9]{64}$/.test(key || '')) {
 fs.chmodSync(keyFile, 0o600);
 const app = process.argv[3] === '0' && fs.existsSync(path.join(process.argv[2], 'home-standalone')) ?
   path.join(process.argv[2], 'home-app', 'app-local.js') : '/media/developer/apps/usr/palm/applications/com.aurora.launcher/app-local.js';
-fs.writeFileSync(app, 'window.auroraLocalKey = ' + JSON.stringify(key) + ';\n');
+const keySource = 'window.auroraLocalKey = ' + JSON.stringify(key) + ';\n';
+fs.writeFileSync(app, keySource);
+const overlay = '/media/developer/apps/usr/palm/applications/com.aurora.cc/app-local.js';
+if (fs.existsSync(path.dirname(overlay))) fs.writeFileSync(overlay, keySource);
 NODE
 
 # (re)start backend

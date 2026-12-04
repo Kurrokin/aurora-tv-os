@@ -1,6 +1,6 @@
 # Handoff: Aurora TV OS
 
-_Last updated 2026-12-04 after deploying Aurora 1.18.4_
+_Last updated 2026-12-04 after deploying Aurora 1.18.5_
 
 This file tells whoever picks this up next (a person or an AI session) where things stand.
 **Read [RULES.md](RULES.md) first.** For current status, see [TASKS.md](TASKS.md). For how the parts
@@ -8,7 +8,17 @@ fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [R
 
 ## Where things stand (latest first)
 
-* **Aurora 1.18.4 is deployed.** Verified all three packages and a single running backend. Netflix stayed in front.
+* **Aurora 1.18.5 is deployed.** The supplied API showed that Watched's initial playback response can be a placeholder.
+  Aurora now resolves it through Watched's advertised servers. A title from each of Home, TV, Movies and Anime
+  returned video bytes from the deployed backend, and Chromium decoded video frames from all four samples.
+  All 37 Node test entries passed on the TV. Prime Video stayed in front during installation.
+* **Pixel Cleaning.** Quick Settings now offers a large tile with activation and completion times and a small shortcut.
+  Both ask for confirmation before starting LG's native cycle. The deployed tile can read the last completion from the
+  TV's counters. Earlier activation times are unavailable. Chromium exercised confirmation and cancellation with a
+  mocked setter. The physical cycle was not started during verification.
+  [LG Pixel Cleaning guide](https://www.lg.com/us/support/help-library/how-to-fix-lines-or-spots-on-your-lg-oled-tv-with-pixel-cleaning-CT10000018-20155393779174)
+
+* **Aurora 1.18.4 was deployed.** Verified all three packages and a single running backend. Netflix stayed in front.
   All 35 Node test entries passed on the TV. The live Watched catalogs returned 20 TV titles, 18 movies and 110 anime entries.
 * **Sleep and PC.** **Cancel sleep timer** is in the Sleep picker and the Sleep tile's hold menu. A short Back from
   a PlxNative title launched by the themed PC catalog requests Stop and returns to that catalog. Its **Settings**

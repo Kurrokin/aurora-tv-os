@@ -185,9 +185,10 @@
     L = A.pushLayer({ el: wrapDialog(box) });
   }
   function wrapDialog(box) { var w = el('div', 'backdrop'); w.appendChild(box); return w; }
-  function confirmBox(question, yes, run) {
+  function confirmBox(question, yes, run, detail) {
     var box = el('div', 'dialog small'), L;
     box.appendChild(el('h3', '', question));
+    if (detail) box.appendChild(el('p', 'help', detail));
     var row = el('div', 'buttons');
     row.appendChild(button('btn', 'Cancel', function () { A.popLayer(L); }));
     row.appendChild(button('btn', yes, function () { A.popLayer(L); run(); }));
@@ -363,14 +364,26 @@
 
   /* ------------------------------------------------------------ which buttons the quick settings show */
   // Built-in buttons on / off, and app shortcuts (a button that opens the app). Saved as ccShown and ccApps.
+  function addPixelShortcut(shown, id) {
+    return !cfg.ccPixelButtonsManaged && shown.indexOf(id) < 0 ? shown.concat(id) : shown;
+  }
   function visibleCcButtons() {
     if (!Array.isArray(cfg.ccShown)) return A.CC_DEFAULT;
-    if (cfg.ccFeatureButtonsManaged) return cfg.ccShown;
-    return cfg.ccShown.concat(A.CC_FEATURE_IDS.filter(function (id) { return cfg.ccShown.indexOf(id) < 0; }));
+    var shown = cfg.ccFeatureButtonsManaged ? cfg.ccShown : cfg.ccShown.concat(A.CC_FEATURE_IDS.filter(function (id) {
+      return cfg.ccShown.indexOf(id) < 0;
+    }));
+    return addPixelShortcut(shown, 'pixelCleaning');
+  }
+  function visibleCcGrid() {
+    return Array.isArray(cfg.ccGridShown) ? addPixelShortcut(cfg.ccGridShown, 'pixelCleaningBig') : A.CC_GRID_DEFAULT;
+  }
+  function saveCcVisibility(change) {
+    save(Object.assign({ ccShown: visibleCcButtons(), ccGridShown: visibleCcGrid(),
+      ccFeatureButtonsManaged: true, ccPixelButtonsManaged: true }, change));
   }
   function applyCc() {
     A.renderCcRound(visibleCcButtons(), cfg.ccApps);
-    A.renderCcGrid(cfg.ccGridShown);
+    A.renderCcGrid(visibleCcGrid());
     A.applyCcOrder(cfg.ccOrder);
     paintDnd();
   }
@@ -378,13 +391,14 @@
     var p = scrollPanel(title), L;
     function draw(focus) {
       p.list.textContent = '';
-      var selected = Array.isArray(cfg[key]) ? cfg[key] : defaults;
+      var selected = key === 'ccGridShown' ? visibleCcGrid() : Array.isArray(cfg[key]) ? cfg[key] : defaults;
       choices.forEach(function (choice) {
         var has = selected.indexOf(choice[0]) >= 0;
         var item = row(choice[1], has !== invert ? 'Shown' : 'Hidden', function () {
           var change = {};
           change[key] = has ? selected.filter(function (id) { return id !== choice[0]; }) : selected.concat([choice[0]]);
-          save(change); apply(); draw(choice[0]);
+          if (key === 'ccGridShown') saveCcVisibility(change); else save(change);
+          apply(); draw(choice[0]);
         });
         p.list.appendChild(item);
         if (choice[0] === focus) A.setFocus(item);
@@ -411,7 +425,7 @@
         put(b[0], row(A.ccName(b[0]), shown.indexOf(b[0]) >= 0 ? 'On' : 'Off', function () {
           var s = shown.slice(), i = s.indexOf(b[0]);
           if (i >= 0) s.splice(i, 1); else s.push(b[0]);
-          save({ ccShown: s, ccFeatureButtonsManaged: true }); applyCc(); draw(b[0]);
+          saveCcVisibility({ ccShown: s }); applyCc(); draw(b[0]);
         }));
       });
       apps.forEach(function (id) {
@@ -464,8 +478,8 @@
   hooks.ccRemove = function (act) {
     if (/^app:/.test(act)) save({ ccApps: (cfg.ccApps || []).filter(function (x) { return x !== act.slice(4); }) });
     else if (A.CC_GRID_DEFAULT.indexOf(act) >= 0)
-      save({ ccGridShown: (cfg.ccGridShown || A.CC_GRID_DEFAULT).filter(function (x) { return x !== act; }) });
-    else save({ ccShown: visibleCcButtons().filter(function (x) { return x !== act; }), ccFeatureButtonsManaged: true });
+      saveCcVisibility({ ccGridShown: visibleCcGrid().filter(function (x) { return x !== act; }) });
+    else saveCcVisibility({ ccShown: visibleCcButtons().filter(function (x) { return x !== act; }) });
     applyCc();
     A.setFocus(document.querySelector('#cc .ccRound .f') || document.querySelector('#cc .f'));
   };
@@ -1179,6 +1193,14 @@
     },
     profile: profilePanel,
     sleep: sleepPicker,
+    pixelCleaning: function () {
+      confirmBox('Run Pixel Cleaning now?', 'Run Pixel Cleaning', function () {
+        A.api('/pixel-cleaning', { start: true, localKey: window.auroraLocalKey }, 10000).then(function (result) {
+          A.paintPixelCleaning(result);
+          A.closeCC();
+        }).catch(function () { A.toast('The TV did not confirm Pixel Cleaning'); });
+      }, 'The picture turns off while cleaning runs.');
+    },
     volume: volumePanel,
     recent: recents,
     openRecents: recents,
