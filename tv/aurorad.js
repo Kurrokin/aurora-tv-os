@@ -1118,6 +1118,7 @@ function get(url, asBuffer, redirects, headers) {
 }
 const media = require('./media')({ base: BASE, get: get, region: cfg.tmdbRegion, apiBase: process.env.AURORA_TMDB_API });
 const watched = require('./watched')(BASE);
+const watchedMedia = require('./watched-media')();
 
 /* ---------------------------------------------------------- privacy: ad & telemetry blocker, privacy switches, background services
  * Ported from Glasshouse (MIT), see THIRD_PARTY_NOTICES.md. A failure here must never stop the launcher backend. */
@@ -1455,10 +1456,18 @@ const server = http.createServer(async function (req, res) {
     }
     if (u.pathname === '/volume') return send(res, 200, await getVolume());
     if (u.pathname === '/wifi') return send(res, 200, { networks: await listNetworks() });
+    if (u.pathname.startsWith('/watched-media/')) return await watchedMedia.serve(req, res, u.pathname);
     if (u.pathname.startsWith('/watched/') && req.method === 'POST') {
       const body = await readBody(req);
       if (!authorizedApp(body)) return send(res, 403, { error: 'Launcher authorization required' });
-      const out = await watched(u.pathname.slice('/watched/'.length), body);
+      const action = u.pathname.slice('/watched/'.length);
+      const out = await watched(action, body);
+      if (action === 'play' && out[1].variants) {
+        out[1].variants.forEach(source => {
+          const route = watchedMedia.register(source.url);
+          if (route) source.seekUrl = 'http://127.0.0.1:' + cfg.port + route;
+        });
+      }
       return send(res, out[0], out[1]);
     }
     if (u.pathname.indexOf('/media/') === 0) {

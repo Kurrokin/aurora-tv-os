@@ -2,6 +2,16 @@
 
 Status: ✅ done and verified on the TV · 🟡 done in code, not deployed or not verified · 🔨 in progress · ⬜ not started · ⛔ declined
 
+## Deployed 2.0.3 Watched streaming seek fix
+
+- 🟡 Reproduced the streaming seek failure with a real Watched TV episode in the installed webOS emulator app.
+  The native player reported an unknown duration and emitted no seek completion.
+- 🟡 Verified seeking outside the initial buffer, seeking backward, and both ten-second buttons against the same
+  Watched episode through the new byte-range relay. Repeated the seek checks with a real Anime episode and verified
+  both ten-second buttons during playback.
+- ✅ Ran all 41 Node test entries on the LG C4 and deployed the three 2.0.3 packages with HDMI 3 in front.
+  Byte-range requests for deployed TV, Movie and Anime streams matched their provider bytes exactly.
+
 ## Deployed 2.0.2 after checkpoint 2.0
 
 - 🟡 Reproduced the timeline drag failure in the installed Aurora 2.0.1 launcher inside webOS OSE. The video stayed at 10 seconds

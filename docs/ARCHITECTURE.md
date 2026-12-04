@@ -234,7 +234,10 @@ The backend shares catalog requests and caches successful results for five minut
 `tv/watched.js` contacts Watched's fixed HTTPS API origin. It can authenticate using a personal device session in
 `/media/developer/aurora/watched.token`. The initial `/play` request sends the provider-routes header from the supplied
 API schema. If it returns no playable source, Aurora tries the advertised online API servers through `/server`. The
-video element receives the direct HTTPS media URLs and fetches the stream itself.
+video element receives an optional loopback media URL for the two Watched MP4 providers. The backend registers only
+resolved provider URLs. It reads the complete file size from a byte-range response and streams the requested bytes with
+explicit length and range headers. A provider that caps a response at a smaller range is read in successive ranges.
+The player can retry the original HTTPS URL if opening the loopback URL fails.
 `browser` opens the website in LG Web Browser. The `app` mode launches the selected installed app, including Watched.
 `plxnative` opens PlxNative directly. Old `aurora-play` settings resolve to the same app.
 `livetv` opens LG's native `com.webos.app.livetv` when the Live TV block is disabled.
