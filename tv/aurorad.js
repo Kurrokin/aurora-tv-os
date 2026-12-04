@@ -380,9 +380,30 @@ function launch(id, params, timeout) {
     lastLaunchStamp = lastLaunchStamp > now + 1000 ? now : Math.max(now, lastLaunchStamp + 1);
     params._t = lastLaunchStamp;
   }
-  return luna('luna://com.webos.applicationManager/launch', { id: id, params: params }, timeout);
+  const payload = { id, params };
+  if (isLauncher(id)) payload.keepAlive = true;
+  return luna('luna://com.webos.applicationManager/launch', payload, timeout);
 }
 const CC_APP = 'com.aurora.cc';        // the control center, inputs, recents and fireworks overlay (build.sh)
+const PLXNATIVE = 'com.beb.plxnative';
+let pcReturn = null;
+
+async function launchPcTitle(params) {
+  if (!/^\d+$/.test(String(params?.plex?.ratingKey || '')) || !isLauncher(await readForeground()))
+    return { returnValue: false, errorText: 'PC title launch is unavailable' };
+  const handoff = pcReturn = { expires: performance.now() + 15000, arrived: false };
+  const result = await launch(PLXNATIVE, params);
+  if (!result.returnValue && pcReturn === handoff) pcReturn = null;
+  return result;
+}
+
+async function returnFromPcTitle() {
+  pcReturn = null;
+  await luna('luna://com.webos.service.networkinput/sendSpecialKey', { key: 'STOP' }, 1200);
+  if (await readForeground() !== PLXNATIVE) return;
+  const result = await launch(launcherId(), { view: 'plex', resumePc: true });
+  if (!result.returnValue && actualForeground === PLXNATIVE) await sendBack();
+}
 
 /* Aurora runs under two ids: its own, and LG Home's while it has taken Home's place (tv/home.js). */
 const HOME_ID = 'com.webos.app.home';
@@ -615,6 +636,7 @@ function backRelease() {
   clearTimeout(backTimer); backTimer = 0;
   if (short && backTaken()) {
     if (fwApp && actualForeground === fwApp) stopScreensaver().catch(err => log('screensaver dismiss:', err.message));
+    else if (actualForeground === PLXNATIVE && pcReturn?.arrived) returnFromPcTitle().catch(err => log('PC return:', err.message));
     else sendBack();
   }
   if (holdOpened && holdLost) {
@@ -722,7 +744,8 @@ let exiting = false;
 process.once('SIGTERM', () => {
   exiting = true;
   subscriptions.forEach(sub => sub.kill());
-  process.exit(0);
+  // Let the OS end the process. Node's shutdown can wait on blocking /dev/input reads.
+  process.kill(process.pid, 'SIGTERM');
 });
 function subscribe(uri, params, onMsg) {
   const start = function () {
@@ -753,6 +776,10 @@ function updateForeground(m) {
   if (m.appId === actualForeground) return;
   const previousWindow = actualForeground;
   actualForeground = m.appId;
+  if (pcReturn && actualForeground && actualForeground !== CC_APP) {
+    if (actualForeground === PLXNATIVE && performance.now() <= pcReturn.expires) pcReturn.arrived = true;
+    else if (actualForeground !== PLXNATIVE || !pcReturn.arrived) pcReturn = null;
+  }
   foregroundRevision++;
   resetIdle();
   if (actualForeground === CC_APP) return;
@@ -1294,6 +1321,10 @@ const server = http.createServer(async function (req, res) {
       const b = await readBody(req);
       if (!b || !b.id) return send(res, 400, { error: 'expected {id}' });
       noteActivity();
+      if (b.id === PLXNATIVE) {
+        if (b.returnToPc === true) return send(res, 200, await launchPcTitle(b.params));
+        pcReturn = null;
+      }
       return send(res, 200, await launch(b.id, b.params));
     }
     if (u.pathname === '/icon') {

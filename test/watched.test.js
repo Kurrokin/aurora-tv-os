@@ -18,7 +18,7 @@ function upstream(t, reply) {
       const res = new PassThrough();
       res.statusCode = result.status || 200;
       callback(res);
-      res.end(JSON.stringify(result.body));
+      res.end(typeof result.body === 'string' ? result.body : JSON.stringify(result.body));
     });
     return req;
   });
@@ -58,4 +58,27 @@ test('unavailable streams and rejected sessions stay unavailable', async t => {
   status = 401;
   assert.equal((await handle('play', target))[0], 401);
   assert.equal(mock.mock.callCount(), 2);
+});
+
+test('website category queries share a cache and map movie and anime titles to the correct player', async t => {
+  const handle = watched(os.tmpdir());
+  const flight = props => '<script>self.__next_f.push(' + JSON.stringify(
+    [1, '17:' + JSON.stringify(['$', '$L1', null, props]) + '\n']) + ')</script>';
+  const movie = { id: 11, title: 'Movie', poster_path: '/poster.jpg', release_date: '2026-12-04', overview: 'A {quoted} title.' };
+  const anime = { id: 88, title: { english: 'Anime' }, coverImage: { large: 'https://example.org/poster.jpg' } };
+  const query = upstream(t, (url, options) => {
+    assert.equal(options.headers.Authorization, undefined);
+    if (url.endsWith('/movies')) return { body: flight({ initialPage: { results: [movie] } }) };
+    assert.ok(url.endsWith('/anime'));
+    return { body: '<a href="/tv/452?s=2&amp;e=1&amp;back=%2Fanime%2F88"></a>' +
+      flight({ initial: { rows: [{ media: [anime] }, { media: [anime] }] } }) };
+  });
+  const movies = await Promise.all([handle('category', { category: 'movie' }), handle('category', { category: 'movie' })]);
+  assert.equal(query.mock.callCount(), 1);
+  assert.equal(movies[0][0], 200);
+  assert.equal(movies[0][1].items[0].poster, 'https://image.tmdb.org/t/p/w342/poster.jpg');
+  assert.deepEqual(movies[0], movies[1]);
+  const [status, animePage] = await handle('category', { category: 'anime' });
+  assert.equal(status, 200);
+  assert.deepEqual(animePage.items.map(item => [item.type, item.id, item.season, item.animeId]), [['tv', 452, 2, 88]]);
 });

@@ -221,10 +221,25 @@ fs.writeFileSync(app, 'window.auroraLocalKey = ' + JSON.stringify(key) + ';\n');
 NODE
 
 # (re)start backend
-[ -f /tmp/aurora.loop ] && kill "$(cat /tmp/aurora.loop)" 2>/dev/null || true   # stop the supervisor
+if [ -r /tmp/aurora.loop ]; then
+  read -r LOOP_PID < /tmp/aurora.loop || LOOP_PID=
+  case "$LOOP_PID" in
+    ''|*[!0-9]*) ;;
+    *) if tr '\000' '\n' < "/proc/$LOOP_PID/cmdline" 2>/dev/null | grep -qx -- --supervise; then
+         kill "$LOOP_PID" 2>/dev/null || true
+       fi ;;
+  esac
+fi
 rm -f /tmp/aurora.loop
-pkill -f "aurorad.js" || true                                                     # and any running copy
+DAEMONS=$(pgrep -f '^node /media/developer/aurora/aurorad\.js( |$)' || true)
+for pid in $DAEMONS; do kill "$pid" 2>/dev/null || true; done
 sleep 1
+for pid in $DAEMONS; do
+  if [ -r "/proc/$pid/cmdline" ] &&
+     tr '\000' '\n' < "/proc/$pid/cmdline" 2>/dev/null | grep -Fxq "$BASE/aurorad.js"; then
+    kill -KILL "$pid" 2>/dev/null || true
+  fi
+done
 if [ "$INDEPENDENT" = 1 ]; then
   if node "$BASE/home.js" block-stock; then
     touch "$BASE/home-independent"

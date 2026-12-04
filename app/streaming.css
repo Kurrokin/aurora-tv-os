@@ -54,11 +54,14 @@ body[data-streaming-theme="cinema"] {
 }
 
 .streamingApp, #layers .watchedPlayer { background-color: #080b13; }
+#layers .streamSurface .streamCategory[aria-current="page"] { border-color: var(--stream-accent); color: var(--stream-accent); }
+#layers .streamSurface .streamCategory[aria-current="page"].focus { color: var(--stream-accent-ink); }
 #layers .watchedPage {
   padding: 0;
   color: var(--stream-text);
   background: var(--stream-page);
 }
+#layers .watchedPage.streamCovered { visibility: hidden; }
 
 #layers .streamViewport,
 #layers .watchedRail {

@@ -580,8 +580,8 @@
       var left = el('div', 'wleft');
       wheel.appendChild(times); wheel.appendChild(left);
       p.list.appendChild(wheel);
-      var cancel = cur.minutesLeft ? row('Turn off the timer', '›', function () { apply(0); }) : null;
-      if (cancel) p.list.appendChild(cancel);
+      var cancel = row('Cancel sleep timer', cur.minutesLeft ? spanText(cur.minutesLeft) + ' left' : 'Off', function () { apply(0); });
+      p.list.appendChild(cancel);
       var power = row('Turn TV off now', '›', function () {
         confirmBox('Turn off the TV now?', 'Turn off', function () {
           A.api('/sleep', { powerOff: true }, 22000).then(function (reply) {
@@ -616,7 +616,7 @@
         }
         if (dir === 'left') col = Math.max(0, col - 1);
         else if (dir === 'right') {
-          if (col === 1) { A.setFocus(cancel || power); return true; }
+          if (col === 1) { A.setFocus(cancel); return true; }
           col = 1;
         }
         else {

@@ -1,8 +1,8 @@
 # Aurora: launcher and remote tweaks for an LG C4 (webOS, rooted)
 
-The TV runs Aurora package version **1.18.3**, which blocks Live TV, protects playback from unexpected black screens,
-and recovers the configured Homebrew SSH listener. Version 1.18.2 added the optional previous PC appearance,
-shutdown controls and Quick Settings service shortcuts.
+Aurora **1.18.4** adds TV, Movies and Anime browsing to Aurora Streaming, keeps Home resident where webOS permits,
+and returns from movies launched in the themed PC catalog to that catalog. Version 1.18.3 added the Live TV block,
+black-screen safeguards and recovery for the configured Homebrew SSH listener.
 The Aurora 1.1 checkpoint introduced the wallpaper library and appearance reset. Releases before True 1.0 retain their original
 beta version numbers.
 
@@ -135,8 +135,9 @@ Fireworks, Wallpaper (OK picks a random wallpaper), Eco, Launcher settings, Game
 Screen off and profiles are in the header. Press Screen off to turn off the panel. Hold it to open the restart confirmation.
 **Launcher settings** opens in the overlay when Quick Settings is over another app or input.
 
-**Sleep** schedules a full TV shutdown. Open the picker to cancel an active timer with **Turn off the timer** or request
-immediate shutdown with **Turn TV off now**. With a remote, press Right past the minutes column to reach those actions.
+**Sleep** schedules a full TV shutdown. Open the picker and choose **Cancel sleep timer**, or hold OK on the Sleep
+tile and choose the same action from its menu. The picker also offers **Turn TV off now**. With a remote, press Right
+past the minutes column to reach the picker actions.
 
 AirPlay, Chromecast, Miracast, Device discovery and Voice listener have small shortcuts and default to off where Aurora
 recognizes their dedicated services. **Optional webOS services** defaults to on. It controls the optional services listed
@@ -181,7 +182,9 @@ and press OK to save. **Home & header → Header tabs** shows or hides PC, TV, A
 ### PC (Plex) tab
 Select **PC** in the header or in Quick Settings to open PlxNative. The native app provides Plex sign-in, libraries,
 profiles, search, watchlist and hardware-decoded playback. **Launcher settings → PC → PC appearance** can restore the
-saved Aurora PC theme for browsing libraries. Titles selected in that catalog open in the native app.
+saved Aurora PC theme for browsing libraries. Back from a title selected there returns to the PC catalog. The
+catalog's **Settings** item guides you to PlxNative's gear. The native release exposes direct launch links for titles.
+[PlxNative launch links](https://github.com/plxnative/plx-native/blob/v0.10.1/docs/launch-links.md)
 
 On a fresh TV, install PlxNative from Homebrew Channel before using PC. For PlxNative 0.10.1, the optional
 `tools/plxnative-no-splash.py` repack changes only the webOS launch flags in the manifest. Use the exact release IPK as
@@ -206,6 +209,8 @@ focuses **View all**. The layout respects the system’s reduced-motion preferen
 The webOS port supports on-demand movies and series. Account sync and live TV are outside this release.
 
 **Watched in Aurora** opens Aurora Streaming within the launcher. The **TV** label stays in the header.
+The streaming header provides **Home**, **TV**, **Movies**, **Anime** and **Search**. TV and Movies use the Watched
+site catalogs. Mapped anime series play in Aurora, and other anime entries open their Watched pages in the browser.
 The player menu exposes the servers and qualities returned for the title, audio tracks the TV can select, subtitles,
 subtitle size, playback speed, screen fit, sound and episode auto-advance. Public streams work without a key.
 For this integrated mode, if Watched issued you a device session token, you can put the raw token in

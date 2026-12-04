@@ -29,7 +29,7 @@ case "$CMD" in
     if [ -r /var/lib/webosbrew/init.d/aurora ]; then
       sh /var/lib/webosbrew/init.d/aurora --recover </dev/null >/dev/null 2>&1 &
     fi
-    $L -w 2000 luna://com.webos.applicationManager/launch "{\"id\":\"$HOME_APP\",\"params\":{\"home\":true}}" ;;
+    $L -w 2000 luna://com.webos.applicationManager/launch "{\"id\":\"$HOME_APP\",\"keepAlive\":true,\"params\":{\"home\":true}}" ;;
   recents)     $L luna://com.webos.applicationManager/launch "{\"id\":\"$HOME_APP\",\"params\":{\"recents\":true}}" ;;
   inputs)      $L luna://com.webos.applicationManager/launch '{"id":"com.aurora.cc","params":{"inputs":true}}' ;;
   control-center) $L luna://com.webos.applicationManager/launch "{\"id\":\"$HOME_APP\",\"params\":{\"controlCenter\":true}}" ;;

@@ -103,7 +103,7 @@
   function page(title, load, draw, home) {
     var box = el('div', 'full watchedPage streamSurface' + (home ? ' streamHome' : ''));
     var bar = el('header', 'watchedHeading'), wrap = el('div', 'gridWrap streamViewport');
-    var list = el('div', 'rows streamRows'), layer;
+    var list = el('div', 'rows streamRows'), layer, section = 'home', revision = 0;
     var brand = el('div', 'streamBrand'), mark = el('span', 'streamMark');
     mark.setAttribute('aria-hidden', 'true');
     brand.appendChild(mark);
@@ -111,6 +111,15 @@
     bar.appendChild(brand);
     var controls = el('nav', 'streamHeaderActions');
     controls.setAttribute('aria-label', 'Streaming navigation');
+    if (home) [['home', 'Home'], ['tv', 'TV'], ['movie', 'Movies'], ['anime', 'Anime']].forEach(function (tab) {
+      var node = button('btn streamCategory', tab[1], function () {
+        if (section === tab[0]) return;
+        section = tab[0]; refresh(false);
+      });
+      node.dataset.category = tab[0];
+      if (node.tagName !== 'BUTTON') node.setAttribute('role', 'button');
+      controls.appendChild(node);
+    });
     if (home) controls.appendChild(button('btn streamSearchButton', 'Search', function () {
       A.askText('Search Aurora Streaming', '', function (query) {
         page('Results for “' + query + '”', function () { return api('search', { query: query }); }, posters);
@@ -141,34 +150,47 @@
       nav.setRows(groups);
     }
     layer = A.pushLayer({ el: box, onKey: nav.onKey, onFocus: nav.onFocus, onClose: nav.onClose });
-    function refresh() {
+    function refresh(moveFocus) {
+      var current = ++revision, active = section, selected = controls.querySelector('[data-category="' + active + '"]');
+      Array.prototype.forEach.call(controls.querySelectorAll('.streamCategory'), function (item) {
+        item.setAttribute('aria-current', item === selected ? 'page' : 'false');
+      });
+      list.className = 'rows streamRows';
       list.textContent = 'Loading…';
+      wrap.scrollTop = 0;
       nav.setRows([header]);
-      if (A.topLayer() === layer) A.setFocus(bar.querySelector('.f'));
-      Promise.resolve().then(load).then(function (result) {
-        if (!box.isConnected) return;
+      if (A.topLayer() === layer && (moveFocus || list.contains(A.S.focus))) A.setFocus(selected || bar.querySelector('.f'));
+      var get = home && active !== 'home' ? function () { return api('category', { category: active }); } : load;
+      Promise.resolve().then(get).then(function (result) {
+        if (!box.isConnected || revision !== current) return;
         list.textContent = '';
-        draw(list, result);
+        (home && active !== 'home' ? posters : draw)(list, result);
         mapContent();
         if (!list.children.length) list.textContent = 'No results.';
-        if (A.topLayer() === layer && A.S.focus === bar.querySelector('.f') && list.querySelector('.f')) {
+        if (moveFocus && A.topLayer() === layer && A.S.focus === bar.querySelector('.f') && list.querySelector('.f')) {
           A.setFocus(list.querySelector('.f'));
         }
       }).catch(function (err) {
-        if (!box.isConnected) return;
+        if (!box.isConnected || revision !== current) return;
         list.className = 'rows streamRows streamFailure';
         list.textContent = errorText(err);
-        var retry = button('btn', 'Try again', refresh);
+        var retry = button('btn', 'Try again', function () { refresh(true); });
         list.appendChild(retry);
         mapContent();
         if (A.topLayer() === layer) A.setFocus(retry);
       });
     }
-    refresh();
+    refresh(true);
   }
 
   function openTitle(item) {
-    if (item.type === 'tv') seasons(item);
+    if (item.animeId && item.type === 'tv' && Number.isInteger(item.season)) episodes(item, item.season, 1);
+    else if (item.type === 'anime') {
+      var url = 'https://watched.cx/anime/' + item.animeId;
+      if (A.watchedBrowser) A.watchedBrowser(url);
+      else A.tryLaunch('com.webos.app.browser', { target: url });
+    }
+    else if (item.type === 'tv') seasons(item);
     else play(item.title, { type: 'movie', id: item.id });
   }
   function poster(item) {
@@ -185,7 +207,7 @@
     card.appendChild(el('div', 'pSub', titleMeta(item)));
     return card;
   }
-  function titleMeta(item) { return [item.type === 'tv' ? 'Series' : 'Movie', item.year].filter(Boolean).join(' · '); }
+  function titleMeta(item) { return [item.animeId ? 'Anime' : item.type === 'tv' ? 'Series' : 'Movie', item.year].filter(Boolean).join(' · '); }
   function posters(list, data) {
     list.className = 'grid posters streamResults';
     data.items.forEach(function (item) { list.appendChild(poster(item)); });
@@ -268,13 +290,16 @@
 
   function play(title, target, nextEpisode) {
     var box = el('div', 'full plexPlayer watchedPlayer streamSurface'), video = el('video'), bar = el('div', 'pBar');
+    var catalogLayer = A.topLayer();
+    if (catalogLayer && catalogLayer.el.classList.contains('watchedPage')) catalogLayer.el.classList.add('streamCovered');
     var status = el('div', 'pState'), actions = el('div', 'pActions'), times = el('div', 'pTimes');
     var timeline = el('input', 'wScrub f');
     timeline.type = 'range'; timeline.min = 0; timeline.max = 0; timeline.step = 1;
     timeline.setAttribute('aria-label', 'Playback position');
     var source, stream = {}, variants = [], loading = false, resolving = false, failed = false, closed = false;
-    var timer, startTimer, seekTimer, pendingPosition = null, lastActivity = 0;
+    var timer, startTimer, seekTimer, bufferTimer, pendingPosition = null, lastActivity = 0;
     var fallback = [], previous, seekTo = 0, autoplay = true, captionRequest = 0;
+    var lastPosition = 0, lastPaint = 0, lastPointer = 0, opened = 0, attempted = new Set();
     var speed = 1, fit = 'Fit', captionId = '', captionSize = 100, autoNext = false;
     box.appendChild(video);
     var captions = window.auroraCaptions(video, box);
@@ -344,36 +369,58 @@
       seekPosition((pendingPosition === null ? video.currentTime : pendingPosition) + seconds);
     }
     function unavailable(message) {
-      clearTimeout(startTimer);
+      clearTimeout(startTimer); clearBuffer();
       failed = true; loading = false;
       video.pause(); video.removeAttribute('src'); video.load();
       status.textContent = message; reveal();
     }
     function start() {
+      var request = opened;
       var promise = video.play();
       if (promise) promise.catch(function (err) {
-        if (err.name === 'NotAllowedError' && !closed && !failed) {
+        if (err.name === 'NotAllowedError' && !closed && !failed && request === opened) {
           clearTimeout(startTimer); loading = false; status.textContent = 'Press OK to play.'; reveal();
         }
       });
     }
     function openSource(candidate, position, paused) {
-      clearTimeout(startTimer); clearSeek();
+      clearTimeout(startTimer); clearSeek(); clearBuffer();
+      opened++; attempted.add(candidate.url);
       source = candidate; seekTo = position; autoplay = !paused; loading = true; failed = false;
+      lastPosition = position;
       status.textContent = 'Opening stream…'; reveal();
       video.src = source.url;
       if (autoplay) start(); else video.load();
       startTimer = setTimeout(nextSource, 20000);
     }
     function nextSource() {
-      clearTimeout(startTimer);
+      clearTimeout(startTimer); clearBuffer();
       if (closed || failed) return;
+      fallback = fallback.filter(function (item) { return !attempted.has(item.url); });
       if (fallback.length) return openSource(fallback.shift(), seekTo, !autoplay);
       if (previous) {
         var restore = previous; previous = null; stream = restore.stream; variants = stream.variants;
         return openSource(restore.source, restore.at, restore.paused);
       }
       unavailable('The player could not open this stream.');
+    }
+    function clearBuffer() { clearTimeout(bufferTimer); bufferTimer = 0; }
+    function waitForPlayback() {
+      if (bufferTimer || loading || failed || closed || video.paused || video.ended || document.hidden) return;
+      var at = video.currentTime, request = opened;
+      bufferTimer = setTimeout(function () {
+        bufferTimer = 0;
+        if (request !== opened || video.paused || video.ended || closed || document.hidden ||
+            Math.abs(video.currentTime - at) > 0.25 || (video.readyState >= 3 && !video.seeking)) return;
+        var untried = variants.filter(function (item) { return !attempted.has(item.url); });
+        var resolution = function (item) { return Number((String(item.quality).match(/\d{3,4}/) || [0])[0]); };
+        var smaller = untried.filter(function (item) { return resolution(item) > 0 && resolution(item) < resolution(source); })
+          .sort(function (a, b) { return resolution(b) - resolution(a); });
+        fallback = smaller.concat(untried.filter(function (item) { return smaller.indexOf(item) < 0; }));
+        if (!fallback.length) { status.textContent = 'Buffering…'; reveal(); return; }
+        seekTo = pendingPosition === null ? Math.max(lastPosition, video.currentTime) : pendingPosition;
+        nextSource();
+      }, 6500);
     }
     function resolve(server) {
       if (resolving || loading) return;
@@ -392,8 +439,10 @@
         if (source && !failed) previous = { source: source, stream: stream, at: at, paused: paused };
         stream = result;
         stream.variants = variants = options;
-        fallback = variants.slice(1);
-        openSource(variants[0], at, paused);
+        var initial = variants.find(function (item) { return /^(auto|adaptive)$/i.test(item.quality); }) || variants[0];
+        attempted.clear();
+        fallback = variants.filter(function (item) { return item.url !== initial.url; });
+        openSource(initial, at, paused);
       }).catch(function (err) {
         if (closed) return;
         if (!source) unavailable(errorText(err)); else { status.textContent = errorText(err); reveal(); }
@@ -493,13 +542,18 @@
     function switchSource(candidate) {
       if (!candidate || loading || resolving || closed) return;
       previous = { source: source, stream: stream, at: video.currentTime, paused: video.paused };
+      attempted.clear();
       fallback = [];
       openSource(candidate, previous.at, previous.paused);
     }
     function advance() { A.popLayer(layer); if (nextEpisode) nextEpisode(); }
     function visibility() { if (document.hidden) video.pause(); }
     video.setAttribute('playsinline', ''); video.preload = 'metadata';
-    video.onerror = nextSource;
+    video.onerror = function () {
+      if (!loading) seekTo = lastPosition;
+      nextSource();
+    };
+    video.onwaiting = video.onstalled = waitForPlayback;
     video.onloadedmetadata = function () {
       if (seekTo > 0) { try { video.currentTime = Math.min(seekTo, video.duration); } catch (_) {} }
       try { video.playbackRate = speed; } catch (_) {}
@@ -508,20 +562,29 @@
     video.oncanplay = function () {
       clearTimeout(startTimer); loading = false; previous = null; status.textContent = ''; paint();
     };
-    video.onplaying = function () { if (document.hidden) video.pause(); else reveal(); };
-    video.onpause = reveal;
+    video.onplaying = function () {
+      clearBuffer();
+      if (document.hidden) video.pause();
+      else { if (!loading) status.textContent = ''; reveal(); }
+    };
+    video.onpause = function () { clearBuffer(); reveal(); };
     video.onseeked = function () {
       if (pendingPosition === null || Math.abs(video.currentTime - pendingPosition) < 1.5) clearSeek();
       paint();
     };
     video.ontimeupdate = function () {
-      if (!bar.classList.contains('hide')) paint();
-      if (A.reportActivity && !video.paused && !document.hidden && Date.now() - lastActivity > 5000) {
-        lastActivity = Date.now(); A.reportActivity();
+      var now = Date.now();
+      if (!video.seeking && !loading) lastPosition = video.currentTime;
+      if (now - lastPaint >= 250 && !bar.classList.contains('hide')) { lastPaint = now; paint(); }
+      if (A.reportActivity && !video.paused && !document.hidden && now - lastActivity > 5000) {
+        lastActivity = now; A.reportActivity();
       }
     };
     video.onended = function () { if (autoNext && nextEpisode) advance(); else reveal(); };
-    box.addEventListener('pointermove', function () { if (A.topLayer() === layer) reveal(); });
+    box.addEventListener('pointermove', function () {
+      if (A.topLayer() !== layer || Date.now() - lastPointer < 160) return;
+      lastPointer = Date.now(); reveal();
+    });
     bar.appendChild(el('div', 'pTitle', title)); bar.appendChild(timeline); bar.appendChild(times); bar.appendChild(status);
     timeline.run = togglePlayback;
     timeline.oninput = function () { seekPosition(Number(timeline.value)); };
@@ -556,10 +619,11 @@
       }
       return false;
     }, onClose: function () {
-      closed = true; clearTimeout(timer); clearTimeout(startTimer); clearSeek(); captions.clear();
+      closed = true; clearTimeout(timer); clearTimeout(startTimer); clearSeek(); clearBuffer(); captions.clear();
+      if (catalogLayer) catalogLayer.el.classList.remove('streamCovered');
       document.removeEventListener('visibilitychange', visibility);
       video.onerror = video.onended = video.onpause = video.onplaying = video.ontimeupdate = video.oncanplay =
-        video.onloadedmetadata = video.onseeked = null;
+        video.onloadedmetadata = video.onseeked = video.onwaiting = video.onstalled = null;
       video.pause(); video.removeAttribute('src'); video.load();
     } });
     document.addEventListener('visibilitychange', visibility);

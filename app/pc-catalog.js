@@ -4,13 +4,20 @@
   var A = window.Aurora, el = A.el, button = A.button;
   var view = document.getElementById('viewPlex');
   var sections = [], selected = '', count = 0, total = 0, revision = 0, loading = false, launching = false;
-  var list, more;
+  var list, more, lastTitle = null;
 
   function api(path, body) { return A.api('/plex/' + path, body, 25000); }
   function visible() { return A.S.view === 'plex' && !document.hidden; }
   function current(request) { return request === revision && A.S.view === 'plex'; }
   function focus(node) { if (node && visible() && !A.topLayer()) A.setFocus(node); }
   function native(params) { A.openNativePlex(params); }
+  function nativeSettings() {
+    var box = el('div', 'panel pcNativeSettings'), layer;
+    box.appendChild(el('h3', '', 'PlxNative settings'));
+    box.appendChild(el('p', 'help', 'Open PlxNative and select its Settings gear.'));
+    box.appendChild(button('btn', 'Continue to PlxNative', function () { A.popLayer(layer); native(); }));
+    layer = A.pushLayer({ el: box });
+  }
   function message(text, label, action) {
     view.textContent = '';
     var box = el('div', 'pcMessage');
@@ -50,7 +57,7 @@
     var origin = revision;
     launching = true;
     api('native?key=' + encodeURIComponent(key) + (isShow ? '&action=open' : '')).then(function (params) {
-      if (visible() && origin === revision && A.topLayer() === layer) return A.openNativePlex(params);
+      if (visible() && origin === revision && A.topLayer() === layer) return A.openNativePlex(params, true);
     }).catch(function () {
       if (visible() && origin === revision) A.toast('Could not open this title in PlxNative');
     }).then(function () { launching = false; });
@@ -83,6 +90,7 @@
   function poster(item) {
     var title = item.show || item.title || 'Untitled';
     var card = button('poster', undefined, function () {
+      lastTitle = card;
       if (item.type === 'torrentShow') return episodes(item);
       return play(item.key, item.type === 'show', A.topLayer());
     });
@@ -136,13 +144,13 @@
   }
   function select(section) {
     var request = ++revision;
-    selected = section; count = 0; total = 0; loading = false;
+    selected = section; count = 0; total = 0; loading = false; lastTitle = null;
     view.textContent = '';
     var rail = el('nav', 'pills pcLibraries'), wrapper = el('div', 'gridWrap pcPosters');
     sections.forEach(function (entry) {
       rail.appendChild(button('pillBtn' + (entry.key === selected ? ' on' : ''), entry.title, function () { select(entry.key); }));
     });
-    rail.appendChild(button('pillBtn', 'Open PlxNative', function () { native(); }));
+    rail.appendChild(button('pillBtn', 'Settings', nativeSettings));
     list = el('div', 'grid posters');
     more = button('btn pcMore', 'Loading…', function () { page(request); });
     list.appendChild(more); wrapper.appendChild(list);
@@ -172,5 +180,8 @@
       if (current(request)) message('Could not load your Plex libraries.', 'Try again', open);
     });
   }
-  A.pcCatalog = { open: open };
+  A.pcCatalog = { open: open, resume: function () {
+    if (!view.querySelector('.pcLibraries')) return open();
+    focus(lastTitle && lastTitle.isConnected ? lastTitle : view.querySelector('.pcLibraries .on'));
+  } };
 })();
