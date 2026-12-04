@@ -1,6 +1,7 @@
 # Aurora: launcher and remote tweaks for an LG C4 (webOS, rooted)
 
-Aurora **1.18.5** resolves playback through Watched's server API and adds small and large Pixel Cleaning shortcuts.
+Aurora **2.0.0** is checkpoint 2.0. It adds pointer seeking and the Green-button playback bar toggle, adjustable Quick Settings tile widths, and daily wallpapers at 7 AM.
+Version 1.18.5 resolved playback through Watched's server API and added small and large Pixel Cleaning shortcuts.
 Version 1.18.4 added streaming categories, webOS keep-alive for Home and Back from themed PC playback.
 The Aurora 1.1 checkpoint introduced the wallpaper library and appearance reset. Releases before True 1.0 retain their original
 beta version numbers.
@@ -85,6 +86,7 @@ starts after** or in the Fireworks panel. Automatic fireworks skip HDMI and othe
 requires explicit idle playback state and confirms the foreground before the saver appears. Remote activity dismisses
 the overlay. **Screen off** blanks the panel once, and Home restores the picture if the TV still reports Screen Off.
 Choose **0 fireworks · black screen** in the Fireworks panel for a static black screen. The default shows one firework at a time.
+Tap **Fireworks** in Quick Settings or press the dedicated Movies button to toggle it. Hold the Quick Settings shortcut to choose its speed.
 LG's own clock screensaver is switched off by aurorad
 (`"lgScreensaver": true` in `tv/config.json` gives it back).
 
@@ -147,7 +149,8 @@ recognizes their dedicated services. **Optional webOS services** defaults to on.
 under **Privacy & ads → Background services** and respects each service's existing privacy setting. Core TV services keep
 running. A shortcut shows **Unavailable on this TV** when the firmware exposes no recognized service.
 
-**Aurora settings → Quick Settings → Large quick settings shortcuts** controls the large tiles. On the large **Wallpaper** tile,
+**Aurora settings → Quick Settings → Large quick settings shortcuts** controls the large tiles. Hold OK or the pointer button on a
+large tile and select **Use full width** or **Use half width**. On the large **Wallpaper** tile,
 press OK once to enable adjustment. Left and Right change the wallpaper, and OK again opens the gallery.
 Back leaves adjustment mode. This shortcut also opens the gallery when the Wallpapers tab is hidden.
 
@@ -163,9 +166,9 @@ and the **Dashboard** tile both follow LG's switch. Turning Game Optimizer off r
 Game Dashboard when it is available. When Game Optimizer is off, OK opens its settings panel.
 
 ### Wallpapers
-Aurora switches to the configured Bing market's daily image at **06:00 TV time**. If the TV was asleep or Bing's image arrives late,
-the switch happens once the TV can fetch it. Manual selections after that switch stay active until the next daily image or the next
-configured rotation.
+Aurora switches to the same day's Bing image at **07:00 TV time**. It tries the configured market first and checks other regions if
+that edition is late. If the TV was asleep or no region has published the image, Aurora applies it when available. Manual selections
+after that switch stay active until the next daily image or the next configured rotation.
 
 **Refresh** looks for up to 50 new 4K wallpapers from Bing’s regional editions. Aurora uses the recent regional feeds and
 fills a small library from the monthly [Bing Wallpaper Archive](https://github.com/npanuhin/Bing-Wallpaper-Archive) indexes.
@@ -204,6 +207,7 @@ deploy. The installer preserves the app and its data.
 Open **Watched** from the apps list, or choose **Aurora settings → TV & streaming → TV tab → Installed app → Watched** to open it from the
 TV tab. Its IPK includes its own catalog service and player. Browse collections, search by title, or choose a season
 and episode. **OK** pauses or resumes, **Left** and **Right** seek ten seconds, and **Back** returns to your selection.
+Press **Green** to show or hide the playback bar. Click or drag on the timeline to jump to a position, or use **−10 s** and **+10 s**.
 Choose **Aurora settings → TV & streaming → Streaming theme** for **Aurora**, **Liquid Glass**, **Midnight Cinema** or
 **Match overall theme**. The selection applies to the TV tab in Aurora and the standalone Watched app. Move through the featured
 titles and poster rows with the remote. The catalog and player option lists hide their scrollbar while keeping wheel and D-pad navigation.

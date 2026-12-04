@@ -103,7 +103,7 @@
   });
   document.addEventListener('keydown', function (e) {
     var layer = top(); if (!layer) return;
-    if (layer.onMedia && layer.onMedia(e.keyCode)) { e.preventDefault(); return; }
+    if (layer.onMedia && layer.onMedia(e.keyCode, e)) { e.preventDefault(); return; }
     if (e.keyCode === 461 || e.keyCode === 27) { e.preventDefault(); popLayer(layer); return; }
     if (e.keyCode === 13) {
       var focused = state.focus;

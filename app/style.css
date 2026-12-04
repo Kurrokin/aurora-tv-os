@@ -177,8 +177,10 @@ body[data-view="walls"] #notes { top: auto; bottom: 38px; }
 }
 #tabs .tab.hidden, .ccGrid > .tile.hidden { display: none; }
 .ccGrid .tile.cinema { grid-row: span 2; height: auto; flex-direction: column; justify-content: center; gap: 14px; }
-.ccGrid .tile.pictureCycle { grid-column: span 2; height: 96px; }
-.ccGrid .pixelCleaningTile { grid-column: span 2; }
+.ccGrid .tile[data-width="full"], .ccGrid .tile.pictureCycle:not([data-width]), .ccGrid .tile.pixelCleaningTile:not([data-width]) {
+  grid-column: span 2; height: 96px;
+}
+.ccGrid .pictureCycle[data-width="half"] .pictureArrows { display: none; }
 .ccGrid .wallpaperArrows { margin-left: auto; flex: none; display: flex; gap: 5px; font-size: 13px; opacity: .75; visibility: hidden; }
 .ccGrid .wallpaperAdjusting .wallpaperArrows { visibility: visible; }
 .ccGrid .wallpaperArrows [data-wall-step] { padding: 7px 2px; }
