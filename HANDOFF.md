@@ -1,6 +1,6 @@
 # Handoff: Aurora TV OS
 
-_Last updated 2026-12-04 after deploying Aurora checkpoint 2.0_
+_Last updated 2026-12-04 after deploying Aurora 2.0.1_
 
 This file tells whoever picks this up next (a person or an AI session) where things stand.
 **Read [RULES.md](RULES.md) first.** For current status, see [TASKS.md](TASKS.md). For how the parts
@@ -8,7 +8,17 @@ fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [R
 
 ## Where things stand (latest first)
 
-* **Checkpoint 2.0 is deployed.** All three Aurora packages report version 2.0.0. The backend returned HTTP 200
+* **Aurora 2.0.1 is deployed. The pass after checkpoint 2.0 fixed 3 bugs and made 2 performance improvements.**
+  It repaired a saved daily wallpaper marker from an older release, fixed vertical reordering for mixed tile widths,
+  and kept a bar hidden with Green from reappearing when playback recovered. Quick Settings now retains shortcut
+  elements when settings are unchanged, and the player avoids redundant timeline and label writes.
+* **Verification.** All 39 Node test entries passed on the LG C4 and in webOS OSE 2.28.0 running in QEMU.
+  The repaired portable QEMU build boots the image. The guest's display compositor crashes on the tested virtual
+  graphics devices, so desktop Chromium covered the launcher and playback controls. The TV reports all three packages at 2.0.1 and served the
+  December 4 wallpaper after the upgrade. HDMI 3 stayed in front during deployment. The live 7 AM rollover and
+  physical remote input remain unobserved. [webOS OSE release](https://github.com/webosose/build-webos/releases/tag/v2.28.0)
+
+* **Checkpoint 2.0 was deployed.** All three Aurora packages reported version 2.0.0. The backend returned HTTP 200
   and HDMI 3 stayed in front. The TV passed 38 Node test entries.
 * **TV playback and Quick Settings.** Chromium verified pointer click and drag seeking, the two ten-second buttons
   and the Green toggle. Hold a large shortcut to set its width. Quick Settings and the Movies remote key toggle

@@ -2,6 +2,15 @@
 
 Status: ✅ done and verified on the TV · 🟡 done in code, not deployed or not verified · 🔨 in progress · ⬜ not started · ⛔ declined
 
+## Deployed 2.0.1 after checkpoint 2.0
+
+- ✅ Fixed the stale daily marker and verified that the deployed TV now serves the December 4 daily wallpaper.
+- 🟡 Fixed mixed-width tile reordering and the Green-hidden playback bar reopening after playback recovered. Verified both in Chromium.
+- 🟡 Reduced DOM work by preserving unchanged Quick Settings shortcuts and skipping repeated playback timeline and label writes.
+  The Chromium checks verified that shortcut elements were reused and that 20 identical playback events produced zero control-bar DOM mutations.
+- ✅ Installed all three 2.0.1 packages with HDMI 3 in front. All 39 backend tests passed on the TV and inside the webOS OSE emulator.
+- **Count after checkpoint 2.0:** 3 bugs fixed and 2 performance improvements.
+
 ## Deployed checkpoint 2.0
 
 - 🟡 Verified pointer click and drag seeking, both ten-second buttons and the Green playback bar toggle in Chromium.
@@ -10,7 +19,7 @@ Status: ✅ done and verified on the TV · 🟡 done in code, not deployed or no
 - 🟡 Verified that the daily wallpaper changes at 7 AM local time, uses a same-day regional fallback and retries
   late feeds in clock-controlled tests. The next real 7 AM rollover has yet to occur.
 - ✅ Verified the three 2.0.0 packages and the running backend. All 38 Node tests passed on the TV. HDMI 3 stayed in front.
-- 🔨 Continue performance and bug fixes after deployment and record the counts.
+- ✅ Pushed the `v2.0.0` checkpoint tag to GitHub. The 2.0.1 section records the work that followed.
 
 ## Deployed package version 1.18.5
 

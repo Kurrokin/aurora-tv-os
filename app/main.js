@@ -1085,10 +1085,21 @@
   }
   function ccMoveBy(dir) {
     var box = ccGroup(ccMoving); if (!box) return;
-    var items = all('.f', box).filter(function (x) { return x.parentNode === box; });
-    var cols = box.classList.contains('ccRound') ? 4 : 2;
-    var i = items.indexOf(ccMoving), j = i + (dir === 'left' ? -1 : dir === 'right' ? 1 : dir === 'up' ? -cols : cols);
-    if (j < 0 || j >= items.length || j === i) return;
+    var items = Array.prototype.filter.call(box.children, function (x) { return x.classList.contains('f'); });
+    var i = items.indexOf(ccMoving), step = dir === 'left' || dir === 'up' ? -1 : 1;
+    var vertical = dir === 'up' || dir === 'down';
+    var j = i + step * (vertical ? 4 : 1);
+    if (vertical && box.classList.contains('ccGrid')) {
+      var row = ccMoving.offsetTop;
+      j = i + step;
+      while (items[j] && items[j].offsetTop === row) j += step;
+      if (items[j]) {
+        var next = items[j + step];
+        if (next && next.offsetTop === items[j].offsetTop && (ccMoving.dataset.width === 'full' ||
+            Math.abs(next.offsetLeft - ccMoving.offsetLeft) < Math.abs(items[j].offsetLeft - ccMoving.offsetLeft))) j += step;
+      }
+    }
+    if (!items[j]) return;
     box.insertBefore(ccMoving, j > i ? items[j].nextSibling : items[j]);
   }
   function ccOrder() {
@@ -1102,11 +1113,11 @@
       if (!box || !Array.isArray(g[1])) return;
       var kids = Array.prototype.slice.call(box.children);
       var rest = kids.filter(function (b) { return g[1].indexOf(b.dataset.act) < 0; });
-      g[1].forEach(function (act) {                    // app shortcuts are "app:<id>"
-        var b = kids.filter(function (x) { return x.dataset.act === act; })[0];
-        if (b) box.appendChild(b);
+      var byAct = new Map(kids.map(function (node) { return [node.dataset.act, node]; }));
+      var order = Array.from(new Set(g[1])).map(function (act) { return byAct.get(act); }).filter(Boolean).concat(rest);
+      order.forEach(function (node, index) {
+        if (box.children[index] !== node) box.insertBefore(node, box.children[index] || null);
       });
-      rest.forEach(function (b) { box.appendChild(b); });     // buttons newer than the saved order go after it
     });
   }
   function endCcMove() {
@@ -1202,18 +1213,25 @@
     all('#cc .ccGrid > [data-act]').forEach(function (node) {
       var act = node.dataset.act, width = widths && widths[act];
       var visible = shown.indexOf(act) >= 0;
-      node.dataset.width = width === 'full' || width === 'half' ? width :
+      width = width === 'full' || width === 'half' ? width :
         (act === 'pictureCycle' || act === 'pixelCleaningBig' ? 'full' : 'half');
+      if (node.dataset.width !== width) node.dataset.width = width;
       node.classList.toggle('hidden', !visible); node.classList.toggle('f', visible);
       if (!visible && S.focus === node) setFocus(document.querySelector('#cc .ccRound .f') || $('cc').querySelector('.f'));
     });
   }
+  var ccRoundSignature = '';
   function renderCcRound(shown, apps) {
     var box = document.querySelector('#cc .ccRound'), had = S.focus && box.contains(S.focus) ? S.focus.dataset.act : null;
     shown = Array.isArray(shown) ? shown : CC_DEFAULT;
+    var buttons = CC_BUTTONS.filter(function (b) { return shown.indexOf(b[0]) >= 0; });
+    var shortcuts = (Array.isArray(apps) ? apps : []).filter(function (id) { return typeof id === 'string'; })
+      .map(function (id) { return [id, iconURL(S.apps[id]), titleOf(id).charAt(0)]; });
+    var signature = JSON.stringify([buttons, shortcuts]);
+    if (signature === ccRoundSignature) return;
+    ccRoundSignature = signature;
     box.innerHTML = '';
-    CC_BUTTONS.forEach(function (b) {
-      if (shown.indexOf(b[0]) < 0) return;
+    buttons.forEach(function (b) {
       var el = document.createElement('div'); el.className = 'cbtn f'; el.dataset.act = b[0]; el.innerHTML = UI[b[1]] || '';
       if (b[0] === 'pixelCleaning') { el.setAttribute('role', 'button'); el.setAttribute('aria-label', 'Pixel Cleaning'); }
       if (CC_FEATURES[b[0]]) {
@@ -1223,12 +1241,11 @@
       }
       box.appendChild(el);
     });
-    (Array.isArray(apps) ? apps : []).forEach(function (id) {
-      if (typeof id !== 'string') return;
+    shortcuts.forEach(function (app) {
+      var id = app[0], src = app[1], initial = app[2];
       var el = document.createElement('div'); el.className = 'cbtn f appBtn'; el.dataset.act = 'app:' + id;
-      var a = S.apps[id], src = iconURL(a);
-      if (src) { var img = document.createElement('img'); img.src = src; img.alt = ''; img.onerror = function () { img.remove(); el.textContent = titleOf(id).charAt(0); }; el.appendChild(img); }
-      else el.textContent = titleOf(id).charAt(0);
+      if (src) { var img = document.createElement('img'); img.src = src; img.alt = ''; img.onerror = function () { img.remove(); el.textContent = initial; }; el.appendChild(img); }
+      else el.textContent = initial;
       el.run = function () { closeCC(); launch(id); };
       box.appendChild(el);
     });

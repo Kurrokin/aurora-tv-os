@@ -242,7 +242,8 @@ video element receives the direct HTTPS media URLs and fetches the stream itself
 `com.aurora.watched.service`. The standalone page requests catalog data and playback URLs through this Luna service.
 The service uses the same HTTPS client as the launcher. The video element streams media directly. The shared player uses
 the full duration for on-demand seeking and the current seekable ranges for live streams. Pointer drags preview the timeline
-and commit one seek on release. The transport row uses adjacent buttons for remote focus. A sustained stall can
+and commit one seek on release. An explicit hide with Green survives playback recovery. The player only writes timeline and label
+values when they change. The transport row uses adjacent buttons for remote focus. A sustained stall can
 switch to an untried source at the current position. The player keeps the active source when it has no alternative.
 The catalog, featured carousel, playback controls and option panels use `app/streaming.css` in both packages. The streaming
 viewports hide native scrolling chrome. `app/streaming-motion.js` batches wheel input and focus reveals on animation frames.
@@ -251,7 +252,8 @@ preference applies independently of the launcher theme. The standalone app reads
 resumes, and keeps the last selection locally.
 
 The Quick Settings overlay handles Launcher Settings directly. Header tabs, input visibility, large shortcut visibility and
-per-tile widths use the shared settings data. The Wallpaper tile has an adjustment mode with Left and Right assigned to cycling.
+per-tile widths use the shared settings data. Tile reordering follows the actual grid rows. The round shortcuts retain their
+elements when their visibility and app icons are unchanged. The Wallpaper tile has an adjustment mode with Left and Right assigned to cycling.
 The second OK opens the gallery even with the Wallpapers header tab hidden. The small Wallpaper control selects a
 random entry. A long press on an overall theme option shows a confirmation before resetting the appearance preferences.
 

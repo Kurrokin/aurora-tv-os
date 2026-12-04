@@ -292,7 +292,7 @@
     timeline.setAttribute('aria-label', 'Playback position');
     var source, stream = {}, variants = [], loading = false, resolving = false, failed = false, closed = false;
     var timer, startTimer, seekTimer, bufferTimer, pendingPosition = null, lastActivity = 0;
-    var scrubPointer = null;
+    var scrubPointer = null, controlsHiddenByGreen = false;
     var fallback = [], previous, seekTo = 0, autoplay = true, captionRequest = 0;
     var lastPosition = 0, lastPaint = 0, lastPointer = 0, opened = 0, attempted = new Set();
     var speed = 1, fit = 'Fit', captionId = '', captionSize = 100, autoNext = false;
@@ -305,7 +305,7 @@
       if (failed) return resolve();
       if (loading || !video.currentSrc) return;
       if (video.paused) start(); else video.pause();
-      reveal();
+      reveal(true);
     }
     function clock(seconds) {
       var sec = Math.max(0, Math.floor(seconds || 0));
@@ -318,22 +318,34 @@
       var start = live && ranges.length ? ranges.start(0) : 0;
       var end = live ? (ranges.length ? ranges.end(ranges.length - 1) : 0) : video.duration;
       if (scrubPointer === null) {
-        timeline.min = Math.floor(start); timeline.max = Math.ceil(end);
-        timeline.value = Math.max(start, Math.min(end, Math.floor(position || 0)));
+        var min = String(Math.floor(start)), max = String(Math.ceil(end));
+        if (timeline.min !== min) timeline.min = min;
+        if (timeline.max !== max) timeline.max = max;
+        var value = String(Math.max(+min, Math.min(+max, Math.floor(position || 0))));
+        if (timeline.value !== value) timeline.value = value;
       } else position = Number(timeline.value);
       paintPosition(position, start, end, live);
-      toggle.textContent = failed ? 'Retry' : video.paused ? 'Play' : 'Pause';
+      var label = failed ? 'Retry' : video.paused ? 'Play' : 'Pause';
+      if (toggle.textContent !== label) toggle.textContent = label;
     }
+    var displayedPosition = '';
     function paintPosition(position, start, end, live) {
-      timeline.style.setProperty('--stream-progress', (end > start ? Math.max(0, Math.min(100, (position - start) / (end - start) * 100)) : 0) + '%');
-      times.textContent = clock(position) + ' / ' + (live && end ? 'Live' : clock(end));
+      var progress = (end > start ? Math.max(0, Math.min(100, (position - start) / (end - start) * 100)) : 0).toFixed(2) + '%';
+      if (progress !== displayedPosition) {
+        displayedPosition = progress;
+        timeline.style.setProperty('--stream-progress', progress);
+      }
+      var label = clock(position) + ' / ' + (live && end ? 'Live' : clock(end));
+      if (times.textContent !== label) times.textContent = label;
     }
     function hideControls() {
       clearTimeout(timer);
       bar.classList.add('hide'); box.classList.remove('controlsVisible');
       A.setFocus(timeline);
     }
-    function reveal() {
+    function reveal(userAction) {
+      if (userAction) controlsHiddenByGreen = false;
+      if (controlsHiddenByGreen) return;
       clearTimeout(timer);
       bar.classList.remove('hide'); box.classList.add('controlsVisible');
       paint();
@@ -367,7 +379,7 @@
           }
           position = closest;
         } else {
-          reveal(); return;
+          reveal(true); return;
         }
         try {
           clearSeek(); pendingPosition = position;
@@ -375,7 +387,7 @@
           seekTimer = setTimeout(function () { clearSeek(); paint(); }, 2000);
         } catch (_) { clearSeek(); }
       }
-      reveal();
+      reveal(true);
     }
     function seek(seconds) {
       seekPosition((pendingPosition === null ? video.currentTime : pendingPosition) + seconds);
@@ -384,7 +396,7 @@
       clearTimeout(startTimer); clearBuffer();
       failed = true; loading = false;
       video.pause(); video.removeAttribute('src'); video.load();
-      status.textContent = message; reveal();
+      status.textContent = message; reveal(true);
     }
     function start() {
       var request = opened;
@@ -595,7 +607,7 @@
     video.onended = function () { if (autoNext && nextEpisode) advance(); else reveal(); };
     box.addEventListener('pointermove', function () {
       if (A.topLayer() !== layer || Date.now() - lastPointer < 160) return;
-      lastPointer = Date.now(); reveal();
+      lastPointer = Date.now(); reveal(true);
     });
     bar.appendChild(el('div', 'pTitle', title)); bar.appendChild(timeline); bar.appendChild(times); bar.appendChild(status);
     timeline.run = togglePlayback;
@@ -629,16 +641,17 @@
     var layer = A.pushLayer({ el: box, first: '.wScrub', onMedia: function (key, e) {
       if (key === 404) {
         if (!e.repeat) {
-          if (bar.classList.contains('hide')) reveal();
-          else hideControls();
+          if (bar.classList.contains('hide')) reveal(true);
+          else { controlsHiddenByGreen = true; hideControls(); }
         }
-      } else if (key === 415) start(); else if (key === 19) video.pause();
+      } else if (key === 415) { start(); reveal(true); }
+      else if (key === 19) { video.pause(); reveal(true); }
       else if (key === 412 || key === 417) seek(key === 412 ? -10 : 10);
       else if (key === 413) A.popLayer(layer); else return false;
       return true;
     }, onKey: function (dir) {
       var hidden = bar.classList.contains('hide');
-      reveal();
+      reveal(true);
       if (hidden) A.setFocus(timeline);
       if ((dir === 'left' || dir === 'right') && (hidden || A.S.focus === timeline)) {
         seek(dir === 'left' ? -10 : 10); return true;
