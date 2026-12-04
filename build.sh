@@ -50,7 +50,7 @@ W=$(mktemp -d)
 mkdir -p "$W/data/usr/palm/applications/$ID" "$W/data/usr/palm/packages/$ID" "$W/control"
 cp -r app/. "$W/data/usr/palm/applications/$ID/"
 sed -e 's/<html lang="en">/<html lang="en" class="overlay">/' \
-  -e '/script src="app-local.js"/d' -e '/script src="media.js"/d' \
+  -e '/script src="media.js"/d' \
   -e '/script src="watched.js"/d' -e '/script src="streaming-motion.js"/d' app/index.html \
   > "$W/data/usr/palm/applications/$ID/overlay.html"
 cat > "$W/data/usr/palm/applications/$ID/appinfo.json" <<JSON

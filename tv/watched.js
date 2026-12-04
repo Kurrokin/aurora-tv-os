@@ -5,7 +5,7 @@ const path = require('path');
 const https = require('https');
 const SITE = 'https://watched.cx';
 const API = SITE + '/api/tvapp/v1';
-const CATEGORIES = { tv: '/shows', movie: '/movies', anime: '/anime' };
+const CATEGORIES = { tv: 'shows', movie: 'movies', anime: 'anime' };
 const TEXT_HOSTS = new Set(['watched.cx', 'm.voltality.xyz']);
 
 function integer(value, min) {
@@ -25,75 +25,17 @@ function titles(list) {
       backdrop: httpsUrl(t.backdrop), overview: t.overview, meta: t.meta }));
 }
 
-function siteProps(html, key) {
-  const chunks = [];
-  for (const match of html.matchAll(/self\.__next_f\.push\((\[[^\r\n]*?\])\)<\/script>/g)) {
-    try {
-      const payload = JSON.parse(match[1]);
-      if (payload[0] === 1 && typeof payload[1] === 'string') chunks.push(payload[1]);
-    } catch (_) {}
-  }
-  const data = chunks.join(''), marker = '"' + key + '":{';
-  const start = data.indexOf(marker) + marker.length - 1;
-  if (start < marker.length - 1) return null;
-  let depth = 0, quoted = false;
-  for (let i = start; i < data.length; i++) {
-    const ch = data[i];
-    if (quoted && ch === '\\') { i++; continue; }
-    if (ch === '"') quoted = !quoted;
-    if (quoted) continue;
-    if (ch === '{') depth++;
-    if (ch === '}' && --depth === 0) {
-      try { return JSON.parse(data.slice(start, i + 1)); } catch (_) { return null; }
-    }
-  }
-  return null;
-}
-
-function image(url, size) {
-  return typeof url === 'string' && /^\/[\w.-]+$/.test(url) ? 'https://image.tmdb.org/t/p/' + size + url : httpsUrl(url);
-}
-
-function siteCatalog(html, category) {
-  if (category !== 'anime') {
-    const rows = siteProps(html, 'initialPage')?.results;
-    return { items: titles((Array.isArray(rows) ? rows : []).map(item => ({
-      id: item.id, type: category, title: item.title || item.name, overview: item.overview,
-      year: String(item.release_date || item.first_air_date || '').slice(0, 4),
-      poster: image(item.poster_path, 'w342'), backdrop: image(item.backdrop_path, 'w1280')
-    }))) };
-  }
-  const initial = siteProps(html, 'initial');
-  const rows = Array.isArray(initial?.rows) ? initial.rows : [];
-  const linked = new Map(), used = new Set(), items = [];
-  for (const match of html.matchAll(/href="\/tv\/(\d+)\?s=(\d+)&amp;e=\d+&amp;back=%2Fanime%2F(\d+)"/g))
-    linked.set(Number(match[3]), { id: Number(match[1]), season: Number(match[2]) });
-  for (const row of rows) {
-    for (const item of Array.isArray(row.media) ? row.media : []) {
-      const title = item?.title?.english || item?.title?.romaji;
-      if (!title || !integer(item.id, 1) || used.has(item.id)) continue;
-      used.add(item.id);
-      const target = linked.get(item.id);
-      items.push({ id: target?.id || item.id, season: target?.season, type: target ? 'tv' : 'anime',
-        animeId: item.id, title, poster: httpsUrl(item.coverImage?.large || item.coverImage?.extraLarge),
-        backdrop: httpsUrl(item.bannerImage), year: item.seasonYear });
-    }
-  }
-  return { items };
-}
-
-function playback(result) {
-  const stream = result.stream;
-  if (!stream || stream.placeholder || stream.unavailable) return { sources: [] };
+function playback(stream, servers, selected) {
+  if (!stream || stream.placeholder || stream.unavailable) return { sources: [], servers };
+  const server = selected || stream.server;
   const variants = (stream.sources || []).map(s => ({ url: httpsUrl(s.url), quality: s.quality || 'Original',
-    server: s.server || stream.server || '' })).filter(s => s.url);
+    server: server || s.server || '' })).filter(s => s.url);
   const subtitles = (stream.subtitles || []).map(t => ({ id: String(t.id), label: t.label,
     language: t.language, url: httpsUrl(t.url) })).filter(t => t.url);
   const audio = (stream.audio || []).filter(t => integer(t.index, 0)).map(t => ({
     index: t.index, label: t.label || t.language, language: t.language }));
   return { sources: variants.map(s => s.url), variants: variants, subtitles: subtitles, audio: audio,
-    defaultAudio: stream.defaultAudio, server: stream.server,
-    servers: (result.servers || []).filter(s => s && s.id && s.name).map(s => ({ id: s.id, name: s.name, online: s.online !== false })) };
+    defaultAudio: stream.defaultAudio, server, servers };
 }
 
 module.exports = function (base) {
@@ -107,16 +49,17 @@ module.exports = function (base) {
     return pending;
   }
 
-  async function request(route, body) {
+  async function request(route, body, timeout = 20000) {
     const headers = { Accept: 'application/json' };
     try {
       const token = fs.readFileSync(tokenFile, 'utf8').trim();
       if (token) headers.Authorization = 'Bearer ' + token;
     } catch (err) { if (err.code !== 'ENOENT') throw err; }
     if (body) headers['Content-Type'] = 'application/json';
-    return JSON.parse(await download(API + route, headers, body));
+    if (route === '/play') headers['X-Watched-Provider-Routes'] = '1';
+    return JSON.parse(await download(API + route, headers, body, timeout));
   }
-  function download(url, headers, body) {
+  function download(url, headers, body, timeout = 20000) {
     return new Promise(function (resolve, reject) {
       const req = https.request(url, { method: body ? 'POST' : 'GET', headers }, function (res) {
         res.on('error', reject);
@@ -139,11 +82,36 @@ module.exports = function (base) {
         });
         res.on('end', function () { resolve(Buffer.concat(chunks).toString('utf8')); });
       });
-      const deadline = setTimeout(function () { req.destroy(new Error('Watched request timed out')); }, 20000);
+      const deadline = setTimeout(function () { req.destroy(new Error('Watched request timed out')); }, timeout);
       req.on('error', reject);
       req.on('close', function () { clearTimeout(deadline); });
       req.end(body ? JSON.stringify(body) : undefined);
     });
+  }
+
+  async function resolvePlayback(target, preferred) {
+    const deadline = Date.now() + 21000;
+    const initial = await request('/play', target, 6000);
+    const servers = (initial.servers || []).filter(s => s && typeof s.name === 'string' &&
+      /^[a-z0-9-]{1,32}$/i.test(s.id || '') && (!s.resolver || s.resolver === 'api'))
+      .map(s => ({ id: s.id, name: s.name, online: s.online !== false }));
+    const direct = playback(initial.stream, servers);
+    if (!preferred && direct.sources.length) return direct;
+    let denied;
+    for (const server of servers) {
+      if (!server.online || (preferred && server.id !== preferred)) continue;
+      const timeLeft = deadline - Date.now();
+      if (timeLeft < 500) break;
+      try {
+        const response = await request('/server', { ...target, server: server.id }, Math.min(8000, timeLeft));
+        const candidate = playback(response.stream, servers, server.id);
+        if (candidate.sources.length) return candidate;
+      } catch (err) {
+        if (err.status === 401 || err.status === 403) denied = err;
+      }
+    }
+    if (denied) throw denied;
+    return { sources: [], servers };
   }
 
   return async function handle(action, b) {
@@ -157,18 +125,16 @@ module.exports = function (base) {
       }
       if (action === 'category' && Object.hasOwn(CATEGORIES, b.category)) {
         return [200, await catalog(b.category, async () => {
-          try {
-            const data = siteCatalog(await download(SITE + CATEGORIES[b.category], { Accept: 'text/html' }), b.category);
-            if (data.items.length) return data;
-            if (b.category === 'anime') throw new Error('Watched anime category contained no titles');
-          } catch (err) { if (b.category === 'anime') throw err; }
-          const feed = await request('/home');
+          const feed = await request('/browse/' + CATEGORIES[b.category]);
           const seen = new Set();
-          return { items: titles((feed.rails || []).flatMap(rail => rail.items || [])).filter(item => {
-            if (item.type !== b.category || seen.has(item.id)) return false;
-            seen.add(item.id);
-            return true;
-          }) };
+          const items = titles([...(feed.hero || []), ...(feed.rails || []).flatMap(rail => rail.items || [])])
+            .filter(item => {
+              const key = item.type + ':' + item.id;
+              if ((b.category !== 'anime' && item.type !== b.category) || seen.has(key)) return false;
+              seen.add(key);
+              return true;
+            });
+          return { items: b.category === 'anime' ? items.map(item => ({ ...item, anime: true })) : items };
         })];
       }
       if (action === 'search' && typeof b.query === 'string' && b.query.trim() && b.query.length <= 100) {
@@ -193,8 +159,8 @@ module.exports = function (base) {
           target.season = b.season;
           target.episode = b.episode;
         }
-        if (typeof b.server === 'string' && /^[a-z0-9-]{1,32}$/i.test(b.server)) target.server = b.server;
-        const play = playback(await request('/play', target));
+        const server = typeof b.server === 'string' && /^[a-z0-9-]{1,32}$/i.test(b.server) ? b.server : '';
+        const play = await resolvePlayback(target, server);
         if (action === 'play') return [200, play];
         const track = (play.subtitles || []).find(t => t.id === b.track);
         if (!track || !TEXT_HOSTS.has(new URL(track.url).hostname)) return [404, { error: 'Subtitle is unavailable' }];

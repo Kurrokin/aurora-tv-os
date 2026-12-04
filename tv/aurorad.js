@@ -74,6 +74,7 @@ function log() {
   const args = Array.prototype.slice.call(arguments);
   console.log(new Date().toISOString(), '[aurorad]', args.join(' '));
 }
+const pixelCleaning = require('./pixel-cleaning')({ base: BASE, luna, log });
 
 /* ------------------------------------------------------------------ luna */
 function luna(uri, params, timeoutMs) {
@@ -103,7 +104,8 @@ const SETTING_TYPES = { theme: 'string', intro: 'boolean', notifications: 'boole
   fwSpeed: 'string', ccOrder: 'object', weather: 'object', idleSeconds: 'number', ccShown: 'object', ccApps: 'object', profilesOff: 'boolean',
   plexLibs: 'object', tvLaunchMode: 'string', tvAppId: 'string', plexPlayer: 'string', pcTheme: 'string', pcAppearance: 'string',
   headerHidden: 'object', ccGridShown: 'object', hiddenLauncherApps: 'object', settingsOrder: 'object',
-  overallTheme: 'string', inputPickerTheme: 'string', inputPickerSize: 'string', streamingTheme: 'string', ccFeatureButtonsManaged: 'boolean' };
+  overallTheme: 'string', inputPickerTheme: 'string', inputPickerSize: 'string', streamingTheme: 'string',
+  ccFeatureButtonsManaged: 'boolean', ccPixelButtonsManaged: 'boolean' };
 const PC_THEMES = ['aurora', 'classic', 'native', 'cinema', 'fusion', 'showcase'];
 const OPTIONAL_TABS = ['plex', 'tv', 'apps', 'walls'];
 const LARGE_SHORTCUTS = ['pictureCycle', 'wifi', 'bluetooth', 'sleep', 'dashboard', 'wallpaperCycle'];
@@ -1358,6 +1360,17 @@ const server = http.createServer(async function (req, res) {
       return send(res, 200, { wifi: wifi, wired: wired, screensaverSeconds: idleSecs(), sleep: sleepInfo(),
         weather: validWeather(settings.weather) || cfg.weather });
     }
+    if (u.pathname === '/pixel-cleaning') {
+      if (req.method === 'GET') return send(res, 200, pixelCleaning.status());
+      if (req.method === 'POST') {
+        const body = await readBody(req);
+        if (!authorizedApp(body)) return send(res, 403, { error: 'Launcher authorization required' });
+        if (body.start !== true) return send(res, 400, { error: 'Expected an explicit start request' });
+        if (tvPower && tvPower !== 'Active') return send(res, 409, { error: 'The panel is not active' });
+        const result = await pixelCleaning.start();
+        return send(res, result.ok ? 200 : 502, result);
+      }
+    }
     if (u.pathname === '/sleep' && req.method === 'POST') {
       const b = await readBody(req);
       if (b?.powerOff === true) {
@@ -1559,6 +1572,7 @@ server.listen(cfg.port, '127.0.0.1', function () { log('listening on 127.0.0.1:'
     } else retry();
   }
   function updatePower(reply) {
+    pixelCleaning.observe(reply);
     if (typeof reply.state !== 'string' || reply.state === tvPower) return;
     const before = tvPower;
     tvPower = reply.state;

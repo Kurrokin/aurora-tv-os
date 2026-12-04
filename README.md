@@ -1,8 +1,7 @@
 # Aurora: launcher and remote tweaks for an LG C4 (webOS, rooted)
 
-Aurora **1.18.4** adds TV, Movies and Anime browsing to Aurora Streaming, keeps Home resident where webOS permits,
-and returns from movies launched in the themed PC catalog to that catalog. Version 1.18.3 added the Live TV block,
-black-screen safeguards and recovery for the configured Homebrew SSH listener.
+Aurora **1.18.5** resolves playback through Watched's server API and adds small and large Pixel Cleaning shortcuts.
+Version 1.18.4 added streaming categories, webOS keep-alive for Home and Back from themed PC playback.
 The Aurora 1.1 checkpoint introduced the wallpaper library and appearance reset. Releases before True 1.0 retain their original
 beta version numbers.
 
@@ -139,6 +138,10 @@ Screen off and profiles are in the header. Press Screen off to turn off the pane
 tile and choose the same action from its menu. The picker also offers **Turn TV off now**. With a remote, press Right
 past the minutes column to reach the picker actions.
 
+**Pixel Cleaning** is available as a round shortcut and a large Quick Settings tile. Both ask for confirmation
+before starting LG's built-in cycle. The large tile shows the most recent recorded activation and completion.
+[LG Pixel Cleaning guide](https://www.lg.com/us/support/help-library/how-to-fix-lines-or-spots-on-your-lg-oled-tv-with-pixel-cleaning-CT10000018-20155393779174)
+
 AirPlay, Chromecast, Miracast, Device discovery and Voice listener have small shortcuts and default to off where Aurora
 recognizes their dedicated services. **Optional webOS services** defaults to on. It controls the optional services listed
 under **Privacy & ads → Background services** and respects each service's existing privacy setting. Core TV services keep
@@ -209,8 +212,9 @@ focuses **View all**. The layout respects the system’s reduced-motion preferen
 The webOS port supports on-demand movies and series. Account sync and live TV are outside this release.
 
 **Watched in Aurora** opens Aurora Streaming within the launcher. The **TV** label stays in the header.
-The streaming header provides **Home**, **TV**, **Movies**, **Anime** and **Search**. TV and Movies use the Watched
-site catalogs. Mapped anime series play in Aurora, and other anime entries open their Watched pages in the browser.
+The streaming header provides **Home**, **TV**, **Movies**, **Anime** and **Search**. The Watched TV API supplies
+the catalog and playable title IDs. If the first playback response contains a placeholder, Aurora tries the available
+API servers for that title. Individual titles can still be unavailable from the provider.
 The player menu exposes the servers and qualities returned for the title, audio tracks the TV can select, subtitles,
 subtitle size, playback speed, screen fit, sound and episode auto-advance. Public streams work without a key.
 For this integrated mode, if Watched issued you a device session token, you can put the raw token in

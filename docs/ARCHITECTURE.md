@@ -76,6 +76,8 @@ No npm dependencies. Talks to webOS with `luna-send` subprocesses.
 | `GET /status` | network status and sleep timer for the control center |
 | `GET /sleep`, `POST /sleep {minutes}` | shutdown timer (max 1440 minutes, `0` cancels) |
 | `POST /sleep {powerOff: true}` | immediate TV shutdown |
+| `GET /pixel-cleaning` | last recorded activation and completion |
+| `POST /pixel-cleaning {start: true, localKey}` | start LG Pixel Cleaning after confirmation |
 | `GET /connection-features`, `POST /connection-features {id, enabled}` | available Quick Settings features and their saved preferences |
 | `GET /inputs`, `POST /inputs {id, kind?, hidden?}` | EIM HDMI status, shortcut icons and picker visibility (`inputs.json`) |
 | `GET/POST /settings` | validated launcher preferences including explicit overall/picker themes, category order, and hidden app tiles (`settings.json`) |
@@ -192,6 +194,11 @@ The sleep timer first calls LG's `com.webos.service.tvpower/power2/shutDown` wit
 uses `remoteKey`. Aurora can also call the older retail or webOS OSE shutdown methods. The timer lives in memory and
 is reset when aurorad restarts. [webOS OSE shutdown API](https://www.webosose.org/docs/reference/ls2-api/com-webos-service-power2/#shutdown)
 
+`tv/pixel-cleaning.js` calls LG's `setPixelRefresherMode` with the same `start_now` option as the C4 Settings screen.
+Aurora records accepted manual starts and relevant power events. Completion timestamps can also come from the TV's
+completed-cycle counters. The large tile shows an unknown activation time when the TV has no historical start timestamp.
+The launcher and Quick Settings overlay receive the local capability during installation.
+
 `tv/connectivity.js` stores shortcut choices in `connectivity.json` and applies them to recognized systemd service and socket
 units. Masks in `/run/systemd/system.control` take precedence over firmware units and clear on reboot. The registry records
 which masks Aurora owns and which services were active. When a systemd command fails, Aurora reads the resulting unit states
@@ -220,11 +227,12 @@ The TV header reads `tvLaunchMode`. The `watched` mode loads its stylesheet, cat
 The home API provides the artwork and collections for the in-launcher shelves. Its playback response gets mapped into
 the player controls. An unavailable server or quality leaves the active stream alone.
 The launcher posts to aurorad’s `/watched/home`, `category`, `search`, `seasons`, `episodes` and `play` handlers
-with its local capability. Category data comes from the public Watched pages. The backend shares catalog requests and
-caches successful results for five minutes. Titles with a Watched TV mapping use the episode player. Other anime titles
-open their own Watched page in LG Web Browser.
+with its local capability. The TV API's `/browse/shows`, `/browse/movies` and `/browse/anime` routes supply the categories.
+The backend shares catalog requests and caches successful results for five minutes.
 `tv/watched.js` contacts Watched's fixed HTTPS API origin. It can authenticate using a personal device session in
-`/media/developer/aurora/watched.token`. The video element receives the direct HTTPS media URLs and fetches the stream itself.
+`/media/developer/aurora/watched.token`. The initial `/play` request sends the provider-routes header from the supplied
+API schema. If it returns no playable source, Aurora tries the advertised online API servers through `/server`. The
+video element receives the direct HTTPS media URLs and fetches the stream itself.
 `browser` opens the website in LG Web Browser. The `app` mode launches the selected installed app, including Watched.
 `plxnative` opens PlxNative directly. Old `aurora-play` settings resolve to the same app.
 `livetv` opens LG's native `com.webos.app.livetv` when the Live TV block is disabled.

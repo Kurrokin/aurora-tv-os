@@ -1037,7 +1037,8 @@
     settings: 'TV settings', plex: 'Your PC library', aurora: 'Launcher settings: theme and features',
     game: 'Game Optimizer on / off', dashboard: 'Open Game Dashboard', soundbar: 'Soundbar power',
     plexSync: 'Sync PC: scan the libraries for new files',
-    pictureCycle: '◀ ▶ changes picture mode · OK opens picture settings'
+    pictureCycle: '◀ ▶ changes picture mode · OK opens picture settings',
+    pixelCleaning: 'Pixel Cleaning', pixelCleaningBig: 'Run Pixel Cleaning'
   };
   // the second line under each button says it can be moved (hold OK)
   var CC_MOVABLE = ' · hold OK to move';
@@ -1070,7 +1071,7 @@
     setFocus($('cc').querySelector('.ccRound .f') || $('cc').querySelector('.f'));    // the first round button (your order)
     $('cc').classList.remove('hidden');
     clearTimeout(ccT);
-    ccT = setTimeout(function () { if (S.cc) { hook('ccOpen'); refreshStatus(); refreshPicture(); refreshConnectionFeatures(); } }, OVERLAY ? 0 : 340);
+    ccT = setTimeout(function () { if (S.cc) { hook('ccOpen'); refreshStatus(); refreshPicture(); refreshConnectionFeatures(); refreshPixelCleaning(); } }, OVERLAY ? 0 : 340);
   }
   /* Your own order for the control center: hold OK on a tile or a round button, pick Move, then the arrows move it within
    * its group and OK (or BACK) puts it down. The order is kept in the backend's settings (ccOrder) by features.js. */
@@ -1187,10 +1188,11 @@
    * shortcuts ("app:<id>", they open that app). The order is then applied from ccOrder. */
   var CC_BUTTONS = [['picture', 'picture'], ['volume', 'volume'], ['input', 'input'], ['settings', 'settings'], ['screensaver', 'spark'],
     ['wallpaper', 'image'], ['eco', 'leaf'], ['aurora', 'aurora'], ['game', 'game'], ['plexSync', 'sync'], ['soundbar', 'soundbar'], ['plex', 'plex'],
-    ['walls', 'walls'], ['search', 'search'], ['apps', 'apps'], ['recent', 'recent'], ['cinema', 'cinema'], ['screenOff', 'screenOff'], ['dnd', 'moon']]
+    ['walls', 'walls'], ['search', 'search'], ['apps', 'apps'], ['recent', 'recent'], ['cinema', 'cinema'], ['screenOff', 'screenOff'], ['dnd', 'moon'],
+    ['pixelCleaning', 'spark']]
     .concat(CC_FEATURE_IDS.map(function (id) { return [id, id]; }));
-  var CC_DEFAULT = ['picture', 'volume', 'input', 'settings', 'screensaver', 'wallpaper', 'eco', 'aurora', 'game', 'plexSync', 'soundbar'].concat(CC_FEATURE_IDS);
-  var CC_GRID_DEFAULT = ['pictureCycle', 'wifi', 'bluetooth', 'sleep', 'dashboard', 'wallpaperCycle'];
+  var CC_DEFAULT = ['picture', 'volume', 'input', 'settings', 'screensaver', 'wallpaper', 'eco', 'aurora', 'game', 'plexSync', 'soundbar', 'pixelCleaning'].concat(CC_FEATURE_IDS);
+  var CC_GRID_DEFAULT = ['pictureCycle', 'wifi', 'bluetooth', 'sleep', 'dashboard', 'wallpaperCycle', 'pixelCleaningBig'];
   function renderCcGrid(shown) {
     shown = Array.isArray(shown) ? shown : CC_GRID_DEFAULT;
     all('#cc .ccGrid > [data-act]').forEach(function (node) {
@@ -1206,6 +1208,7 @@
     CC_BUTTONS.forEach(function (b) {
       if (shown.indexOf(b[0]) < 0) return;
       var el = document.createElement('div'); el.className = 'cbtn f'; el.dataset.act = b[0]; el.innerHTML = UI[b[1]] || '';
+      if (b[0] === 'pixelCleaning') { el.setAttribute('role', 'button'); el.setAttribute('aria-label', 'Pixel Cleaning'); }
       if (CC_FEATURES[b[0]]) {
         el.classList.add('featureBtn'); el.setAttribute('role', 'button'); el.setAttribute('aria-label', ccName(b[0]));
         el.innerHTML = SVG(CC_FEATURES[b[0]][1]);
@@ -1229,7 +1232,8 @@
   var CC_NAMES = { picture: 'Picture mode', pictureCycle: 'Picture mode', volume: 'Sound', input: 'Inputs', settings: 'TV settings', screensaver: 'Fireworks',
     wallpaper: 'Wallpaper', eco: 'Eco', aurora: 'Launcher settings', wifi: 'Wi-Fi', dnd: 'Do Not Disturb', bluetooth: 'Bluetooth',
     sleep: 'Sleep', cinema: 'Cinema', game: 'Game Optimizer', dashboard: 'Dashboard', plexSync: 'Sync PC', soundbar: 'Soundbar power',
-    walls: 'Wallpaper gallery', wallpaperCycle: 'Wallpaper', screenOff: 'Screen off', search: 'Search', apps: 'All apps', recent: 'Recently opened', plex: 'PC' };
+    walls: 'Wallpaper gallery', wallpaperCycle: 'Wallpaper', screenOff: 'Screen off', search: 'Search', apps: 'All apps', recent: 'Recently opened', plex: 'PC',
+    pixelCleaning: 'Pixel Cleaning', pixelCleaningBig: 'Pixel Cleaning' };
 
   // ccFrom: the app the Settings button opened the control center over (closing it with BACK goes back there)
   var ccFrom = '';
@@ -1313,6 +1317,17 @@
       return r;
     });
   }
+  var pixelTime = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  function paintPixelCleaning(history) {
+    function format(at) { return typeof at === 'number' && isFinite(at) ? pixelTime.format(new Date(at)) : 'Not recorded'; }
+    $('ccPixelActivated').textContent = 'Activated · ' + format(history.activatedAt);
+    $('ccPixelFinished').textContent = 'Finished · ' + format(history.finishedAt);
+  }
+  function refreshPixelCleaning() {
+    if (document.querySelector('#cc [data-act="pixelCleaningBig"].f')) {
+      api('/pixel-cleaning').then(paintPixelCleaning).catch(function () {});
+    }
+  }
   function refreshStatus() {
     var seq = sleepSeq;
     api('/status').then(function (s) {
@@ -1361,6 +1376,7 @@
     ACTIONS[name] = function () { hook(name); };
   });
   ACTIONS.picture = function () { hook('picturePanel'); };
+  ACTIONS.pixelCleaning = ACTIONS.pixelCleaningBig = function () { hook('pixelCleaning'); };
   ACTIONS.wallpaperCycle = function () {
     if (!wallpaperAdjusting) { adjustWallpaper(true); return; }
     adjustWallpaper(false);
@@ -1991,7 +2007,8 @@
     api: api, store: store, load: load, toast: toast, hint: hint, iconURL: iconURL, makeTile: makeTile, titleOf: titleOf,
     setFocus: setFocus, focusDock: focusDock, activeTab: activeTab, pushLayer: pushLayer, popLayer: popLayer, closeLayers: closeLayers, topLayer: topLayer,
     showMenu: showMenu, showView: showView, openCC: openCC, closeCC: closeCC, tryLaunch: tryLaunch, launch: launch, launchFirst: launchFirst,
-    renderDock: renderDock, saveDock: saveDock, setMode: setMode, refreshPicture: refreshPicture, setSleep: setSleep, needBackend: needBackend,
+    renderDock: renderDock, saveDock: saveDock, setMode: setMode, refreshPicture: refreshPicture, setSleep: setSleep,
+    paintPixelCleaning: paintPixelCleaning, needBackend: needBackend,
     inputById: inputById, inputName: inputName, inputIcon: inputIcon, inputState: inputState, INPUT_STATES: INPUT_STATES,
     renderAppGrid: renderAppGrid,
     renderInputs: renderInputs, loadInputs: loadInputs, changeInput: changeInput, launchParams: launchParams,
