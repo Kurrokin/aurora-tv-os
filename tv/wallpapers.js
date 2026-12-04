@@ -142,6 +142,8 @@ module.exports = function createWallpapers(options) {
     ID.test(id || '') ? path.join(dir, id + '.uhd.jpg') : '';
   if (meta && ID.test(meta.date) && fs.existsSync(asset(meta.date))) meta.file = asset(meta.date);
   else meta = null;
+  // Older versions could mark today's slot applied after reusing the same Bing photo from a previous date.
+  if (ID.test(meta?.latest || '') && dailyApplied > meta.latest.slice(0, 8)) dailyApplied = '';
   let refreshing = null, refreshResult = null, refreshTimer = null, rotateTimer = null, dailyTimer = null, dailyRead = null;
   let started = false, scheduleRevision = 0;
   let changes = Promise.resolve(), publication = Promise.resolve();

@@ -1,6 +1,8 @@
 # Aurora: launcher and remote tweaks for an LG C4 (webOS, rooted)
 
-Aurora **2.0.0** is checkpoint 2.0. It adds pointer seeking and the Green-button playback bar toggle, adjustable Quick Settings tile widths, and daily wallpapers at 7 AM.
+Aurora **2.0.1** refines checkpoint **2.0**. Daily wallpapers recover from an older saved date, Quick Settings reorders mixed-width
+tiles correctly, and playback recovery preserves the bar visibility set with Green. Quick Settings and the player reuse unchanged UI.
+Checkpoint **2.0.0** added pointer seeking and the Green-button playback bar toggle, adjustable Quick Settings tile widths, and daily wallpapers at 7 AM.
 Version 1.18.5 resolved playback through Watched's server API and added small and large Pixel Cleaning shortcuts.
 Version 1.18.4 added streaming categories, webOS keep-alive for Home and Back from themed PC playback.
 The Aurora 1.1 checkpoint introduced the wallpaper library and appearance reset. Releases before True 1.0 retain their original

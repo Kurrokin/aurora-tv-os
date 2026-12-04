@@ -134,6 +134,21 @@ test('uses the same day from another region at 7 am if the preferred feed still 
   assert.equal(downloads.length, 2);
 });
 
+test('repairs an old daily marker that recorded today against an older edition of the same image', async t => {
+  const { dir, feeds, open } = fixture(t, { now: () => +new Date(2026, 10, 29, 7) });
+  feeds['en-US'] = [bing('20261128', 'SamePhoto', 'Yesterday’s edition')];
+  const gallery = open({ now: () => +new Date(2026, 10, 29, 6, 59) });
+  assert.equal(await gallery.checkDaily(), true);
+  const library = path.join(dir, 'library.json');
+  const saved = JSON.parse(fs.readFileSync(library, 'utf8'));
+  saved.dailyApplied = '20261129';
+  fs.writeFileSync(library, JSON.stringify(saved));
+  feeds['en-US'].unshift(bing('20261129', 'SamePhoto', 'Today’s edition'));
+  const restarted = open();
+  assert.equal(await restarted.checkDaily(), true);
+  assert.equal(restarted.current().id, '20261129-samephoto');
+});
+
 test('resumes a saved rotation and uses its favorite filter until turned off', async t => {
   const { dir, feeds, open } = fixture(t);
   feeds['en-US'] = [bing('20261129', 'Cliffs', 'Cliffs'), bing('20261128', 'GoldenFox', 'Fox'), bing('20261127', 'River', 'River')];
