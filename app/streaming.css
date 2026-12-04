@@ -347,6 +347,7 @@ body[data-streaming-theme="cinema"] {
   border: 0;
   border-radius: 12px;
   background: transparent;
+  touch-action: none;
 }
 .wScrub::-webkit-slider-runnable-track {
   height: 6px;

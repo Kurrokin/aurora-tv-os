@@ -241,8 +241,9 @@ video element receives the direct HTTPS media URLs and fetches the stream itself
 `com.aurora.watched` packages the shared catalog and player with its own focus navigation and
 `com.aurora.watched.service`. The standalone page requests catalog data and playback URLs through this Luna service.
 The service uses the same HTTPS client as the launcher. The video element streams media directly. The shared player uses
-the full duration for on-demand seeking and the current seekable ranges for live streams. Pointer drags preview the timeline
-and commit one seek on release. An explicit hide with Green survives playback recovery. The player only writes timeline and label
+the full duration for on-demand seeking and the current seekable ranges for live streams. From 2.0.2, the timeline
+captures the pointer and updates the preview as it moves. Releasing commits one seek, and cancelling restores the actual position.
+An explicit hide with Green survives playback recovery. The player only writes timeline and label
 values when they change. The transport row uses adjacent buttons for remote focus. A sustained stall can
 switch to an untried source at the current position. The player keeps the active source when it has no alternative.
 The catalog, featured carousel, playback controls and option panels use `app/streaming.css` in both packages. The streaming

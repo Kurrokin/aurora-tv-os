@@ -2,6 +2,20 @@
 
 Status: ✅ done and verified on the TV · 🟡 done in code, not deployed or not verified · 🔨 in progress · ⬜ not started · ⛔ declined
 
+## Deployed 2.0.2 after checkpoint 2.0
+
+- 🟡 Reproduced the timeline drag failure in the installed Aurora 2.0.1 launcher inside webOS OSE. The video stayed at 10 seconds
+  and the browser emitted no seek completion event.
+- 🟡 The timeline now follows the captured pointer, previews during the drag and commits on release.
+  Verified forward and backward dragging, timeline clicks, both on-screen ten-second buttons and D-pad seeking in the installed
+  2.0.2 launcher inside the emulator. Twelve native seeks passed against a real MP4, including both ten-second buttons while playing.
+- ✅ Installed all three 2.0.2 packages on the LG C4 and matched the deployed code to the release. The backend answered,
+  HDMI 3 stayed in front, and all 39 tests passed on the TV.
+- 🟡 Confirmed Green and both Quick Settings widths in the installed emulator apps, and Screensaver toggling
+  with simulated Luna and input-hook events. The 7 AM scheduler passed clock-controlled tests, and the TV reported
+  the December 4 daily wallpaper as applied.
+- **Total after checkpoint 2.0** — 4 bugs fixed and 2 performance improvements across 2.0.1 and 2.0.2.
+
 ## Deployed 2.0.1 after checkpoint 2.0
 
 - ✅ Fixed the stale daily marker and verified that the deployed TV now serves the December 4 daily wallpaper.

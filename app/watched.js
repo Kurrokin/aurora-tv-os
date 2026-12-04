@@ -292,7 +292,7 @@
     timeline.setAttribute('aria-label', 'Playback position');
     var source, stream = {}, variants = [], loading = false, resolving = false, failed = false, closed = false;
     var timer, startTimer, seekTimer, bufferTimer, pendingPosition = null, lastActivity = 0;
-    var scrubPointer = null, controlsHiddenByGreen = false;
+    var scrubPointer = null, scrubBounds, controlsHiddenByGreen = false;
     var fallback = [], previous, seekTo = 0, autoplay = true, captionRequest = 0;
     var lastPosition = 0, lastPaint = 0, lastPointer = 0, opened = 0, attempted = new Set();
     var speed = 1, fit = 'Fit', captionId = '', captionSize = 100, autoNext = false;
@@ -355,12 +355,21 @@
     }
     function endScrub(e) {
       if (e.pointerId !== scrubPointer) return;
-      // Let the range's native change event commit the final position first.
-      setTimeout(function () {
-        if (closed || scrubPointer !== e.pointerId) return;
+      if (e.type === 'pointerup') {
+        updateScrub(e);
+        scrubPointer = null;
+        seekPosition(Number(timeline.value));
+      } else {
         scrubPointer = null;
         reveal();
-      }, 0);
+      }
+    }
+    function updateScrub(e) {
+      if (e.pointerId !== scrubPointer) return;
+      var fraction = Math.max(0, Math.min(1, (e.clientX - scrubBounds.left) / scrubBounds.width));
+      var min = Number(timeline.min), max = Number(timeline.max);
+      timeline.value = Math.round(min + (max - min) * fraction);
+      paintPosition(Number(timeline.value), min, max, !isFinite(video.duration));
     }
     function clearSeek() {
       clearTimeout(seekTimer);
@@ -612,18 +621,25 @@
     bar.appendChild(el('div', 'pTitle', title)); bar.appendChild(timeline); bar.appendChild(times); bar.appendChild(status);
     timeline.run = togglePlayback;
     timeline.onpointerdown = function (e) {
-      if (e.button !== 0) return;
+      if (e.button !== 0 || scrubPointer !== null || Number(timeline.max) <= Number(timeline.min)) return;
+      scrubBounds = timeline.getBoundingClientRect();
+      if (!scrubBounds.width) return;
+      // webOS range controls can ignore a drag's final position. Commit the pointer position on release.
+      e.preventDefault();
       scrubPointer = e.pointerId;
+      A.setFocus(timeline);
       clearTimeout(timer);
+      if (timeline.setPointerCapture) timeline.setPointerCapture(e.pointerId);
+      updateScrub(e);
     };
     timeline.oninput = function () {
       paintPosition(Number(timeline.value), Number(timeline.min), Number(timeline.max), !isFinite(video.duration));
     };
     timeline.onchange = function () {
-      var position = Number(timeline.value);
-      scrubPointer = null;
-      seekPosition(position);
+      if (scrubPointer === null) seekPosition(Number(timeline.value));
     };
+    timeline.onlostpointercapture = endScrub;
+    window.addEventListener('pointermove', updateScrub);
     window.addEventListener('pointerup', endScrub);
     window.addEventListener('pointercancel', endScrub);
     var rewind = button('btn', '−10 s', function () { seek(-10); });
@@ -669,6 +685,7 @@
     }, onClose: function () {
       closed = true; clearTimeout(timer); clearTimeout(startTimer); clearSeek(); clearBuffer(); captions.clear();
       if (catalogLayer) catalogLayer.el.classList.remove('streamCovered');
+      window.removeEventListener('pointermove', updateScrub);
       window.removeEventListener('pointerup', endScrub);
       window.removeEventListener('pointercancel', endScrub);
       document.removeEventListener('visibilitychange', visibility);

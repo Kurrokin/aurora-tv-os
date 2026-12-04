@@ -1,6 +1,7 @@
 # Aurora: launcher and remote tweaks for an LG C4 (webOS, rooted)
 
-Aurora **2.0.1** refines checkpoint **2.0**. Daily wallpapers recover from an older saved date, Quick Settings reorders mixed-width
+Aurora **2.0.2** fixes pointer dragging on the TV playback timeline.
+Version **2.0.1** refined checkpoint **2.0**. Daily wallpapers recover from an older saved date, Quick Settings reorders mixed-width
 tiles correctly, and playback recovery preserves the bar visibility set with Green. Quick Settings and the player reuse unchanged UI.
 Checkpoint **2.0.0** added pointer seeking and the Green-button playback bar toggle, adjustable Quick Settings tile widths, and daily wallpapers at 7 AM.
 Version 1.18.5 resolved playback through Watched's server API and added small and large Pixel Cleaning shortcuts.
@@ -210,6 +211,7 @@ Open **Watched** from the apps list, or choose **Aurora settings → TV & stream
 TV tab. Its IPK includes its own catalog service and player. Browse collections, search by title, or choose a season
 and episode. **OK** pauses or resumes, **Left** and **Right** seek ten seconds, and **Back** returns to your selection.
 Press **Green** to show or hide the playback bar. Click or drag on the timeline to jump to a position, or use **−10 s** and **+10 s**.
+With the timeline focused, Left and Right seek ten seconds. Press Down to focus the playback buttons, then use Left, Right and OK.
 Choose **Aurora settings → TV & streaming → Streaming theme** for **Aurora**, **Liquid Glass**, **Midnight Cinema** or
 **Match overall theme**. The selection applies to the TV tab in Aurora and the standalone Watched app. Move through the featured
 titles and poster rows with the remote. The catalog and player option lists hide their scrollbar while keeping wheel and D-pad navigation.
