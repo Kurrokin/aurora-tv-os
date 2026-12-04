@@ -166,6 +166,10 @@ body[data-view="walls"] #notes { top: auto; bottom: 38px; }
 .cbtn svg { width: 26px; height: 26px; }
 .cbtn.focus { background: rgba(255,255,255,.94); transform: scale(1.1); }
 .cbtn.focus svg { filter: invert(1); }
+.cbtn.featureBtn.on { background: #2863b7; }
+.cbtn.featureBtn.on.focus { outline: 2px solid white; }
+.cbtn.featureBtn.on.focus svg { filter: none; }
+.cbtn.featureBtn[aria-disabled="true"] svg { opacity: .5; }
 .ccGrid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .ccGrid .tile {
   display: flex; align-items: center; gap: 10px; padding: 0 12px; height: 86px; border-radius: 22px;

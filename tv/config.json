@@ -2,6 +2,7 @@
   "idleSeconds": 15,
   "screensaver": "aurora",
   "launchLauncherOnBoot": true,
+  "blockLiveTv": true,
   "brightnessStep": 5,
   "toasts": true,
   "brightnessToasts": false,

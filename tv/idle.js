@@ -10,7 +10,20 @@ function playbackState(item) {
 }
 function pipelineId(item) { return String(item.mediaId || item.id || ''); }
 
-module.exports = function mediaIdle(media, pipelines, foreground) {
+function isInput(id) {
+  return /^com\.webos\.app\.(?:(?:ad|fooddelivery|nais|overlaycontainer)?hdmi|externalinput|tvpassthrough|livetv|camera)/i.test(id);
+}
+
+function hasForegroundState(media, pipelines, foreground) {
+  return !!media?.foregroundAppInfo?.some(item => item &&
+    (typeof item.playing === 'boolean' || inactive.test(playbackState(item)) || active.test(playbackState(item)))) ||
+    (Array.isArray(pipelines) ? pipelines : pipelines?.pipelines || []).some(item => item?.currentAppId === foreground &&
+      (typeof item.playing === 'boolean' || inactive.test(playbackState(item)) || active.test(playbackState(item))));
+}
+
+function mediaIdle(media, pipelines, foreground) {
+  if (isInput(foreground || '')) return false;
+  if (pipelines && pipelines.returnValue === true && Array.isArray(pipelines.pipelines)) pipelines = pipelines.pipelines;
   if (!media || media.returnValue !== true || !Array.isArray(media.foregroundAppInfo) || !Array.isArray(pipelines)) return false;
   const idleMedia = new Set();
   if (media.foregroundAppInfo.some(function (item) {
@@ -28,11 +41,12 @@ module.exports = function mediaIdle(media, pipelines, foreground) {
     return !!(state || id);
   })) return false;
   return pipelines.every(function (item) {
-    if (!item || !Array.isArray(item.resource)) return false;
-    if (!item.resource.length) return true;
+    if (!item) return false;
     const state = playbackState(item);
     if (item.playing === true || active.test(state)) return false;
     if (item.playing === false || inactive.test(state) || idleMedia.has(pipelineId(item))) return true;
+    if (!Array.isArray(item.resource)) return false;
+    if (!item.resource.length) return true;
     // Applications such as Netflix can keep a prepared pipeline while browsing.
     // Explicitly inactive or unrelated background pipelines do not mean playback.
     if (foreground && item.currentAppId && item.currentAppId !== foreground &&
@@ -43,4 +57,17 @@ module.exports = function mediaIdle(media, pipelines, foreground) {
         return r && r.resource === 'HDMI_INPUT';
       });
   });
-};
+}
+
+// Recheck the foreground after the media requests, which can outlive an app switch or a remote press.
+async function readyToStart(expected, readForeground, readMedia, stillIdle, requireForegroundState = false) {
+  if (!expected || !stillIdle() || await readForeground() !== expected || !stillIdle()) return false;
+  const [power, foregroundMedia, pipelines] = await readMedia();
+  if (!power || power.returnValue !== true || power.state !== 'Active' || !mediaIdle(foregroundMedia, pipelines, expected)) return false;
+  if (requireForegroundState && !hasForegroundState(foregroundMedia, pipelines, expected)) return false;
+  return stillIdle() && await readForeground() === expected && stillIdle();
+}
+
+module.exports = mediaIdle;
+module.exports.isInput = isInput;
+module.exports.readyToStart = readyToStart;

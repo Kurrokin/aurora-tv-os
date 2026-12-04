@@ -10,11 +10,11 @@
    - dock, views, control center                   │  /cmd/*                                 applicationManager (apps)
    - fireworks screensaver (fireworks.js)          │                                         media (is video playing?)
                                                    ├─ idle watcher ─► opens fireworks in Aurora or its overlay
-                                                   ├─ screen-off latch (re-off if an app wakes the panel)
+                                                   ├─ one-shot picture off using tvpower
                                                    └─ Bing wallpaper cache (/media/developer/aurora/wallpaper)
 
  Boot: Homebrew Channel runs /var/lib/webosbrew/init.d/*
-   aurora     → bind-mount hosts block over /etc/hosts, start aurorad supervisor loop
+   aurora     → start aurorad under a supervisor, reapply privacy settings in the background
    inputhook  → (created by lginputhook) inject the hook into lginput2 / micomservice
 ```
 
@@ -25,22 +25,33 @@ The deployed installation has `/media/developer/aurora/home-independent`. SAM bl
 The Home button binding uses the same ID even while aurorad is starting. The previous bind-mounted Home files
 are retained in `home-app/` for rollback, and LG's files remain in read-only firmware.
 
-LG's startup setting stays on Recent Input. The boot hook opens Aurora once when the TV becomes active,
-then aurorad listens for standby-to-active transitions. The installation invokes the hook with `--deploy`
+Aurora blocks `com.webos.app.livetv` through SAM while another foreground is confirmed. The
+`live-tv-blocked-by-aurora` marker tracks an Aurora-owned block for release when `blockLiveTv` is disabled.
+Aurora also filters the blocked app out of its launcher and rejects direct launch requests.
+
+The supervisor restores missing or empty backend modules from the copy in `/var/lib/webosbrew/aurora-backend` and
+retries when the Node process exits. The Home fallback can restart the supervisor. Explicit Home requests share an
+in-flight launch. A running Home page handles the relaunch in place.
+
+LG's startup setting stays on Recent Input. The boot hook opens Aurora once when the TV becomes active and Home can be shown
+without interrupting the current app or input. aurorad uses the same foreground check after standby. The installation invokes the hook with `--deploy`
 so it can update the running system in the background. The original LG startup values are saved in
 `/media/developer/aurora/lg-startup-before-aurora.json`. The `home.js` recovery commands are `unblock-stock` and
 `restore-startup`.
 
-The backend publishes the cached UHD JPEG locally. `tv/wallpaper.py` derives a 384×216 preview for the startup stylesheet
+The backend publishes the cached UHD JPEG locally. Identical cached assets are reused on daemon startup. `tv/wallpaper.py` derives a 384×216 preview for the startup stylesheet
 and a 1920×1080 PNG for the webOS splash. The page gives the preview time to paint before loading the UHD JPEG into the
-active wallpaper layer. The same image supplies the glass texture. On HDMI, aurorad can preload Home in the background.
+active wallpaper layer. The same image supplies the glass texture.
 
 ### `tv/wallpapers.js` — gallery and rotation
 The gallery reads regional Bing daily feeds. It uses a bounded monthly archive lookup to fill a smaller collection and requests
 original Bing image URLs. JPEG dimensions are checked before an import and again on download. The scene identifier deduplicates
 translated copies of a photo and retains distinct regional releases. Existing daily selections and cached files migrate by date ID.
 
-`wallpaper/library.json` stores entries, favorites, removals and the next rotation deadline. The active picture and its cached file are in
+`wallpaper/library.json` stores entries, favorites, removals, the last applied daily slot and the next rotation deadline.
+At 06:00 TV time a small request checks the configured Bing market independently of gallery imports. Power wake and periodic checks
+catch up after sleep, clock changes or delayed feeds. The scheduler applies each day's image once and restarts any active rotation
+interval. The active picture and its cached file are in
 `meta.json`. The daemon serializes library edits, selection and rotation. It saves the catalog before evicting old files, preserving
 favorites and the current wallpaper. Current image URLs contain the library ID. A visible launcher polls local metadata to update
 the background after a timer fires.
@@ -62,7 +73,9 @@ No npm dependencies. Talks to webOS with `luna-send` subprocesses.
 | `POST /wallpaper` | select an ID, cycle by direction, or pick a random wallpaper |
 | `GET/POST /picture` | `{backlight, pictureMode}` |
 | `GET /status` | network status and sleep timer for the control center |
-| `GET /sleep`, `POST /sleep {minutes}` | sleep timer (max 1440, `0` cancels; kept in memory only) |
+| `GET /sleep`, `POST /sleep {minutes}` | shutdown timer (max 1440 minutes, `0` cancels) |
+| `POST /sleep {powerOff: true}` | immediate TV shutdown |
+| `GET /connection-features`, `POST /connection-features {id, enabled}` | available Quick Settings features and their saved preferences |
 | `GET /inputs`, `POST /inputs {id, kind?, hidden?}` | EIM HDMI status, shortcut icons and picker visibility (`inputs.json`) |
 | `GET/POST /settings` | validated launcher preferences including explicit overall/picker themes, category order, and hidden app tiles (`settings.json`) |
 | `GET /recent`, `POST /recent/close-all` | read the history or close running user apps, leave an active HDMI, and clear the history |
@@ -87,12 +100,18 @@ verified against the C4's installed settings router.
 Every launch of Aurora (`com.aurora.launcher`, `com.webos.app.home`, `com.aurora.cc`) carries `_t` (the time): the launcher acts on a
 launch once and ignores old ones, because webOS hands an app its previous launch parameters again on a relaunch without any.
 
-Idle detection uses these activity signals: the launcher's `/cmd/activity` pings (while Aurora is in front), `/dev/input/event*` key/pointer events, growth of the lginputhook log, and
-foreground-app changes (luna subscription). Automatic start is available in Aurora and other foreground apps after `idleSeconds`,
-with active power and successful foreground-media and pipeline checks. HDMI IDs and any IDs in `idleIgnoreApps` are excluded.
-Allocated media resources block automatic start unless their pipeline ID matches a positively identified paused or stopped stream.
-An unfocused background HDMI receiver can retain its resources. The foreground app and activity timestamp are checked again before launch.
-The native LG screensaver replacement follows the same policy. Manually requested fireworks remain available from the remote.
+Idle detection considers launcher activity, direct input events, lginputhook activity, foreground changes and power changes.
+The launcher also reports active embedded media. The daemon polls the actual foreground when subscription updates are quiet.
+Automatic start requires active power, successful media and pipeline checks, and an unchanged foreground and activity revision
+throughout the checks. HDMI variants, Live TV, other live inputs and `idleIgnoreApps` are excluded. Apps outside Home
+need explicit foreground playback state. A paused stream can keep its allocated resources. An overlay that fails to
+report its session token within five seconds is closed, and automatic retry waits for activity or a foreground change.
+The daemon also handles physical key presses so a stalled renderer can release the foreground.
+
+Screen off calls the TV's picture-only method once. Home restores the picture when the power service reports Screen Off.
+`tv/ssh.js` checks for a listening port while the TV is active, in Screen Off, or showing its saver. If Homebrew SSH is
+enabled and port 22 is missing, Aurora starts the installed Dropbear with the existing host key. The check leaves an
+existing listener alone.
 
 Requests whose `Origin` is an ordinary website are refused (the daemon runs as root). This is not full authentication: pages with
 a `null` origin and simple requests that send no origin headers still get through.
@@ -112,19 +131,26 @@ The launcher side is `app/privacy-ui.js` (the "Privacy & ads" screen under Auror
 
 ### `tv/home.js` — Aurora in LG Home's place
 Stages a copy of the installed Aurora app as `com.webos.app.home` in `/media/developer/aurora/home-app`, bind-mounts it over
-`/usr/palm/applications/com.webos.app.home`, makes sam reread it (block + release), then stops LG's Flutter Home. aurorad calls `take()`
-4 s after start when `homeTakeover` is on, and `release()` when it is off. The mount is in memory: without aurorad the TV boots on LG's Home.
+`/usr/palm/applications/com.webos.app.home`, makes sam reread it (block + release), then stops LG's Flutter Home. aurorad calls
+`take()` early in startup when `homeTakeover` is on and `release()` when it is off. The mount lives in memory.
 
-### `tv/plex.js` + `app/plex.js` — Plex (shown as "PC" on screen)
-Backend: PIN sign-in (`plex.tv/api/v2/pins`), server discovery (`clients.plex.tv/api/v2/resources`: every address probed at once, home
-network > internet > relay, LAN retried every 5 min while on the relay), sections (sorted Torrents, TV torrent, Movies Torrent, TV Shows,
+### Plex and the PC header
+
+The PC header, Quick Settings PC shortcut and `{view: "plex"}` action open `com.beb.plxnative` by default. The
+optional previous PC appearance loads `pc-catalog.js` and its stylesheet on demand. It uses Aurora's saved theme
+and linked Plex account to browse libraries. `/plex/native` hands a server-scoped title to the native app for playback.
+The 0.10.1 repack changes only the webOS splash and spinner settings in the native manifest.
+
+The `tv/plex.js` service still provides Sync PC and compatibility endpoints.
+The backend handles PIN sign-in through `plex.tv/api/v2/pins` and server discovery through `clients.plex.tv/api/v2/resources`.
+It prefers the home network, then internet access and Plex Relay. Concurrent requests share discovery. A failed connection probes
+saved alternatives for the same server, and an authentication rejection refreshes the server token. `tv/plex-route.js` refreshes any
+explicit PC host route after an interface change. The library backend includes sections (sorted Torrents, TV torrent, Movies Torrent, TV Shows,
 Movies), items, On Deck, episodes, play info (direct URL when container/codecs suit the TV and not on the relay, else HLS; 720p / 2 Mbit/s
 over the relay), timeline/scrobble, library scan. Posters: episodes use the show poster; files from libraries without an agent
 (`tv.plex.agents.none`) are parsed by name and matched to the user's own libraries, then to `discover.provider.plex.tv` search (cached in
-`plex-posters.json`). The PC tab handles browsing, including the poster grid and episodes screen. With Aurora player selected,
-`POST /plex/play?key=<ratingKey>` returns the stream options and track information for the authenticated local player. Aurora
-seeks and reports progress through the existing Plex timeline API. Selecting PlxNative uses `GET /plex/native?key=<ratingKey>` and
-launches `com.beb.plxnative` with the server identity and rating key. PlxNative handles its own sign-in.
+`plex-posters.json`). The compatibility playback endpoints return authorized Plex URLs for older launchers.
+`GET /plex/native?key=<ratingKey>` provides a scoped title link for clients that already know which item to open.
 
 ### Global keys (aurorad watches `/tmp/lginput-hook-lginput2.log`: inotify + every 100 ms)
 Every press is activity for the idle screensaver. **BACK (412) is taken over**: lginputhook keeps it (`tvctl.sh back`); on release before
@@ -147,7 +173,8 @@ handles the toggle. The TV leaves its current sound output selected.
 and the fireworks canvas. The page is see-through, closing the drawer ends the app, launching something ends it, and other full-screen
 views are handed to the launcher
 (`launch {view}` / `{open}`). aurorad's `control-center` command opens it over any app other than Aurora and falls back to the
-launcher's own control center if the overlay does not open. aurorad ignores it in the foreground-app subscription.
+launcher's own control center if the overlay does not open. aurorad tracks the overlay as the visible window and keeps the underlying
+app for Back, Recents and returning to the previous view.
 
 The overlay starts at generated `overlay.html`, which loads `fireworks.js`, `main.js` and `features.js`. It skips launcher startup work
 and paints the drawer immediately. Recently opened launches this same transparent app over HDMI and other apps with the current
@@ -155,11 +182,22 @@ app and recent IDs in its launch parameters. It resolves app and HDMI labels aft
 complete. BACK closes the overlay and a successful selection switches directly to the chosen app. Within the launcher, Quick
 Settings scrolls the drawer itself when remote focus moves beyond its visible rows.
 
+The sleep timer first calls LG's `com.webos.service.tvpower/power2/shutDown` with `offTimer`. The immediate action
+uses `remoteKey`. Aurora can also call the older retail or webOS OSE shutdown methods. The timer lives in memory and
+is reset when aurorad restarts. [webOS OSE shutdown API](https://www.webosose.org/docs/reference/ls2-api/com-webos-service-power2/#shutdown)
+
+`tv/connectivity.js` stores shortcut choices in `connectivity.json` and applies them to recognized systemd service and socket
+units. Masks in `/run/systemd/system.control` take precedence over firmware units and clear on reboot. The registry records
+which masks Aurora owns and which services were active. When a systemd command fails, Aurora reads the resulting unit states
+before reporting the change. The Optional webOS services
+toggle only manages units in the existing background service catalog. Individual privacy masks remain in effect when the
+optional services are allowed again.
+
 ### `tv/tvctl.sh`
 Called by lginputhook. Hits `/cmd/<name>`; if aurorad is down, falls back to calling luna directly for the simple commands.
 
 ### `app/` — launcher web app (`com.aurora.launcher`)
-Plain HTML/CSS/JS at 1920×1080: four views (home, apps, wallpapers, PC), a control center, spatial focus navigation (every focusable element has
+Plain HTML/CSS/JS at 1920×1080 with Home, Apps and Wallpapers views, a control center and spatial focus navigation (every focusable element has
 class `f`; the dock and Watched transport row move by index, with spatial navigation elsewhere). Liquid Glass uses
 translucent gradients on surfaces and limits extra blur to compact panels, menus and dialogs. If aurorad isn't reachable it falls back to calling luna through `PalmServiceBridge`
 (works on non-rooted TVs, minus the root-only features). The backend passes `{fireworks:true, fwSpeed:"off"}` for the zero-firework
@@ -179,7 +217,7 @@ The launcher posts to aurorad’s `/watched/home`, `search`, `seasons`, `episode
 `tv/watched.js` contacts Watched's fixed HTTPS API origin. It can authenticate using a personal device session in
 `/media/developer/aurora/watched.token`. The video element receives the direct HTTPS media URLs and fetches the stream itself.
 `browser` opens the website in LG Web Browser. The `app` mode launches the selected installed app, including Watched.
-`plxnative` opens the installed PlxNative client for its native player and Plex libraries.
+`plxnative` opens PlxNative directly. Old `aurora-play` settings resolve to the same app.
 `livetv` opens LG's native `com.webos.app.livetv` from the TV header.
 `com.aurora.watched` packages the shared catalog and player with its own focus navigation and
 `com.aurora.watched.service`. The standalone page requests catalog data and playback URLs through this Luna service.
@@ -190,14 +228,6 @@ viewports hide native scrolling chrome. `app/streaming-motion.js` batches wheel 
 The catalog maps remote focus by row and column, and search and player menus use the same motion controller. The saved `streamingTheme`
 preference applies independently of the launcher theme. The standalone app reads Aurora's settings at startup and when it
 resumes, and keeps the last selection locally.
-
-Aurora's PC player persists playback defaults in local storage. Plex text subtitles are fetched by a separate
-authorized request and rendered as timed cues over the existing video. Subtitle sizing changes the renderer.
-Changes requiring a different Plex stream keep the playback position and restore the previous stream if startup fails.
-The Torrent library groups loose episode files before poster pagination.
-For Original-quality Dolby Vision titles, `/plex/play` can return a scoped PlxNative deep link before changing Plex track settings.
-The built-in player uses detected containers to decide whether a Dolby Vision file can play directly. PC themes style the shared
-catalog and web player from `app/pc-themes.js` and `app/pc-themes.css`.
 
 The Quick Settings overlay handles Launcher Settings directly. Header tabs, input visibility and large shortcut visibility use
 the shared settings data. The Wallpaper tile has an adjustment mode with Left and Right assigned to cycling.
@@ -233,7 +263,8 @@ when a Windows PC blanks its display. The fixed Home shortcuts use the same stat
 ## Deploy flow
 `deploy.ps1` → tar `tv/` + `dist/` → `ssh root@tv sh install.sh` (stdin) → `install.sh`:
 syntax-check every module → copy files → optionally install keybinds (`-RemoteButtons` or targeted switches such as `-InputButton`) → install every IPK in `dist/` via `appInstallService/dev/install` →
-restart the supervisor → health-check `/config` → wait for the Home copy to be restaged → close the Aurora pages → reopen Aurora only if
-it was in front (an input or app on screen is left alone). aurorad's own 25 s boot launch is skipped too when something else is in front.
+restart the supervisor → health-check `/config` → wait for the Home copy to be restaged → refresh background Aurora pages.
+The installer waits for a confirmed foreground it can leave in place and checks it again before replacing each package.
+It skips the optional native IPK when the installed version already carries the launch flags.
 The installer watches each install subscription until its terminal status, then closes the subscriber and fails the deploy on errors.
 Release syntax checks and `test/*.test.js` run on the TV's Node.

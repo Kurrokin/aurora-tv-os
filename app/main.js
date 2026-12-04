@@ -18,7 +18,7 @@
     focus: null,             // focused element
     lastDock: '',            // id of the last focused dock app
     menuItems: [], menuSel: 0, menuAppId: '',
-    okDown: false, hold: null, mouseHold: null, swallowClick: false,
+    okDown: false, hold: null, mouseHold: null, swallowClick: 0,
     dockOffset: 0,
     pic: { backlight: NaN, pictureMode: '' },
     walls: { current: '', list: [], rotation: null, refreshing: false },
@@ -38,8 +38,11 @@
   /* ------------------------------------------------------------ helpers */
   function api(path, body, timeoutMs, keepalive) {
     var ctl = window.AbortController ? new AbortController() : null;
-    var t = setTimeout(function () { if (ctl) ctl.abort(); }, timeoutMs || 8000);
-    return fetch(API + path, {
+    var t;
+    var deadline = new Promise(function (_, reject) {
+      t = setTimeout(function () { if (ctl) ctl.abort(); reject(new Error('Aurora request timed out')); }, timeoutMs || 8000);
+    });
+    var request = fetch(API + path, {
       method: body ? 'POST' : 'GET',
       headers: body ? { 'Content-Type': 'application/json' } : undefined,
       body: body ? JSON.stringify(body) : undefined,
@@ -52,7 +55,10 @@
         throw error;
       }
       return r.json();
-    }).then(function (r) { clearTimeout(t); return r; }, function (e) { clearTimeout(t); throw e; });
+    });
+    return Promise.race([request, deadline]).then(function (r) {
+      clearTimeout(t); return r;
+    }, function (e) { clearTimeout(t); throw e; });
   }
   function store(k, v) { try { localStorage.setItem('aurora.' + k, JSON.stringify(v)); } catch (e) {} }
   function load(k, d) { try { var v = localStorage.getItem('aurora.' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }
@@ -81,17 +87,22 @@
       var b;
       try { b = new PalmServiceBridge(); } catch (e) { return resolve({ returnValue: false, errorText: 'no PalmServiceBridge' }); }
       bridges.push(b);
-      var done = false, t = setTimeout(function () { finish({ returnValue: false, errorText: 'timeout' }); }, 8000);
+      var done = false, t = setTimeout(function () {
+        finish({ returnValue: false, errorText: 'timeout' });
+        if (typeof b.cancel === 'function') try { b.cancel(); } catch (e) { /* bridge already closed */ }
+      }, 8000);
       function finish(r) {
         if (done) return; done = true; clearTimeout(t);
         var i = bridges.indexOf(b); if (i >= 0) bridges.splice(i, 1);
         resolve(r);
       }
       b.onservicecallback = function (msg) { try { finish(JSON.parse(msg)); } catch (e) { finish({ returnValue: false }); } };
-      b.call(uri, JSON.stringify(params || {}));
+      try { b.call(uri, JSON.stringify(params || {})); }
+      catch (e) { finish({ returnValue: false, errorText: e.message }); }
     });
   }
   var SELF = 'com.aurora.launcher';
+  var PLEX_APP = 'com.beb.plxnative';
   function mapApp(a) {
     var ic = a.extraLargeIcon || a.largeIcon || a.icon || '';
     if (ic && ic.charAt(0) !== '/' && a.folderPath) ic = a.folderPath + '/' + ic;
@@ -121,15 +132,23 @@
     if (!dock.length) apps.filter(function (a) { return !a.system; }).slice(0, 12).forEach(function (a) { dock.push(a.id); });
     return dock;
   }
+  function wallpaperDay() {
+    var date = new Date();
+    if (date.getHours() < 6) date.setDate(date.getDate() - 1);
+    return [date.getFullYear(), ('0' + (date.getMonth() + 1)).slice(-2), ('0' + date.getDate()).slice(-2)].join('-');
+  }
   function directWallpaper() {
-    var today = new Date().toISOString().slice(0, 10), c = load('bing', null);
+    var today = wallpaperDay(), dayKey = today.replace(/-/g, ''), c = load('bing', null);
     if (c && c.day === today) return Promise.resolve(c);
-    return fetch('https://www.bing.com/HPImageArchive.aspx?format=js&idx=0&n=1&mkt=en-US')
+    return fetch('https://www.bing.com/HPImageArchive.aspx?format=js&idx=0&n=3&mkt=en-US')
       .then(function (r) { return r.json(); })
       .then(function (j) {
-        var img = j.images[0];
-        var w = { day: today, url: 'https://www.bing.com' + img.urlbase + '_UHD.jpg', copyright: img.copyright || '' };
-        store('bing', w); return w;
+        var img = j.images.find(function (row) { return row.startdate <= dayKey; });
+        if (!img) throw new Error('The daily wallpaper is unavailable');
+        var w = { day: img.startdate.replace(/^(\d{4})(\d{2})(\d{2})$/, '$1-$2-$3'),
+          url: 'https://www.bing.com' + img.urlbase + '_UHD.jpg', copyright: img.copyright || '' };
+        if (img.startdate === dayKey) store('bing', w);
+        return w;
       })
       .catch(function () {
         // Bing's JSON has no CORS header; this mirror redirects straight to today's Bing image
@@ -140,14 +159,12 @@
   /* ------------------------------------------------------------ clock */
   var DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
-  var lastMin = -1, lastDay = -1;
+  var lastMinute = '', clockTimer;
   function tick() {
     var d = new Date();
-    if (d.getMinutes() !== lastMin) {
-      lastMin = d.getMinutes();
-      // a new day: look for Bing's new picture soon (the backend has it within 10 minutes of Bing publishing it)
-      if (!OVERLAY && lastDay !== -1 && d.getDate() !== lastDay) setTimeout(updateWallpaper, 60000);
-      lastDay = d.getDate();
+    var minute = d.toDateString() + ' ' + d.getHours() + ':' + d.getMinutes();
+    if (minute !== lastMinute) {
+      lastMinute = minute;
       // 24-hour clock (14:05, 09:30)
       var h = d.getHours();
       var hm = (h < 10 ? '0' : '') + h + ':' + (d.getMinutes() < 10 ? '0' : '') + d.getMinutes();
@@ -155,7 +172,8 @@
       $('ccTime').textContent = hm;
       $('ccDate').textContent = DAYS[d.getDay()].slice(0, 3) + ', ' + d.getDate() + ' ' + MONTHS[d.getMonth()].slice(0, 3);
     }
-    setTimeout(tick, 1000 - (Date.now() % 1000) + 5);
+    clearTimeout(clockTimer);
+    clockTimer = setTimeout(tick, 60000 - (d.getSeconds() * 1000 + d.getMilliseconds()) + 5);
   }
 
   /* ------------------------------------------------------------ weather */
@@ -310,32 +328,39 @@
   // preview before decoding the UHD image or reading pixels for the glass effect.
   var waitingForPreview = wallId.test(localDay);
   var pendingWallpaper = null;
+  function flushWallpaper() {
+    if (document.hidden || waitingForPreview || !pendingWallpaper) return;
+    var pending = pendingWallpaper;
+    pendingWallpaper = null;
+    setWallpaper(pending.url, pending.localImage);
+  }
   if (waitingForPreview) {
     document.body.classList.add('wallpaperPreview');
     requestAnimationFrame(function () {
       requestAnimationFrame(function () {
         waitingForPreview = false;
-        if (pendingWallpaper) setWallpaper(pendingWallpaper.url, pendingWallpaper.localImage);
-        pendingWallpaper = null;
+        flushWallpaper();
       });
     });
   }
   function setWallpaper(url, localImage) {
     if (!url) return;
-    if (waitingForPreview) {
-      if (!pendingWallpaper || pendingWallpaper.url !== url) pendingWallpaper = { url: url, localImage: localImage };
+    if (waitingForPreview || document.hidden) {
+      if (!pendingWallpaper || pendingWallpaper.url !== url || !localImage)
+        pendingWallpaper = { url: url, localImage: localImage };
       return;
     }
-    if (url === wpShown) { wpLoading = ''; return; }
-    if (url === wpLoading) return;
-    wpLoading = url;
+    var source = localImage || url;
+    if (source === wpShown) { wpLoading = ''; return; }
+    if (source === wpLoading) return;
+    wpLoading = source;
     var back = wpFront === 'wpA' ? 'wpB' : 'wpA';
     var img = $(back);
     if (!localImage && url.indexOf(API + '/') === 0) img.crossOrigin = 'anonymous';
     else img.removeAttribute('crossorigin');
     img.decoding = 'async';
     img.onload = function () {
-      if (wpLoading !== url) return;              // a newer picture was asked for meanwhile
+      if (wpLoading !== source) return;           // a newer picture was asked for meanwhile
       wpLoading = ''; wpFails = 0;
       var firstImage = !wpShown;
       if (firstImage) $(back).classList.add('instant');
@@ -343,25 +368,37 @@
       document.body.classList.remove('wallpaperEmpty');
       $(wpFront).classList.remove('instant', 'on');
       wpFront = back;
-      wpShown = url; store('wpUrl', url);
+      wpShown = source; store('wpUrl', url);
       requestAnimationFrame(function () {
         setTimeout(function () {
-          if (wpShown !== url) return;
+          if (wpShown !== source) return;
           bakeGlass(img);
           document.body.classList.remove('wallpaperPreview');
         }, 0);
       });
     };
     img.onerror = function () {
-      if (wpLoading !== url) return;
+      if (wpLoading !== source) return;
       wpLoading = '';
       if (localImage) { localDay = ''; return setWallpaper(url); }
       clearTimeout(wpRetryT);
       wpRetryT = setTimeout(updateWallpaper, Math.min(120000, 5000 * Math.pow(2, wpFails++)));
     };
-    img.src = localImage || url;
+    img.src = source;
   }
-  var wallpaperRead = null, fallbackAt = 0, wallpaperRevision = 0;
+  var wallpaperRead = null, fallbackAt = 0, wallpaperRevision = 0, fallbackDay = '';
+  function fallbackWallpaper() {
+    if ((wpShown && (!direct || fallbackDay === wallpaperDay())) || Date.now() < fallbackAt) return;
+    fallbackAt = Date.now() + 120000;
+    var revision = wallpaperRevision;
+    return directWallpaper().then(function (w) {
+      if (revision !== wallpaperRevision || (wpShown && !direct)) return;
+      if (!wpShown || fallbackDay !== w.day) {
+        fallbackDay = w.day;
+        setWallpaper(w.url); $('credit').textContent = w.copyright;
+      }
+    });
+  }
   function updateWallpaper() {
     if (OVERLAY) return Promise.resolve();          // the overlay shows no wallpaper (the app below stays visible)
     if (wallpaperRead) return wallpaperRead;
@@ -370,6 +407,7 @@
     wallpaperRead = api('/wallpaper').then(function (j) {
       if (revision !== wallpaperRevision) return;
       if (j.id === '' && !j.url) {
+        if (j.pending) return fallbackWallpaper();
         wpShown = ''; wpLoading = ''; pendingWallpaper = null;
         $('wpA').classList.remove('on'); $('wpB').classList.remove('on');
         document.body.classList.remove('bakedGlass', 'wallpaperPreview');
@@ -384,11 +422,7 @@
       if (j.id && S.walls.current !== j.id) { S.walls.current = j.id; paintWallCurrent(); }
     }).catch(function () {
       if (!wpShown) wpRetryT = setTimeout(updateWallpaper, Math.min(120000, 5000 * Math.pow(2, wpFails++)));
-      if (wpShown || Date.now() < fallbackAt) return;
-      fallbackAt = Date.now() + 120000;
-      return directWallpaper().then(function (w) {
-        if (!wpShown) { setWallpaper(w.url); $('credit').textContent = w.copyright; }
-      });
+      return fallbackWallpaper();
     }).catch(function () {}).then(function () { wallpaperRead = null; });
     return wallpaperRead;
   }
@@ -659,12 +693,19 @@
     store('inputs', { inputs: S.inputs, logos: S.logos });
     renderInputs();
   }
+  var inputsRead = null, inputsRevision = 0;
   function loadInputs() {
-    return api('/inputs').then(function (r) {
-      if (S.mode !== 'menu') applyInputs(r);
-    }).catch(function () {});
+    if (inputsRead) return inputsRead;
+    var revision = inputsRevision;
+    inputsRead = api('/inputs').then(function (r) {
+      if (revision === inputsRevision && S.mode !== 'menu') applyInputs(r);
+    }).catch(function () {}).then(function () { inputsRead = null; });
+    return inputsRead;
   }
-  function changeInput(change) { return api('/inputs', change).then(applyInputs); }
+  function changeInput(change) {
+    var revision = ++inputsRevision;
+    return api('/inputs', change).then(function (r) { if (revision === inputsRevision) applyInputs(r); });
+  }
   function openInputMenu(el) {
     var i = inputById(el.dataset.input); if (!i) return;
     var items = [{ k: 'open', t: 'Open', icon: MI.open }];
@@ -678,8 +719,12 @@
   }
 
   /* ------------------------------------------------------------ launching */
+  function appAllowed(id) {
+    return id !== 'com.webos.app.livetv' || (window.Aurora && window.Aurora.cfg && window.Aurora.cfg.blockLiveTv === false);
+  }
   // resolves true when webOS accepted the launch
   function tryLaunch(id, params) {
+    if (!appAllowed(id)) return Promise.resolve(false);
     if (id === 'com.aurora.watched' && window.Aurora && window.Aurora.cfg) {
       var appearance = window.Aurora.cfg;
       params = Object.assign({ streamingTheme: appearance.streamingTheme,
@@ -687,10 +732,10 @@
     }
     var viaLuna = function () {
       return luna('luna://com.webos.applicationManager/launch', { id: id, params: params || {} })
-        .then(function (r) { return r.returnValue !== false; });
+        .then(function (r) { return r.returnValue === true; });
     };
     if (direct) return viaLuna();
-    return api('/launch', { id: id, params: params }).then(function (r) { return !!r && r.returnValue !== false; }, viaLuna);
+    return api('/launch', { id: id, params: params }).then(function (r) { return !!r && r.returnValue === true; }, viaLuna);
   }
   function launchFirst(ids, name) {
     tryLaunch(ids[0]).then(function (ok) {
@@ -699,14 +744,63 @@
       toast('Could not open ' + name);
     });
   }
-  function launch(id) { launchFirst([id], titleOf(id)); }
+  var recentLaunchId = '', recentLaunchAt = 0;
+  function launch(id) {
+    var now = Date.now();
+    if (id === recentLaunchId && now - recentLaunchAt < 450) return;
+    recentLaunchId = id; recentLaunchAt = now;
+    launchFirst([id], titleOf(id));
+  }
+  var openingPlex = false;
+  function openNativePlex(params) {
+    if (openingPlex) return;
+    openingPlex = true;
+    function launched(ok) {
+      openingPlex = false;
+      if (!ok) toast('Could not open PlxNative');
+      return ok;
+    }
+    return tryLaunch(PLEX_APP, params).then(launched, function () { return launched(false); });
+  }
+  function prefersThemedPc() {
+    return window.Aurora && window.Aurora.cfg && window.Aurora.cfg.pcAppearance === 'previous';
+  }
+  var pcModule;
+  function openPlex() {
+    if (!prefersThemedPc() || OVERLAY) return openNativePlex();
+    showView('plex', true);
+    if (window.Aurora.pcCatalog) return window.Aurora.pcCatalog.open();
+    if (pcModule) return pcModule;
+    var view = $('viewPlex');
+    view.textContent = 'Loading Plex…';
+    if (!$('pcAppearanceStyle')) {
+      var css = document.createElement('link');
+      css.id = 'pcAppearanceStyle'; css.rel = 'stylesheet'; css.href = 'pc-appearance.css';
+      document.head.appendChild(css);
+    }
+    pcModule = new Promise(function (resolve, reject) {
+      var script = document.createElement('script');
+      script.src = 'pc-catalog.js';
+      script.onload = resolve; script.onerror = reject;
+      document.head.appendChild(script);
+    }).then(function () {
+      if (!window.Aurora.pcCatalog) throw new Error('Plex catalog did not load');
+      if (S.view === 'plex') window.Aurora.pcCatalog.open();
+    }).catch(function () {
+      if (S.view === 'plex') { showView('home', false, true); openNativePlex(); }
+    }).then(function () { pcModule = null; });
+    return pcModule;
+  }
   var openingWatched = false;
   function openWatched() {
     if (openingWatched) return;
     var cfg = window.Aurora && window.Aurora.cfg;
     if (cfg && cfg.tvLaunchMode === 'watched') return hook('watched');
-    if (cfg && cfg.tvLaunchMode === 'plxnative') return launchFirst(['com.beb.plxnative'], 'PlxNative');
-    if (cfg && cfg.tvLaunchMode === 'livetv') return launchFirst(['com.webos.app.livetv'], 'Live TV');
+    if (cfg && (cfg.tvLaunchMode === 'plxnative' || cfg.tvLaunchMode === 'aurora-play')) return openNativePlex();
+    if (cfg && cfg.tvLaunchMode === 'livetv') {
+      return appAllowed('com.webos.app.livetv') ? launchFirst(['com.webos.app.livetv'], 'Live TV') : hook('watched');
+    }
+    if (cfg && cfg.tvLaunchMode === 'app' && !appAllowed(cfg.tvAppId)) return hook('watched');
     var appMode = cfg && cfg.tvLaunchMode === 'app';
     var id = appMode ? cfg.tvAppId : 'com.webos.app.browser';
     if (!id || (appMode && !S.apps[id])) {
@@ -874,7 +968,7 @@
   function reachable(el) { var L = topLayer(); return L ? L.el.contains(el) : (!S.cc || !!el.closest('#cc')); }
 
   /* ------------------------------------------------------------ views */
-  function showView(v, keepFocus) {
+  function showView(v, keepFocus, instant) {
     if (!VIEW_IDS[v]) v = 'home';
     var changed = S.view !== v;
     S.view = v;
@@ -884,7 +978,10 @@
       if (!el) return;
       el.classList.toggle('hidden', name !== v);
       // a short slide-in for the view that appears (transform + opacity only: composited, no layout)
-      if (name === v && changed) { el.classList.remove('enter'); void el.offsetWidth; el.classList.add('enter'); }
+      if (name === v && changed) {
+        el.classList.remove('enter');
+        if (!instant) { void el.offsetWidth; el.classList.add('enter'); }
+      }
     });
     document.body.dataset.view = v;
     all('#tabs .tab').forEach(function (t) { t.classList.toggle('on', t.dataset.view === v); });
@@ -920,7 +1017,11 @@
   };
   // the second line under each button says it can be moved (hold OK)
   var CC_MOVABLE = ' · hold OK to move';
-  function ccHintFor(act) { var h = CC_HINTS[act] || ''; return h && h.indexOf('hold') < 0 && act !== 'brightness' && act !== 'screenOff' && act !== 'profile' ? h + CC_MOVABLE : h; }
+  function ccHintFor(act) {
+    if (CC_FEATURES[act]) return CC_FEATURES[act][0] + ' · ' + connectionHint(act) + CC_MOVABLE;
+    var h = CC_HINTS[act] || '';
+    return h && h.indexOf('hold') < 0 && act !== 'brightness' && act !== 'screenOff' && act !== 'profile' ? h + CC_MOVABLE : h;
+  }
   function ccHint(act) {
     if (S.mode === 'ccmove') return;
     $('ccHint').textContent = act === 'wallpaperCycle' && wallpaperAdjusting ?
@@ -945,7 +1046,7 @@
     setFocus($('cc').querySelector('.ccRound .f') || $('cc').querySelector('.f'));    // the first round button (your order)
     $('cc').classList.remove('hidden');
     clearTimeout(ccT);
-    ccT = setTimeout(function () { if (S.cc) { hook('ccOpen'); refreshStatus(); refreshPicture(); } }, OVERLAY ? 0 : 340);
+    ccT = setTimeout(function () { if (S.cc) { hook('ccOpen'); refreshStatus(); refreshPicture(); refreshConnectionFeatures(); } }, OVERLAY ? 0 : 340);
   }
   /* Your own order for the control center: hold OK on a tile or a round button, pick Move, then the arrows move it within
    * its group and OK (or BACK) puts it down. The order is kept in the backend's settings (ccOrder) by features.js. */
@@ -999,13 +1100,71 @@
     items.push({ t: 'Remove from quick settings', icon: MI.remove, run: function () { hook('ccRemove', act); } });
     showMenu(el, ccName(act) || 'Control center', items);
   }
-  function ccName(act) { return /^app:/.test(act) ? titleOf(act.slice(4)) : CC_NAMES[act]; }
+  var CC_FEATURES = {
+    airplay: ['AirPlay', '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="m7 21 5-6 5 6Z"/>'],
+    chromecast: ['Chromecast', '<path d="M3 7V5h18v14h-8M3 12a7 7 0 0 1 7 7m-7-4a4 4 0 0 1 4 4m-4 0h.01"/>'],
+    miracast: ['Miracast', '<rect x="4" y="4" width="16" height="12" rx="2"/><path d="M12 16v4m-5 0h10M9 10l2 2 4-4"/>'],
+    discovery: ['Device discovery', '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><path d="m12 12 6-6"/>'],
+    voice: ['Voice listener', '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 10v1a7 7 0 0 0 14 0v-1M12 18v3m-4 0h8"/>'],
+    webos: ['Optional webOS services', '<rect x="5" y="5" width="14" height="14" rx="2"/><path d="M9 1v4m6-4v4m-6 14v4m6-4v4M1 9h4m-4 6h4m14-6h4m-4 6h4"/><rect x="9" y="9" width="6" height="6" rx="1"/>']
+  };
+  var CC_FEATURE_IDS = Object.keys(CC_FEATURES);
+  var connectionFeatures = {}, featureRead = null, featureBusy = {}, featureErrors = {}, featureVersion = 0;
+  function connectionHint(id) {
+    var state = connectionFeatures[id];
+    if (featureBusy[id]) return 'Updating…';
+    if (featureErrors[id]) return 'Could not update';
+    if (!state) return 'Checking…';
+    if (!state.available) return 'Unavailable on this TV';
+    if (!state.applied) return state.enabled ? 'On requested · OK to turn off' : 'Off requested · OK to turn on';
+    return state.enabled ? 'On · OK to turn off' : 'Off · OK to turn on';
+  }
+  function paintConnectionFeatures() {
+    all('#cc .ccRound .featureBtn').forEach(function (el) {
+      var id = el.dataset.act, state = connectionFeatures[id];
+      el.classList.toggle('on', !!(state && state.available && state.applied && state.enabled));
+      el.setAttribute('aria-pressed', state && state.available && state.applied ? String(state.enabled) : 'mixed');
+      el.setAttribute('aria-disabled', String(!!(featureBusy[id] || (state && !state.available))));
+    });
+    if (S.cc && S.focus && CC_FEATURES[S.focus.dataset.act]) ccHint(S.focus.dataset.act);
+  }
+  function refreshConnectionFeatures() {
+    if (!document.querySelector('#cc .featureBtn')) return Promise.resolve();
+    if (featureRead) return featureRead;
+    var version = featureVersion;
+    featureRead = api('/connection-features', null, 25000).then(function (r) {
+      if (version === featureVersion) { connectionFeatures = r; featureErrors = {}; }
+    }).catch(function () {
+      if (version === featureVersion) CC_FEATURE_IDS.forEach(function (id) { featureErrors[id] = true; });
+    }).then(function () {
+      featureRead = null; paintConnectionFeatures();
+    });
+    return featureRead;
+  }
+  function toggleConnectionFeature(id) {
+    if (featureBusy[id]) return;
+    var ready = connectionFeatures[id] ? Promise.resolve() : refreshConnectionFeatures();
+    return ready.then(function () {
+      var state = connectionFeatures[id];
+      if (featureBusy[id] || !state || !state.available) return;
+      featureBusy[id] = true; delete featureErrors[id]; featureVersion++; paintConnectionFeatures();
+      return api('/connection-features', { id: id, enabled: !state.enabled }, 25000).then(function (r) {
+        CC_FEATURE_IDS.forEach(function (key) {
+          if (r[key] && (key === id || !featureBusy[key])) connectionFeatures[key] = r[key];
+        });
+      }).catch(function () { featureErrors[id] = true; }).then(function () {
+        delete featureBusy[id]; featureVersion++; paintConnectionFeatures();
+      });
+    });
+  }
+  function ccName(act) { return /^app:/.test(act) ? titleOf(act.slice(4)) : (CC_FEATURES[act] || [CC_NAMES[act]])[0]; }
   /* The round buttons are built from the launcher settings: the built-in buttons you switched on (CC_BUTTONS) and your app
    * shortcuts ("app:<id>", they open that app). The order is then applied from ccOrder. */
   var CC_BUTTONS = [['picture', 'picture'], ['volume', 'volume'], ['input', 'input'], ['settings', 'settings'], ['screensaver', 'spark'],
     ['wallpaper', 'image'], ['eco', 'leaf'], ['aurora', 'aurora'], ['game', 'game'], ['plexSync', 'sync'], ['soundbar', 'soundbar'], ['plex', 'plex'],
-    ['walls', 'walls'], ['search', 'search'], ['apps', 'apps'], ['recent', 'recent'], ['cinema', 'cinema'], ['screenOff', 'screenOff'], ['dnd', 'moon']];
-  var CC_DEFAULT = ['picture', 'volume', 'input', 'settings', 'screensaver', 'wallpaper', 'eco', 'aurora', 'game', 'plexSync', 'soundbar'];
+    ['walls', 'walls'], ['search', 'search'], ['apps', 'apps'], ['recent', 'recent'], ['cinema', 'cinema'], ['screenOff', 'screenOff'], ['dnd', 'moon']]
+    .concat(CC_FEATURE_IDS.map(function (id) { return [id, id]; }));
+  var CC_DEFAULT = ['picture', 'volume', 'input', 'settings', 'screensaver', 'wallpaper', 'eco', 'aurora', 'game', 'plexSync', 'soundbar'].concat(CC_FEATURE_IDS);
   var CC_GRID_DEFAULT = ['pictureCycle', 'wifi', 'bluetooth', 'sleep', 'dashboard', 'wallpaperCycle'];
   function renderCcGrid(shown) {
     shown = Array.isArray(shown) ? shown : CC_GRID_DEFAULT;
@@ -1022,6 +1181,11 @@
     CC_BUTTONS.forEach(function (b) {
       if (shown.indexOf(b[0]) < 0) return;
       var el = document.createElement('div'); el.className = 'cbtn f'; el.dataset.act = b[0]; el.innerHTML = UI[b[1]] || '';
+      if (CC_FEATURES[b[0]]) {
+        el.classList.add('featureBtn'); el.setAttribute('role', 'button'); el.setAttribute('aria-label', ccName(b[0]));
+        el.innerHTML = SVG(CC_FEATURES[b[0]][1]);
+        el.run = function () { return toggleConnectionFeature(b[0]); };
+      }
       box.appendChild(el);
     });
     (Array.isArray(apps) ? apps : []).forEach(function (id) {
@@ -1035,6 +1199,7 @@
     });
     if (had) { var again = all('.f', box).filter(function (x) { return x.dataset.act === had; })[0]; if (again) setFocus(again); }
     paintPicture();
+    paintConnectionFeatures();
   }
   var CC_NAMES = { picture: 'Picture mode', pictureCycle: 'Picture mode', volume: 'Sound', input: 'Inputs', settings: 'TV settings', screensaver: 'Fireworks',
     wallpaper: 'Wallpaper', eco: 'Eco', aurora: 'Launcher settings', wifi: 'Wi-Fi', dnd: 'Do Not Disturb', bluetooth: 'Bluetooth',
@@ -1156,7 +1321,6 @@
       api('/plex/refresh', {}, 20000).then(function (r) {
         if (!r || !r.ok) throw new Error('failed');
         toast('The PC is scanning your libraries for new files');
-        hook('plexSynced');
       }).catch(function () { toast('Could not reach the PC'); });
     },
     screensaver: function () { return HOOKS.screensaverPanel ? hook('screensaverPanel') : startFireworks(); },
@@ -1165,7 +1329,7 @@
     input: function () { hook('inputMenu'); },
     apps: function () { closeCC(); showView('apps'); },
     walls: function () { closeCC(); showView('walls'); },
-    plex: function () { closeCC(); showView('plex'); }
+    plex: function () { closeCC(); return openPlex(); }
   };
   // actions provided by the feature files
   ['cinema', 'wifi', 'dnd', 'sleep', 'profile', 'search', 'volume', 'recent', 'aurora'].forEach(function (name) {
@@ -1297,8 +1461,13 @@
   /* ------------------------------------------------------------ fireworks */
   function fwSpeed() { var c = window.Aurora && window.Aurora.cfg; return (c && c.fwSpeed) || 'slow'; }
   // A dismissal may close the overlay before the backend has received the report.
-  function reportFireworks(showing) {
-    if (!direct) api('/screensaver', { showing: showing, overlay: OVERLAY }, 2000, true).catch(function () {});
+  var fireworksToken = '', fireworksReports = Promise.resolve(), fireworksRequest = 0;
+  function reportFireworks(showing, token) {
+    token = token || fireworksToken;
+    if (direct || !token) return;
+    fireworksReports = fireworksReports.then(function () {
+      return api('/screensaver', { showing: showing, overlay: OVERLAY, token: token }, 2000, true);
+    }).catch(function () {});
   }
   function startFireworks() {
     if (OVERLAY) return api('/cmd/screensaver-start').then(function (r) {
@@ -1306,12 +1475,14 @@
     }).catch(needBackend);
     showFireworks();
   }
-  function showFireworks(speed) {
+  function showFireworks(speed, token, acknowledged) {
+    if (!window.Fireworks) { if (OVERLAY) endOverlay(); return; }
     closeOverlays(true);
-    var was = S.mode === 'fireworks';
+    var previous = fireworksToken;
+    fireworksToken = token || previous || 'local-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
     S.mode = 'fireworks';
     window.Fireworks.start(speed || fwSpeed());
-    if (!was) reportFireworks(true);
+    if (!acknowledged && fireworksToken !== previous) reportFireworks(true);
   }
   function stopFireworks() {
     if (!window.Fireworks) return;
@@ -1319,6 +1490,7 @@
     window.Fireworks.stop();
     if (S.mode === 'fireworks') S.mode = 'nav';
     if (was) reportFireworks(false);
+    fireworksToken = '';
   }
   // Closing the overlay exposes the app already underneath it.
   function dismissFireworks() {
@@ -1327,19 +1499,19 @@
   }
   /* A short fade to black before an app opens from Recently opened, so Aurora's home screen does not flash up in between.
    * It stays black until the app is in front (Aurora hidden), 2.5 s at most. */
-  var blackT = 0;
+  var blackT = 0, blackLaunchT = 0, blackFrame = 0;
   function blackout(then) {
     var b = $('blackout');
     if (!b) { b = document.createElement('div'); b.id = 'blackout'; document.body.appendChild(b); }
-    clearTimeout(blackT);
-    requestAnimationFrame(function () {
-      b.classList.add('on');
-      setTimeout(function () { if (then) then(); }, 170);
-      blackT = setTimeout(endBlackout, 2500);
+    endBlackout(true);
+    blackFrame = requestAnimationFrame(function () {
+      if (!document.hidden) b.classList.add('on');
     });
+    blackLaunchT = setTimeout(function () { if (!document.hidden && then) then(); }, 170);
+    blackT = setTimeout(endBlackout, 2500);
   }
   function endBlackout(instant) {
-    clearTimeout(blackT);
+    clearTimeout(blackT); clearTimeout(blackLaunchT); cancelAnimationFrame(blackFrame);
     var b = $('blackout'); if (!b) return;
     if (instant) b.style.transition = 'none';
     b.classList.remove('on');
@@ -1363,6 +1535,34 @@
     if (direct || Date.now() - reportedAt < 3000) return;
     reportedAt = Date.now();
     api('/cmd/activity').catch(function () {});
+  }
+  var playbackActivityTimer = 0;
+  var activeMedia = new Set();
+  var playbackReportedAt = 0;
+  function playbackActivity() {
+    activeMedia.forEach(function (media) {
+      if (media.paused || media.ended || !document.body.contains(media)) activeMedia.delete(media);
+    });
+    if (document.hidden || !activeMedia.size) {
+      clearInterval(playbackActivityTimer); playbackActivityTimer = 0;
+      return;
+    }
+    if (!direct && Date.now() - playbackReportedAt >= 2800) {
+      playbackReportedAt = Date.now();
+      api('/cmd/media-active', null, 2000).catch(function () {});
+    }
+    if (!playbackActivityTimer) playbackActivityTimer = setInterval(playbackActivity, 3000);
+  }
+  if (!OVERLAY) {
+    document.addEventListener('play', function (e) {
+      if (e.target.tagName !== 'VIDEO' && e.target.tagName !== 'AUDIO') return;
+      activeMedia.add(e.target); playbackActivity();
+    }, true);
+    ['pause', 'ended', 'emptied', 'error'].forEach(function (event) {
+      document.addEventListener(event, function (e) {
+        if (activeMedia.delete(e.target)) { reportActivity(); playbackActivity(); }
+      }, true);
+    });
   }
   function poke() {
     document.body.classList.remove('idle');
@@ -1398,13 +1598,18 @@
     if (k === K.OK) {
       if (S.okDown) return;            // auto-repeat while held
       S.okDown = true;
+      if (S.mouseHold || (S.focus === pointerPressedEl && Date.now() - pointerPressedAt < 150)) return;
       if (S.mode === 'menu') return menuPick();
       if (S.mode === 'move') return endMove();
       if (S.mode === 'ccmove') return endCcMove();
       var el = S.focus, held = holdAction(el);
       if (!held) return activate(el);
       var h = S.hold = { el: el, timer: 0 };
-      h.timer = setTimeout(function () { S.hold = null; held(); }, LONG_MS);
+      h.timer = setTimeout(function () {
+        if (S.hold !== h) return;
+        S.hold = null;
+        if (S.okDown && h.el === S.focus && h.el.isConnected && reachable(h.el) && !document.hidden) held();
+      }, LONG_MS);
       return;
     }
     if (S.hold || (S.backHold && !back)) cancelHold();
@@ -1462,12 +1667,16 @@
   });
 
   function focusable(t) { return t && t.closest ? t.closest('.f') : null; }
-  var mouseX = -1, mouseY = -1;
+  var mouseX = -1, mouseY = -1, pointerPressedAt = 0, pointerPressedEl = null;
   document.addEventListener('mousemove', function (e) {
     poke();
     // ignore "moves" caused by content scrolling under a resting pointer
     if (e.clientX === mouseX && e.clientY === mouseY) return;
     mouseX = e.clientX; mouseY = e.clientY;
+    if (S.mouseHold && !S.mouseHold.fired && (Math.abs(e.clientX - S.mouseHold.x) > 12 || Math.abs(e.clientY - S.mouseHold.y) > 12 ||
+        !S.mouseHold.el.contains(e.target))) {
+      clearTimeout(S.mouseHold.timer); S.mouseHold = null;
+    }
     if (S.mode === 'fireworks' || S.mode === 'move' || S.mode === 'ccmove') return;
     var row = e.target.closest && e.target.closest('#menu .mi');
     if (S.mode === 'menu') { if (row) { S.menuSel = +row.dataset.i; paintMenu(); } return; }
@@ -1476,27 +1685,44 @@
   });
   document.addEventListener('mousedown', function (e) {
     poke();
-    S.swallowClick = false;
+    S.swallowClick = 0;
     if (S.mode === 'fireworks') reportedAt = 0;
     reportActivity();
-    if (S.mode === 'fireworks') { S.swallowClick = true; dismissFireworks(); return; }
     if (e.button !== 0) return;
-    if (S.mode === 'menu') { if (!$('menu').contains(e.target)) { closeMenu(); S.swallowClick = true; } return; }
-    if (S.mode === 'move') { endMove(); S.swallowClick = true; return; }
-    if (S.mode === 'ccmove') { endCcMove(); S.swallowClick = true; return; }
-    if (!topLayer() && S.cc && !$('cc').contains(e.target)) { closeCC(); S.swallowClick = true; return; }
-    var el = focusable(e.target);
+    pointerPressedAt = Date.now();
+    pointerPressedEl = focusable(e.target);
+    if (S.hold) { clearTimeout(S.hold.timer); S.hold = null; }
+    if (S.mode === 'fireworks') { S.swallowClick = Date.now() + 1000; dismissFireworks(); return; }
+    if (S.mode === 'menu') { if (!$('menu').contains(e.target)) { closeMenu(); S.swallowClick = Date.now() + 1000; } return; }
+    if (S.mode === 'move') { endMove(); S.swallowClick = Date.now() + 1000; return; }
+    if (S.mode === 'ccmove') { endCcMove(); S.swallowClick = Date.now() + 1000; return; }
+    if (!topLayer() && S.cc && !$('cc').contains(e.target)) { closeCC(); S.swallowClick = Date.now() + 1000; return; }
+    var el = pointerPressedEl;
     if (el && !reachable(el)) return;
     var held = holdAction(el);
     if (!held) return;
-    var h = S.mouseHold = { el: el, timer: 0 };
-    h.timer = setTimeout(function () { S.mouseHold = null; S.swallowClick = true; held(); }, LONG_MS);
+    var h = S.mouseHold = { el: el, x: e.clientX, y: e.clientY, timer: 0, fired: false };
+    h.timer = setTimeout(function () {
+      if (S.mouseHold !== h || !h.el.isConnected || !reachable(h.el) || document.hidden) return;
+      h.fired = true;
+      held();
+    }, LONG_MS);
   });
   document.addEventListener('mouseup', function () {
-    if (S.mouseHold) { clearTimeout(S.mouseHold.timer); S.mouseHold = null; }
+    if (S.mouseHold) {
+      clearTimeout(S.mouseHold.timer);
+      if (S.mouseHold.fired) S.swallowClick = Date.now() + 1000;
+      S.mouseHold = null;
+    }
   });
+  window.addEventListener('blur', function () { cancelHold(); S.okDown = false; });
   document.addEventListener('click', function (e) {
-    if (S.swallowClick) { S.swallowClick = false; return; }
+    if (S.mouseHold) {
+      clearTimeout(S.mouseHold.timer);
+      if (S.mouseHold.fired) S.swallowClick = Date.now() + 1000;
+      S.mouseHold = null;
+    }
+    if (S.swallowClick > Date.now()) { S.swallowClick = 0; return; }
     if (S.mode === 'menu') {
       var row = e.target.closest('#menu .mi');
       if (row) { S.menuSel = +row.dataset.i; menuPick(); }
@@ -1539,37 +1765,50 @@
         });
       });
   }
-  var drawnApps = '';
+  var drawnApps = '', drawnDock = '';
   function indexApps(list) {
-    S.all = list; S.apps = {};
+    S.all = Array.isArray(list) ? list.filter(function (app) { return app && typeof app.id === 'string' && appAllowed(app.id); }) : [];
+    S.apps = Object.create(null);
     S.all.forEach(function (a) { S.apps[a.id] = a; });
   }
   function redrawApps() {
-    var sig = JSON.stringify(S.all);
+    var sig = JSON.stringify(S.all), dock = JSON.stringify(S.dock);
     if (sig !== drawnApps) {         // rebuild tiles only when icons/titles changed (keeps it smooth)
       drawnApps = sig;
-      if (S.focus && $('dock').contains(S.focus)) S.focus = null;
+      var focusedId = S.focus && $('dock').contains(S.focus) ? S.focus.dataset.app : '';
+      if (focusedId) S.focus = null;
       $('dock').innerHTML = '';
       renderDock();
       if (S.view === 'apps') renderAppGrid();
-      if (!S.focus || !S.focus.isConnected) focusFirstInView();
-    } else { renderDock(); paintAppGrid(); }
+      var previous = focusedId && dockTile(focusedId);
+      if (previous && !S.cc && !topLayer()) setFocus(previous);
+      else if (!S.focus || !S.focus.isConnected) focusFirstInView();
+    } else if (dock !== drawnDock) { renderDock(); paintAppGrid(); }
+    drawnDock = dock;
   }
+  var refreshRead = null, refreshRetry = 0;
   function refresh() {
+    if (refreshRead) return refreshRead;
+    clearTimeout(refreshRetry);
     loadInputs();
-    return fetchAll().then(function (r) {
-      if (S.mode === 'move' || S.mode === 'menu') return;   // don't change the dock under the user's hands
+    refreshRead = fetchAll().then(function (r) {
+      if (S.mode === 'move' || S.mode === 'menu' || S.hold || S.mouseHold) {
+        refreshRetry = setTimeout(function () { if (!document.hidden) refresh(); }, 750);
+        return;
+      }
       indexApps(r[0].apps || []);
       // keep dock entries for installed apps only
-      S.dock = (r[1].dock || []).filter(function (id) { return S.apps[id]; });
-      store('apps', S.all); store('dock', S.dock);
+      S.dock = (Array.isArray(r[1].dock) ? r[1].dock : []).filter(function (id) { return S.apps[id]; });
+      if (JSON.stringify(S.all) !== drawnApps) store('apps', S.all);
+      if (JSON.stringify(S.dock) !== JSON.stringify(load('dock', []))) store('dock', S.dock);
       hook('apps', S.all);
       if (r[2] && r[2].weather) { weatherCfg = r[2].weather; store('weatherCfg', weatherCfg); }
       redrawApps();
     }).catch(function (e) {
       toast('Could not read installed apps: ' + (e && e.message || 'unknown'));
-      setTimeout(refresh, 10000);
-    });
+      refreshRetry = setTimeout(function () { if (!document.hidden) refresh(); }, 10000);
+    }).then(function () { refreshRead = null; });
+    return refreshRead;
   }
 
   function launchParams() {
@@ -1592,7 +1831,7 @@
   function goHome() {
     paramsAt = Date.now();
     closeOverlays();
-    if (S.view !== 'home') showView('home'); else focusDock();
+    if (S.view !== 'home') showView('home', false, true); else focusDock();
   }
   /* Holding BACK in another app opens Recently opened while BACK is still down. Until it is let go (4 s at most), its
    * auto-repeat must not close the screen again, and webOS's own long-BACK action (it opens Home after about 1.5 s) must
@@ -1604,7 +1843,22 @@
   function handleParams(p, relaunch) {
     p = fresh(p);
     if (!p) return;
-    if (p.fireworks) return showFireworks(p.fwSpeed);
+    var request = ++fireworksRequest;
+    endBlackout(true);
+    if (p.fireworks) {
+      if (!p.fwAuto) return showFireworks(p.fwSpeed, p.fwToken);
+      // The foreground can change while webOS is still opening the overlay.
+      function accepted(reply) {
+        if (request !== fireworksRequest || document.hidden || !reply.accepted) {
+          if (reply.accepted) reportFireworks(false, p.fwToken);
+          if (request === fireworksRequest && OVERLAY && !S.cc && !topLayer()) endOverlay();
+          return;
+        }
+        showFireworks(p.fwSpeed, p.fwToken, true);
+      }
+      return api('/screensaver', { showing: true, overlay: OVERLAY, token: p.fwToken }, 2000, true)
+        .then(accepted, function () { accepted({ accepted: false }); });
+    }
     if (p.stopFireworks) {
       paramsAt = Date.now();
       if (S.mode === 'fireworks') dismissFireworks();
@@ -1634,6 +1888,7 @@
       hook('openRecents', p.recent, { instant: OVERLAY || instant, returnTo: p.returnTo });
       return;
     }
+    if (p.view === 'plex' || p.open === 'openPlex') { paramsAt = Date.now(); closeOverlays(true); return openPlex(); }
     if (p.view && VIEW_IDS[p.view]) { paramsAt = Date.now(); closeOverlays(); showView(p.view); return; }
     if (p.open && HOOKS[p.open]) { paramsAt = Date.now(); closeOverlays(); hook(p.open); return; }   // from the overlay
     if (OVERLAY) { if (!S.cc) openCC(); return; }
@@ -1644,24 +1899,29 @@
   document.addEventListener('webOSRelaunch', function (e) {
     var d = e && e.detail;
     try { handleParams(d && Object.keys(d).length ? d : launchParams(), true); }
-    finally { if (window.PalmSystem) window.PalmSystem.activate(); }
+    finally { if (window.PalmSystem && typeof window.PalmSystem.activate === 'function') window.PalmSystem.activate(); }
   });
   var refreshedAt = 0, visT = 0;
   document.addEventListener('visibilitychange', function () {
     S.okDown = false;
     clearTimeout(visT);
     if (document.hidden) {            // another app took over
+      fireworksRequest++;
       cancelHold();
       endBlackout(true);
       if (S.mode === 'fireworks') dismissFireworks();
+      playbackActivity();
       return;
     }
     shownAt = Date.now();
+    tick();
     if (OVERLAY) return;
+    playbackActivity();
     if (S.mode !== 'fireworks' && Date.now() - paramsAt > 1500 && !guarded()) closeOverlays();
     // after the page and whatever opened it (recent apps, control center) have finished sliding in: rebuilding the dock
     // or decoding a wallpaper during the animation is what made it stutter
     visT = setTimeout(function () {
+      flushWallpaper();
       updateWallpaper();
       if (Date.now() - refreshedAt > 20000) { refreshedAt = Date.now(); refresh(); }
       hook('visible');
@@ -1670,24 +1930,26 @@
 
   /* ------------------------------------------------------------ boot */
   all('[data-icon]').forEach(function (el) { el.innerHTML = UI[el.dataset.icon] || ''; });
+  $('pcTab').run = openPlex;
   $('tvTab').run = openWatched;
   $('qsBtn').innerHTML = UI.sliders;
   indexApps(load('apps', []));
   paintTemperature();
   if (!OVERLAY) {
   var cachedInputs = load('inputs', null);
-  if (cachedInputs) { S.inputs = cachedInputs.inputs || []; S.logos = cachedInputs.logos || {}; renderInputs(); }
-  S.dock = load('dock', []);
+  if (cachedInputs && Array.isArray(cachedInputs.inputs)) { S.inputs = cachedInputs.inputs; S.logos = cachedInputs.logos || {}; renderInputs(); }
+  var cachedDock = load('dock', []);
+  S.dock = Array.isArray(cachedDock) ? cachedDock.filter(function (id) { return !!S.apps[id]; }) : [];
   document.body.dataset.view = 'home';
   all('#tabs .tab')[0].classList.add('on');
-  if (wallId.test(localDay)) {
-    setWallpaper(API + '/wallpaper.jpg?id=' + localDay, 'wallpaper-local.jpg?d=' + localDay);
-  } else setWallpaper(load('wpUrl', ''));
+  if (!wallId.test(localDay)) setWallpaper(load('wpUrl', ''));
   tick(); poke();
   redrawApps();
   refreshedAt = Date.now();
-  refresh().then(updateWeather);
-  updateWallpaper();
+  setTimeout(function () {
+    refresh().then(function () { if (!document.hidden) updateWeather(); });
+    if (!document.hidden) updateWallpaper();
+  }, 100);
   setInterval(function () { if (!document.hidden) updateWallpaper(); }, 5000);
   setInterval(updateWeather, WEATHER_REFRESH_MS);
   setInterval(function () {
@@ -1698,6 +1960,7 @@
   }
   window.Aurora = {
     API: API, S: S, K: K, SVG: SVG, UI: UI, KIND_ICONS: KIND_ICONS, ICONS: ICONS, hooks: HOOKS, overlay: OVERLAY, endOverlay: endOverlay,
+    openPlex: openPlex, openNativePlex: openNativePlex,
     MODES: PICTURE_MODES, MODE_NAMES: MODE_NAMES,
     api: api, store: store, load: load, toast: toast, hint: hint, iconURL: iconURL, makeTile: makeTile, titleOf: titleOf,
     setFocus: setFocus, focusDock: focusDock, activeTab: activeTab, pushLayer: pushLayer, popLayer: popLayer, closeLayers: closeLayers, topLayer: topLayer,
@@ -1710,7 +1973,7 @@
     goHome: goHome, applyCcOrder: applyCcOrder, blackout: blackout, renderCcRound: renderCcRound, renderCcGrid: renderCcGrid,
     wallpaperEdit: wallpaperEdit,
     renderTabs: renderTabs, OPTIONAL_TABS: OPTIONAL_TABS, CC_GRID_DEFAULT: CC_GRID_DEFAULT,
-    CC_BUTTONS: CC_BUTTONS, CC_DEFAULT: CC_DEFAULT, ccName: ccName,
+    CC_BUTTONS: CC_BUTTONS, CC_DEFAULT: CC_DEFAULT, CC_FEATURE_IDS: CC_FEATURE_IDS, ccName: ccName,
     weatherPlace: function () { return weatherCfg; },
     setWeatherPlace: function (w) { weatherCfg = w; store('weatherCfg', w); updateWeather(); },
     placeGlass: placeGlass, startFireworks: startFireworks, reportActivity: function () { reportedAt = 0; reportActivity(); }
@@ -1727,7 +1990,8 @@
           });
       };
     };
-    ACTIONS.apps = toLauncher({ view: 'apps' }); ACTIONS.walls = toLauncher({ view: 'walls' }); ACTIONS.plex = toLauncher({ view: 'plex' });
+    ACTIONS.apps = toLauncher({ view: 'apps' }); ACTIONS.walls = toLauncher({ view: 'walls' });
+    ACTIONS.plex = function () { return prefersThemedPc() ? toLauncher({ view: 'plex' })() : openNativePlex(); };
     ACTIONS.recent = function () { cmd('recents'); };
     ['search', 'cinema'].forEach(function (n) { ACTIONS[n] = toLauncher({ open: n }); });
     window.Aurora.loadOverlayApps = function () {

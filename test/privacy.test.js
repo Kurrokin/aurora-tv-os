@@ -38,7 +38,7 @@ function memfs(initial) {
     renameSync: function (a, b) { files[b] = files[a]; delete files[a]; }
   };
 }
-const path = require('path');
+const path = require('path').posix;
 
 /* ---------------- pure functions ---------------- */
 test('block list: names, regional variants, no duplicates', function () {

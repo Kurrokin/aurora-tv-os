@@ -2,6 +2,12 @@
 
 The Watched webOS tile uses the Watched logo from the owner-supplied Watched Android TV app.
 
+## PlxNative
+
+Aurora's PC header opens the original PlxNative app by Gleb Linnik and contributors. It ships separately with its own
+GPL-3.0-or-later license, the Apache 2.0 exception for `plx_owp`, and the notices and licenses for its dependencies.
+The 0.10.1 package and source archive are available from the upstream release. [PlxNative release](https://github.com/plxnative/plx-native/releases/tag/v0.10.1)
+
 ## Glasshouse
 
 Parts of the privacy features in this project are ported from **Glasshouse**

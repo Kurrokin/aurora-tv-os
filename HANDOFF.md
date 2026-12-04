@@ -1,12 +1,61 @@
 # Handoff: Aurora TV OS
 
-_Last updated 2026-11-29 for Aurora 1.3_
+_Last updated 2026-12-04 after deploying Aurora 1.18.3_
 
 This file tells whoever picks this up next (a person or an AI session) where things stand.
 **Read [RULES.md](RULES.md) first.** For current status, see [TASKS.md](TASKS.md). For how the parts
 fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [README.md](README.md).
 
 ## Where things stand (latest first)
+
+* **Aurora 1.18.3 is deployed.** Verified all three Aurora packages, daemon and recovery copy on the TV.
+  SAM reports Live TV blocked, and Aurora omits it from its app list and TV tab choices. HDMI 3 remained in front.
+* **Black-screen safeguards.** Home no longer preloads a renderer over apps or HDMI. Automatic fireworks skip all HDMI
+  app variants and require explicit playback state in other apps. Aurora closes an unresponsive fireworks window
+  and accepts real remote activity as a dismissal signal. Screen off blanks the panel once and uses the TV's picture-on
+  action on a Home press when the panel is off.
+* **SSH recovery.** Aurora checks the Homebrew SSH listener during picture-off, screensaver and active states, and can
+  restore a missing listener with its existing host key when Homebrew SSH is enabled. SSH access was verified after
+  deployment. Controlled checks covered listener recovery, picture-off behavior, overlay timeouts and foreground races.
+  All 34 Node test entries passed on the TV. The intermittent black screen and SSH loss were not reproduced in a live
+  viewing session.
+
+* **Aurora 1.18.2 was deployed.** Verified the launcher, Quick Settings overlay, Watched app, daemon and recovery copy
+  on the TV. The final installation left HDMI 3 in front. The 32 Node test entries passed on the TV.
+* **PC and Home.** PC opens PlxNative by default. webOS reports the PlxNative launch splash and spinner are disabled.
+  The installed PlxNative binary matches the official 0.10.1 release. To browse in the
+  saved **Home Theater** style, select **Launcher settings → PC → PC appearance → Home Theater (previous)**.
+  Selected titles still open in PlxNative. Home requests reuse the running launcher, overlapping requests share one
+  launch, cached visuals paint before the UHD wallpaper loads, and the dock distinguishes a press from a hold.
+  Cold startup starts the backend before the privacy work and recovers missing backend files from a separate copy.
+* **Sleep and Quick Settings.** The TV firmware advertises the shutdown method and accepts both configured reason
+  names. The picker has separate timer-cancel and immediate power-off actions. On the TV, all six systemd units
+  for AirPlay, Chromecast provisioning, Miracast, SSDP discovery and voice are masked and stopped. Optional webOS
+  services remains on. Individual privacy masks still apply.
+* **Wallpaper.** At 07:11 TV time Bing's configured US feed still reported December 3 as its latest image.
+  Aurora checks again every five minutes when the next daily image is pending.
+* **Verification scope.** Mock Luna checks, boot file restoration and Chromium remote and pointer tests passed.
+  The emulator launcher source was downloaded at
+  commit `3faa1b358cb8315ba9f337bea9a4d5a8a17eccdb`.
+  The Windows PC lacks the VirtualBox runtime and a webOS OSE image. Visual checks used Chromium. Physical shutdown,
+  cold-start timing and the first native Plex playback after deployment remain untested on the TV.
+  [webOS OSE emulator guide](https://www.webosose.org/docs/tools/sdk/emulator/virtualbox-emulator/emulator-user-guide/)
+
+* **Aurora 1.18.1 was deployed.** The PC header launches the full PlxNative 0.10.1 application through webOS. It retains the
+  upstream catalog, account screens, settings, native layout and hardware player. PC has no embedded Aurora catalog or player.
+  All three Aurora packages and the daemon were verified on the TV. The installed PlxNative binary matched the official
+  release package. YouTube remained in front through deployment. [PlxNative release](https://github.com/plxnative/plx-native/releases/tag/v0.10.1)
+* **The reliability changes are deployed.** App, input and power transitions reset the idle countdown.
+  Foreground checks bracket the media probes, and tokened fireworks reports keep old windows from clearing a newer saver.
+  Home recovers its visible state on relaunch. The wallpaper scheduler selects the primary Bing image at 06:00 TV time
+  and retries if the new image is late. Aurora refreshes the configured PC route after the TV's network interface changes.
+* **Startup work** fixes the independent Home boot command, restricts automatic Home launches to a safe foreground,
+  coalesces overlapping app and input requests, and moves wallpaper copies and image responses away from synchronous file reads.
+  The TV has no measured startup timing for this revision.
+* **Verification** passed all 29 Node test entries on the TV, all three Aurora IPK builds and the Chromium launcher checks.
+  The PC header sends one launch for the official native ID. The mock Luna run confirmed a shared startup app-list read
+  and rejected a late automatic overlay after switching to HDMI. Physical Plex playback, HDMI switching and cold-boot timing
+  remain untested in this deployment to keep the foreground session in place.
 
 * **Aurora 1.3 is deployed** as webOS package version `1.18.0`. Both streaming entry points share an animation-frame wheel and focus
   controller. Direction keys follow poster rows and grids. A 16-shelf browser check covered accumulated wheel events, held

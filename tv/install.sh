@@ -6,29 +6,62 @@ BASE=/media/developer/aurora
 mkdir -p "$BASE" /var/lib/webosbrew/init.d
 INDEPENDENT=0
 if [ "${AURORA_BLOCK_STOCK_HOME:-0}" = 1 ] || [ -f "$BASE/home-independent" ]; then INDEPENDENT=1; fi
-if [ "$INDEPENDENT" = 1 ] && [ ! -f "$BASE/home-independent" ]; then
-  # The old Home id may still have the Aurora page on screen. Detach it only in the background.
-  BEFORE=$(luna-send -n 1 -w 3500 luna://com.webos.applicationManager/getForegroundAppInfo '{}' </dev/null |
-    node -pe 'JSON.parse(require("fs").readFileSync(0)).appId || ""')
-  if [ -z "$BEFORE" ] || [ "$BEFORE" = com.webos.app.home ]; then
-    echo "Open an input or another app before switching away from LG's Home identity."
-    exit 1
+
+foreground_app() {
+  node -e '
+    require("child_process").execFile("luna-send",
+      ["-n", "1", "-w", "3000", "luna://com.webos.applicationManager/getForegroundAppInfo", "{}"],
+      { timeout: 5000 }, function (err, stdout) {
+        if (err) return;
+        try {
+          const reply = JSON.parse(stdout);
+          if (reply.returnValue && /^[\w.-]+$/.test(reply.appId || "")) process.stdout.write(reply.appId);
+        } catch (_) {}
+      });
+  '
+}
+
+close_background_aurora() {
+  FRONT=$(foreground_app)
+  if [ -n "$FRONT" ] && [ "$FRONT" != "$1" ]; then
+    luna-send -n 1 -w 3000 luna://com.palm.webappmanager/killApp "{\"appId\":\"$1\"}" >/dev/null 2>&1 </dev/null || true
   fi
+}
+
+BEFORE=$(foreground_app)
+case "$BEFORE" in
+  ''|com.aurora.launcher|com.aurora.cc|com.aurora.watched|com.webos.app.home|com.webos.app.livetv|com.beb.plxnative|airplay|miracast|com.webos.app.miracast)
+    echo "Aurora deployment is waiting for a confirmed foreground it can leave in place."
+    exit 1 ;;
+esac
+
+if [ "$INDEPENDENT" = 1 ] && [ ! -f "$BASE/home-independent" ]; then
+  echo "Stock Home can be detached in the background."
 fi
 node --check "$SRC/tv/aurorad.js" || { echo "aurorad.js has a syntax error - nothing changed"; exit 1; }
 node --check "$SRC/tv/media.js" || { echo "media.js has a syntax error - nothing changed"; exit 1; }
 node --check "$SRC/tv/watched.js" || exit 1
 node --check "$SRC/tv/privacy.js" || { echo "privacy.js has a syntax error - nothing changed"; exit 1; }
 node --check "$SRC/tv/services.js" || { echo "services.js has a syntax error - nothing changed"; exit 1; }
+node --check "$SRC/tv/connectivity.js" || exit 1
+node --check "$SRC/tv/ssh.js" || exit 1
 node --check "$SRC/tv/plex.js" || { echo "plex.js has a syntax error - nothing changed"; exit 1; }
+node --check "$SRC/tv/plex-route.js" || exit 1
 node --check "$SRC/tv/home.js" || { echo "home.js has a syntax error - nothing changed"; exit 1; }
 node --check "$SRC/tv/idle.js" || { echo "idle.js has a syntax error - nothing changed"; exit 1; }
 node --check "$SRC/tv/wallpapers.js" || { echo "wallpapers.js has a syntax error - nothing changed"; exit 1; }
-cp "$SRC/tv/aurorad.js" "$SRC/tv/media.js" "$SRC/tv/tvctl.sh" "$SRC/tv/hosts-block.txt" "$SRC/tv/plex.js" "$SRC/tv/home.js" "$BASE/"
+cp "$SRC/tv/aurorad.js" "$SRC/tv/media.js" "$SRC/tv/tvctl.sh" "$SRC/tv/hosts-block.txt" "$SRC/tv/plex.js" "$SRC/tv/plex-route.js" "$SRC/tv/home.js" "$BASE/"
 cp "$SRC/tv/idle.js" "$SRC/tv/watched.js" "$SRC/tv/wallpapers.js" "$BASE/"
 cp "$SRC/tv/wallpaper.py" "$BASE/"
 # Privacy: ad & telemetry blocker, privacy switches, background services (ported from Glasshouse, MIT)
 cp "$SRC/tv/privacy.js" "$SRC/tv/services.js" "$SRC/tv/privacyctl.sh" "$BASE/"
+cp "$SRC/tv/connectivity.js" "$SRC/tv/ssh.js" "$BASE/"
+RECOVERY=/var/lib/webosbrew/aurora-backend
+mkdir -p -m 700 "$RECOVERY"
+for file in aurorad.js idle.js media.js watched.js wallpapers.js plex.js plex-route.js home.js privacy.js services.js connectivity.js ssh.js; do
+  cp "$BASE/$file" "$RECOVERY/$file.new"
+  mv "$RECOVERY/$file.new" "$RECOVERY/$file"
+done
 chmod +x "$BASE/privacyctl.sh"
 # Static fallback table for the boot script, used only if node fails there
 if node "$BASE/privacy.js" block > "$BASE/hosts-block.txt.new" 2>/dev/null && [ -s "$BASE/hosts-block.txt.new" ]; then
@@ -52,6 +85,10 @@ if [ -n "${AURORA_PLEX_HOST:-}" ] && [ -n "${AURORA_PLEX_GATEWAY:-}" ]; then
   mv "$BASE/plex-lan-route.new" "$BASE/plex-lan-route"
 fi
 chmod +x "$BASE/tvctl.sh" "$BASE/debloat.sh"
+for file in config.json tvctl.sh; do
+  cp -p "$BASE/$file" "$RECOVERY/$file.new"
+  mv "$RECOVERY/$file.new" "$RECOVERY/$file"
+done
 # Your own HDMI shortcut images, if you added any to tv/logos/
 mkdir -p "$BASE/logos"
 for f in "$SRC"/tv/logos/*.png; do [ -f "$f" ] && cp "$f" "$BASE/logos/"; done
@@ -121,7 +158,27 @@ NODE
 fi
 for IPK in "$SRC"/dist/*.ipk; do
   APPID=$(basename "$IPK" | sed 's/_.*//')
+  FRONT=$(foreground_app)
+  if [ -z "$FRONT" ] || [ "$FRONT" = "$APPID" ]; then
+    echo "Installation of $APPID deferred because the TV may be using it."
+    exit 1
+  fi
   if [ -f "$BASE/home-standalone" ] && [ "$INDEPENDENT" = 0 ] && [ "$APPID" = com.aurora.launcher ]; then continue; fi
+  if [ "$APPID" = com.beb.plxnative ]; then
+    NATIVE_INFO=/media/developer/apps/usr/palm/applications/com.beb.plxnative/appinfo.json
+    if [ "$(basename "$IPK")" = com.beb.plxnative_0.10.1_arm.ipk ] && [ -r "$NATIVE_INFO" ]; then
+      NATIVE_STATE=$(node -e '
+        const app = require(process.argv[1]);
+        if (app.version !== "0.10.1") console.log("different version");
+        else if (app.noSplashOnLaunch === true && app.spinnerOnLaunch === false && !app.splashBackground)
+          console.log("launch flags already applied");
+      ' "$NATIVE_INFO" 2>/dev/null) || NATIVE_STATE=
+      if [ -n "$NATIVE_STATE" ]; then
+        echo "Keeping installed PlxNative ($NATIVE_STATE)."
+        continue
+      fi
+    fi
+  fi
   echo "Installing $APPID ..."
   # Keep the subscription alive through "installed", then close it explicitly.
   cp "$IPK" /tmp/aurora.ipk
@@ -141,9 +198,9 @@ for IPK in "$SRC"/dist/*.ipk; do
   else echo "$APPID install failed:"; tail -n 5 /tmp/aurora-install.log; exit 1; fi
   rm -f /tmp/aurora-install.log
   # Leave an active Watched session running during an update.
-  if [ "$APPID" != com.aurora.watched ]; then
-    luna-send -n 1 -w 3000 luna://com.palm.webappmanager/killApp "{\"appId\":\"$APPID\"}" >/dev/null 2>&1 </dev/null
-  fi
+  case "$APPID" in
+    com.aurora.launcher|com.aurora.cc) close_background_aurora "$APPID" ;;
+  esac
 done
 
 # Give the installed launcher (and its staged Home copy) access to privileged local actions.
@@ -183,7 +240,8 @@ while [ "$i" -lt 25 ] && ! curl -fsS -m 2 http://127.0.0.1:7777/config >/dev/nul
   sleep 1
   i=$((i+1))
 done
-curl -s -m 5 http://127.0.0.1:7777/config >/dev/null && echo "aurorad is running." || { echo "aurorad not responding, log:"; tail -n 20 /tmp/aurorad.log; }
+curl -fsS -m 5 http://127.0.0.1:7777/config >/dev/null && echo "aurorad is running." ||
+  { echo "aurorad not responding, log:"; tail -n 20 /tmp/aurorad.log; exit 1; }
 
 # Aurora's copy in LG Home's place is refreshed by aurorad a few seconds after it starts (tv/home.js). Wait for that, then
 # close the running Aurora pages so the next Home press loads the new version. Nothing jumps in front of the user: if an
@@ -192,21 +250,12 @@ i=0
 EXPECTED='"taken":true'
 [ "$INDEPENDENT" = 1 ] && EXPECTED='"stockBlocked":true'
 while [ $i -lt 25 ]; do curl -s -m 2 http://127.0.0.1:7777/home | grep -q "$EXPECTED" && break; sleep 1; i=$((i+1)); done
-FG=$(luna-send -n 1 -w 3000 luna://com.webos.applicationManager/getForegroundAppInfo '{}' 2>/dev/null </dev/null | sed -n 's/.*"appId":"\([^"]*\)".*/\1/p')
-luna-send -n 1 -w 3000 luna://com.palm.webappmanager/killApp '{"appId":"com.aurora.launcher"}' >/dev/null 2>&1 </dev/null
+FG=$(foreground_app)
+close_background_aurora com.aurora.launcher
 if curl -s -m 2 http://127.0.0.1:7777/home | grep -q '"taken":true'; then
-  luna-send -n 1 -w 3000 luna://com.palm.webappmanager/killApp '{"appId":"com.webos.app.home"}' >/dev/null 2>&1 </dev/null
+  close_background_aurora com.webos.app.home
 fi
-case "$FG" in
-  ""|com.aurora.launcher|com.webos.app.home)
-    sleep 1
-    curl -s -m 5 http://127.0.0.1:7777/cmd/launcher >/dev/null
-    echo "Aurora reopened with the new version." ;;
-  *)
-    case "$FG" in
-      com.webos.app.hdmi[1-4]) curl -s -m 5 http://127.0.0.1:7777/cmd/prepare-home >/dev/null || true ;;
-    esac
-    echo "$FG is on screen: left alone. The new Aurora opens with the next Home press." ;;
-esac
+if [ -n "$FG" ]; then echo "$FG is on screen: left alone."
+else echo "The foreground app could not be confirmed. No app was opened." ; fi
 rm -rf "$SRC"
 echo "Done."

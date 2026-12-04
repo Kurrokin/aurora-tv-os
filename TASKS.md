@@ -2,6 +2,49 @@
 
 Status: ✅ done and verified on the TV · 🟡 done in code, not deployed or not verified · 🔨 in progress · ⬜ not started · ⛔ declined
 
+## Deployed package version 1.18.3
+
+- ✅ Blocked unsolicited Live TV launches through webOS and removed the blocked target from Aurora's app list.
+  Verified the SAM block and preserved HDMI 3 through deployment.
+- 🟡 Removed background Home launches, guarded automatic fireworks against ambiguous playback state and HDMI aliases,
+  and closed stalled fireworks windows. Made Screen off a single panel-only request. Browser and mock Luna checks passed.
+- 🟡 Added recovery for the configured Homebrew SSH listener and verified SSH access after deployment. The screen-off
+  and screensaver recovery paths passed controlled tests. The previous intermittent lockout remains unobserved on the TV.
+- ✅ Installed all three Aurora packages and checked the recovery files. All 34 Node test entries passed on the TV.
+
+## Deployed package version 1.18.2
+
+- ✅ Disabled the PlxNative splash and spinner. Verified both flags in webOS and matched the installed binary to the
+  official release.
+- 🟡 Added the saved PC appearance in Launcher Settings. Checked both PC launch paths in Chromium.
+- 🟡 Reused the running Home page, coalesced Home requests, deferred the UHD paint, and fixed short and long dock presses.
+  Added backend recovery from a separate copy and started the supervisor ahead of privacy work.
+- 🟡 Routed the sleep timer and immediate power action to shutdown. Verified timer cancellation and the immediate action
+  with Chromium, and both shutdown reasons with mocked Luna.
+- ✅ Added six small Quick Settings toggles. Verified that the six retail service units for the five features are
+  masked and stopped, and that Optional webOS services remains on.
+- ✅ Installed and verified the three Aurora IPKs, daemon and recovery copies. Ran all 32 Node test entries on the TV.
+  HDMI 3 remained in front for the final deployment.
+- 🟡 Downloaded the webOS OSE emulator launcher. Browser and mock Luna verification passed. Physical shutdown,
+  cold-start timing and native playback still need a live TV session.
+
+## Deployed package version 1.18.1
+
+- ✅ Replaced the PC header's embedded library and player with the full PlxNative 0.10.1 app. Checked the installed native
+  binary against the official release and confirmed the new PC header in both deployed Aurora launcher packages.
+- ✅ Deployed the launcher, overlay, Watched package and daemon over SSH. YouTube stayed in front.
+- 🟡 Restart the screensaver countdown on app, input and power changes. Verify the same foreground before and after the
+  playback probes. Keep HDMI and other live inputs excluded, and dismiss fireworks without relaunching the app underneath.
+- 🟡 Recover Plex from a failed connection or a stale server token. Recheck the configured PC route on wake, during recovery,
+  and after a network-interface change. Exercise route and token recovery with local fixtures.
+- 🟡 Clear stale blackout and fireworks state on relaunch and recover from invalid cached launcher data.
+- 🟡 Select the configured market's daily Bing wallpaper at 06:00 TV time. Retry late feeds and catch up after standby.
+  Preserve manual picks for the rest of the day and keep gallery rotation available.
+- 🟡 Repair the early Home launch command and protect the current app or input during boot and wake. Coalesce app and input
+  requests, skip redundant wallpaper copies and stream image files off the daemon's main thread.
+- ✅ Ran all 29 Node test entries on the TV and checked the Chromium launcher and mock Luna flows on the PC.
+- ⬜ Verify native Plex playback, physical app and HDMI transitions, and actual cold-boot timing when the TV is free.
+
 ## Deployed release Aurora 1.3
 
 - 🟡 Reworked wheel and D-pad scrolling across the catalog, search and playback settings in the launcher and standalone app.
