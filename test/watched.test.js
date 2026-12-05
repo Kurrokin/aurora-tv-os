@@ -138,7 +138,7 @@ test('an episode missing from the API provider plays through its authorized Kits
     assert.equal(options.headers.Authorization, undefined);
     assert.equal(options.method, 'GET');
     if (path === '/k/m/test-caption') return { body: 'WEBVTT' };
-    assert.equal(url, 'https://m.voltality.xyz/k/v1/anime/212888/2?ticket=fixture-route-ticket');
+    assert.equal(url, 'https://m.voltality.xyz/k/v1/anime/212888/2?audio=dual&server=all&ticket=fixture-route-ticket');
     return { body: { ok: true, streams: [
       { kind: 'hls', url: '/m/test-playlist', captions: [caption] },
       { kind: 'hls', url: '/m/test-playlist-alternate', captions: [caption] },
@@ -148,7 +148,7 @@ test('an episode missing from the API provider plays through its authorized Kits
   });
   const [status, result] = await handle('play', target);
   assert.equal(status, 200);
-  assert.deepEqual(calls, ['/api/tvapp/v1/play', '/api/tvapp/v1/server', '/k/v1/anime/212888/2']);
+  assert.deepEqual(calls, ['/api/tvapp/v1/play', '/k/v1/anime/212888/2']);
   assert.equal(result.server, 'kitsune');
   assert.deepEqual(result.sources, ['https://m.voltality.xyz/k/m/test-playlist', 'https://m.voltality.xyz/k/m/test-playlist-alternate']);
   assert.ok(result.variants.every(source => source.kind === 'hls'));
@@ -202,4 +202,26 @@ test('the signed Kitsune route follows the published provider host migration', a
   oldStatus = 403;
   assert.equal((await handle('play', target))[0], 403);
   assert.deepEqual(hosts, ['m.voltality.xyz']);
+});
+
+test('recovers from a temporary anime provider error and preserves rate-limit responses', async t => {
+  const handle = watched(os.tmpdir());
+  let attempts = 0, limited = false;
+  upstream(t, url => {
+    const endpoint = new URL(url);
+    if (endpoint.hostname === 'watched.cx') return { body: { stream: { placeholder: true },
+      servers: [{ id: 'kitsune', name: 'Kitsune', resolver: 'box' }], access: { boxes: ['m.brightside.rest'],
+        routes: { kitsune: { path: '/v1/anime/212888/1', mount: 'k', ticket: 'fixture-ticket' } } } } };
+    assert.equal(endpoint.hostname, 'm.brightside.rest');
+    attempts++;
+    if (limited) return {status:429,body:{}};
+    if (attempts === 1) return {status:503,body:{}};
+    return { body: { ok:true,streams:[{kind:'hls',url:'/m/video'}] } };
+  });
+  const target = {id:324502,type:'tv',season:1,episode:1};
+  assert.equal((await handle('play',target))[1].sources.length,1);
+  assert.equal(attempts,2);
+  limited = true;
+  assert.equal((await handle('play',target))[0],429);
+  assert.equal(attempts,3);
 });

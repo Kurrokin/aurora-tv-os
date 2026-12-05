@@ -2,6 +2,36 @@
 
 Status: ✅ done and verified on the TV · 🟡 done in code, not deployed or not verified · 🔨 in progress · ⬜ not started · ⛔ declined
 
+## PC player, launcher performance and update delivery
+
+- 🔨 Add the Plex settings to the PC submenu and isolate their effect to the PC player.
+- ⬜ Default PC player subtitles to the smallest size and support Dolby Vision playback.
+- ⬜ Rename the Aurora PC submenu player to **PC player**.
+- ⬜ Add, remove and rename Quick Settings picture-mode presets.
+- ⬜ Apply Liquid Glass to the input screen and PC submenus while preserving their layouts.
+- ⬜ Remove the connecting-to-Plex message when opening PC from the header.
+- ⬜ Make restart startup load the launcher first. Defer PC, TV and wallpaper content and disable PC/TV header actions until ready.
+- ⬜ Maintain one separate local copy of the selected wallpaper for startup and replace that copy when the selected wallpaper changes.
+- ⬜ Refresh the input screen when HDMI connection state changes.
+- ⬜ Refresh Quick Settings when the TV picture mode changes.
+- ⬜ Add a working launcher updater in settings and the GitHub build/release pipeline and access it needs.
+- ⬜ Diagnose and fix SSH becoming inaccessible, including during the screensaver and screen-off states.
+- ⬜ Verify the screensaver in apps and the PC/TV submenus when media is idle.
+- ⬜ Improve performance and consolidate shared launcher state and update paths where this reduces inconsistencies.
+- ⬜ Verify the completed version in the emulator and on the TV, check regressions, upload to GitHub and deploy.
+
+## 2.1.1 physical TV playback and audio correction
+
+- ✅ Compared the pre-2.0 source, found the missing dual-audio request and changed anime source priority.
+- ✅ Played Overgeared S1E1 and S1E2 and Black Clover S2E6 and S2E7 in the installed LG C4 app and webOS emulator.
+  Switched each episode between real Japanese and English audio. Native TV track states and independent audio decoding confirmed the selections.
+- ✅ Fixed native HLS delivery, premature pointer-capture cancellation and stale seek acknowledgements on the C4.
+  Verified both pointer drag directions, both ten-second buttons during playback, Green and Back.
+- ✅ Checked concurrent episode resolution, captions, TV/movie media and byte-identical MP4 seeking data.
+  All 49 Node tests passed on the LG C4 and in webOS OSE.
+- ✅ Deployed all three 2.1.1 packages, refreshed the staged Home copy, saved traces and display captures,
+  and restored the original idle setting and HDMI 3. [Verification evidence](docs/verification/2.1.1.md)
+
 ## 2.1b TV streaming and audio
 
 - ✅ Restored the signed Kitsune routes through Watched's current host. The installed webOS emulator played both reported

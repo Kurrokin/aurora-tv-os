@@ -53,6 +53,10 @@ function boxRoute(access, id) {
   return BOX_HOSTS.slice().sort((a, b) => Number(boxes.includes(b)) - Number(boxes.includes(a))).map(host => {
     const base = 'https://' + host + '/' + mount;
     const url = new URL(base + route.path);
+    if (id === 'kitsune') {
+      url.searchParams.set('audio', 'dual');
+      url.searchParams.set('server', 'all');
+    }
     url.searchParams.set('ticket', route.ticket);
     return { base, url: url.href };
   });
@@ -135,6 +139,28 @@ module.exports = function (base) {
     });
   }
 
+  async function resolveBox(routes, timeout) {
+    const until = Date.now() + timeout;
+    for (const [index, route] of routes.entries()) {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const remaining = until - Date.now();
+        if (remaining < 400) break;
+        const legacy = route.base.startsWith('https://m.voltality.xyz/') && index < routes.length - 1;
+        const wait = Math.min(legacy ? 2500 : attempt === 0 ? 9000 : remaining, remaining);
+        try {
+          const result = await download(route.url, { Accept: 'application/json' }, null, wait);
+          const stream = boxStream(JSON.parse(result), route.base);
+          if (stream?.sources.length) return stream;
+          break;
+        } catch (err) {
+          if ([401, 403, 429].includes(err.status)) throw err;
+          if (err.status === 404 || err.code === 'ENOTFOUND' || legacy) break;
+        }
+      }
+    }
+    return null;
+  }
+
   async function resolvePlayback(target, preferred) {
     const deadline = Date.now() + 21000;
     const initial = await request('/play', target, 6000);
@@ -146,7 +172,7 @@ module.exports = function (base) {
       const route = boxRoute(initial.access, server.id);
       if (route) boxed.set(server.id, route);
     }
-    const servers = apiServers.concat(offered.filter(s => boxed.has(s.id)))
+    const servers = (boxed.has('kitsune') ? offered.filter(s => boxed.has(s.id)).concat(apiServers) : apiServers)
       .map(s => ({ id: s.id, name: s.name, online: s.online !== false }));
     const direct = playback(initial.stream, servers);
     if (!preferred && direct.sources.length) return direct;
@@ -156,27 +182,14 @@ module.exports = function (base) {
       const timeLeft = deadline - Date.now();
       if (timeLeft < 500) break;
       try {
-        const timeout = Math.min(8000, timeLeft);
         const routes = boxed.get(server.id);
-        let stream;
-        if (routes) {
-          const until = Date.now() + timeout;
-          for (const [index, route] of routes.entries()) {
-            const timeLeft = until - Date.now();
-            if (timeLeft < 400) break;
-            try {
-              const wait = index === 0 ? Math.min(2500, timeLeft) : timeLeft;
-              stream = boxStream(JSON.parse(await download(route.url, { Accept: 'application/json' }, null, wait)), route.base);
-              if (stream?.sources.length) break;
-            } catch (err) {
-              // An explicit rejection is authoritative for the issued ticket.
-              if (err.status === 401 || err.status === 403) throw err;
-            }
-          }
-        } else stream = (await request('/server', { ...target, server: server.id }, timeout)).stream;
+        const timeout = Math.min(routes ? 14000 : 8000, timeLeft);
+        const stream = routes ? await resolveBox(routes, timeout) :
+          (await request('/server', { ...target, server: server.id }, timeout)).stream;
         const candidate = playback(stream, servers, server.id);
         if (candidate.sources.length) return candidate;
       } catch (err) {
+        if (err.status === 429) throw err;
         if (err.status === 401 || err.status === 403) denied = err;
       }
     }

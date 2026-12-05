@@ -1,12 +1,22 @@
 # Handoff: Aurora TV OS
 
-_Last updated 2026-12-05 for Aurora 2.1b_
+_Last updated 2026-12-05 for Aurora 2.1.1_
 
 This file tells whoever picks this up next (a person or an AI session) where things stand.
 **Read [RULES.md](RULES.md) first.** For current status, see [TASKS.md](TASKS.md). For how the parts
 fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [README.md](README.md).
 
 ## Where things stand (latest first)
+
+* **2.1.1 was verified in the installed LG C4 player and webOS emulator.** Both Overgeared episodes and Black Clover S2E6
+  and S2E7 played with Japanese and English. The C4 exposed the active `jpn` and `eng` tracks, and native TV screenshots
+  captured the decoded video. The TV passed pointer seeking, both skip buttons during playback, Green and Back.
+  All three packages are deployed, and 49 Node tests passed on the C4 and in the emulator. The original idle setting and HDMI 3
+  were restored. [Evidence and screenshots](docs/verification/2.1.1.md)
+* **Why the earlier checks missed the failures.** The anime request omitted `audio=dual` and `server=all`, and a Japanese-only
+  API source could win over the bilingual anime provider. Direct HLS failed on the physical C4. The local HLS relay now supplies
+  native media routes, and the player prefers a bilingual source. The seek code also cancelled on LG's premature pointer-capture
+  release and accepted stale native seek acknowledgements. Both are handled in 2.1.1. The installer refreshes the staged Home copy.
 
 * **Aurora 2.1b restores the reported anime streams.** The installed webOS emulator played Overgeared S1E1 and S1E2
   and Black Clover S2E6 and S2E7. Watched supplied Japanese AAC audio in all four checked streams. The English dub exists
