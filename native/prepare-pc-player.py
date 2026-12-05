@@ -43,6 +43,21 @@ for localized in (root / 'pkg/resources').glob('*/appinfo.json'):
 
 edit('rust-modules/base/src/paths.rs',
      '    if app_id == STABLE_APP_ID {\n        return PathBuf::from(DEFAULT_RUNTIME_DIR);\n    }\n', '')
+edit('Makefile', 'RUNDIR       = $(if $(filter stable,$(FLAVOR)),/tmp,/tmp/$(APPID))', 'RUNDIR       = /tmp/$(APPID)')
+edit('rust-modules/base/src/paths.rs', 'std::path::Path::new("/tmp")',
+     'std::path::Path::new("/tmp/com.aurora.pcplayer")', count=4)
+flavor = root / 'ci/flavor.py'
+text = flavor.read_text(encoding='utf-8')
+start = text.index('    mk_rundir = re.search(')
+end = text.index('\n    print()', start)
+text = text[:start] + '''    check("RUNDIR       = /tmp/$(APPID)" in mk,
+          "every PC player install has an app-specific runtime root")
+    check('const DEFAULT_RUNTIME_DIR: &str = "/tmp"' in rust
+          and "if app_id == STABLE_APP_ID {" not in rust
+          and "Path::new(DEFAULT_RUNTIME_DIR).join(app_id)" in rust,
+          "Rust and Makefile use the same app-specific runtime rule")
+''' + text[end:]
+flavor.write_text(text, encoding='utf-8', newline='\n')
 
 edit('rust-modules/plex/src/plex/session.rs',
      '#[serde(rename = "small")]\n    Small,\n    #[default]\n    #[serde(rename = "medium")]',
@@ -51,6 +66,21 @@ edit('rust-modules/plex/src/plex/session.rs',
      'Self::LADDER.get(i as usize).copied().unwrap_or(SubtitleSize::Medium)',
      'Self::LADDER.get(i as usize).copied().unwrap_or(SubtitleSize::Small)')
 edit('rust-modules/plex/src/plex/session/prefs.rs', 'return Ok(SubtitleSize::Medium);', 'return Ok(SubtitleSize::Small);')
+edit('rust-modules/plex/src/plex/session/v0.rs', 'subtitle_size: SubtitleSize::Medium,', 'subtitle_size: SubtitleSize::Small,')
+
+# Update only default/invalid-value assertions. Explicit Medium choices retain their meaning.
+for name, numbers in {
+    'rust-modules/plex/src/plex/session/prefs_characterisation_tests.rs': [409],
+    'rust-modules/plex/src/plex/session/prefs/profile_prefs_tests.rs': [142, 174, 213, 216, 482, 492],
+    'rust-modules/media/src/route/decision_prefs_characterisation_tests.rs': [814],
+}.items():
+    file = root / name
+    lines = file.read_text(encoding='utf-8').splitlines()
+    for number in numbers:
+        if 'SubtitleSize::Medium' not in lines[number - 1]:
+            raise SystemExit('Subtitle default assertion context changed: ' + name + ':' + str(number))
+        lines[number - 1] = lines[number - 1].replace('SubtitleSize::Medium', 'SubtitleSize::Small')
+    file.write_text('\n'.join(lines) + '\n', encoding='utf-8')
 edit('rust-modules/screens/src/login.rs',
      '_ => self.draw_working(f, p, &env, plx_os::i18n::msg::browse_login_connecting(), focus),',
      '_ => self.draw_working(f, p, &env, "", focus),')

@@ -19,6 +19,15 @@ jobs:
           persist-credentials: false
       - name: Prepare isolated identity and native settings link
         run: python3 aurora/native/prepare-pc-player.py pc-player
+      - name: Verify native identity rules
+        working-directory: pc-player
+        run: python3 ci/flavor.py --selftest
+      - name: Commit the exact prepared native tree for verification
+        working-directory: pc-player
+        run: |
+          PIN_DATE=$(git show -s --format=%cI HEAD)
+          git add -u
+          GIT_AUTHOR_DATE="$PIN_DATE" GIT_COMMITTER_DATE="$PIN_DATE" git -c user.name=Aurora -c user.email=build@localhost commit -m 'Build isolated Aurora PC player'
       - name: Install native toolchain
         working-directory: pc-player
         run: make setup-env
@@ -32,6 +41,9 @@ jobs:
       - name: Build complete native client
         working-directory: pc-player
         run: make -j3 FLAVOR=stable RELEASE=1 PLX_SENTRY_DSN= PLX_POSTHOG_KEY= PLX_SENTRY_DSN_DEV= PLX_POSTHOG_KEY_DEV= ipk
+      - name: Verify native logic and shared player regressions
+        working-directory: pc-player
+        run: make check
       - name: Preserve corresponding source
         run: |
           cd pc-player
