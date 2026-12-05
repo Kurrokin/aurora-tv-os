@@ -6,7 +6,9 @@ const https = require('https');
 const SITE = 'https://watched.cx';
 const API = SITE + '/api/tvapp/v1';
 const CATEGORIES = { tv: 'shows', movie: 'movies', anime: 'anime' };
-const TEXT_HOSTS = new Set(['watched.cx', 'm.voltality.xyz']);
+const BOX_HOSTS = ['m.voltality.xyz', 'm.brightside.rest'];
+const TEXT_HOSTS = new Set(['watched.cx', ...BOX_HOSTS]);
+const BOX_MOUNTS = { kitsune: 'k', trojan: 't', margiela: 'g', astra: 'a', onyx: 'o' };
 
 function integer(value, min) {
   return Number.isSafeInteger(value) && value >= min;
@@ -29,13 +31,57 @@ function playback(stream, servers, selected) {
   if (!stream || stream.placeholder || stream.unavailable) return { sources: [], servers };
   const server = selected || stream.server;
   const variants = (stream.sources || []).map(s => ({ url: httpsUrl(s.url), quality: s.quality || 'Original',
-    server: server || s.server || '' })).filter(s => s.url);
+    server: server || s.server || '', ...(s.kind ? { kind: s.kind } : {}) })).filter(s => s.url);
   const subtitles = (stream.subtitles || []).map(t => ({ id: String(t.id), label: t.label,
     language: t.language, url: httpsUrl(t.url) })).filter(t => t.url);
   const audio = (stream.audio || []).filter(t => integer(t.index, 0)).map(t => ({
     index: t.index, label: t.label || t.language, language: t.language }));
   return { sources: variants.map(s => s.url), variants: variants, subtitles: subtitles, audio: audio,
     defaultAudio: stream.defaultAudio, server, servers };
+}
+
+function boxRoute(access, id) {
+  if (!Object.hasOwn(BOX_MOUNTS, id)) return null;
+  const route = access?.routes?.[id], mount = BOX_MOUNTS[id];
+  const boxes = route?.boxes ?? access?.boxes;
+  if (!route || (route.mount != null && route.mount !== mount) || !Array.isArray(boxes) ||
+    !BOX_HOSTS.some(host => boxes.includes(host)) ||
+    !/^\/v1(?:\/[a-z\d_-]+)+$/i.test(route.path || '') ||
+    !/^[a-z\d_.-]{1,4096}$/i.test(route.ticket || '')) return null;
+  if (Number.isFinite(access.expiresAt) && access.expiresAt <= Date.now()) return null;
+  // Watched's web client publishes both host families. Older TV responses still advertise Voltality.
+  return BOX_HOSTS.slice().sort((a, b) => Number(boxes.includes(b)) - Number(boxes.includes(a))).map(host => {
+    const base = 'https://' + host + '/' + mount;
+    const url = new URL(base + route.path);
+    url.searchParams.set('ticket', route.ticket);
+    return { base, url: url.href };
+  });
+}
+
+function boxMediaUrl(value, base) {
+  if (typeof value !== 'string') return '';
+  if (!/^\/(?![\/\\])/.test(value)) return httpsUrl(value);
+  const resolved = httpsUrl(base + value);
+  return resolved.startsWith(base + '/') ? resolved : '';
+}
+
+function boxStream(response, base) {
+  if (!response?.ok || !Array.isArray(response.streams)) return null;
+  const sources = [], subtitles = [], seen = new Set();
+  for (const stream of response.streams) {
+    const url = boxMediaUrl(stream?.url, base);
+    if (!url || seen.has(url)) continue;
+    seen.add(url);
+    sources.push({ url, kind: stream.kind, quality: stream.quality ||
+      (sources.length ? 'Source ' + (sources.length + 1) : stream.kind === 'hls' ? 'Auto' : 'Original') });
+    for (const caption of Array.isArray(stream.captions) ? stream.captions : []) {
+      const url = boxMediaUrl(caption?.url, base);
+      const language = caption?.language, label = caption?.label || caption?.name || language;
+      if (!url || !label || subtitles.some(item => item.label === label && item.language === language)) continue;
+      subtitles.push({ id: String(subtitles.length + 1), label, language, url });
+    }
+  }
+  return { sources, subtitles };
 }
 
 module.exports = function (base) {
@@ -92,8 +138,15 @@ module.exports = function (base) {
   async function resolvePlayback(target, preferred) {
     const deadline = Date.now() + 21000;
     const initial = await request('/play', target, 6000);
-    const servers = (initial.servers || []).filter(s => s && typeof s.name === 'string' &&
-      /^[a-z0-9-]{1,32}$/i.test(s.id || '') && (!s.resolver || s.resolver === 'api'))
+    const offered = (initial.servers || []).filter(s => s && typeof s.name === 'string' &&
+      /^[a-z0-9-]{1,32}$/i.test(s.id || ''));
+    const apiServers = offered.filter(s => !s.resolver || s.resolver === 'api');
+    const boxed = new Map();
+    for (const server of offered.filter(s => s.resolver === 'box')) {
+      const route = boxRoute(initial.access, server.id);
+      if (route) boxed.set(server.id, route);
+    }
+    const servers = apiServers.concat(offered.filter(s => boxed.has(s.id)))
       .map(s => ({ id: s.id, name: s.name, online: s.online !== false }));
     const direct = playback(initial.stream, servers);
     if (!preferred && direct.sources.length) return direct;
@@ -103,8 +156,25 @@ module.exports = function (base) {
       const timeLeft = deadline - Date.now();
       if (timeLeft < 500) break;
       try {
-        const response = await request('/server', { ...target, server: server.id }, Math.min(8000, timeLeft));
-        const candidate = playback(response.stream, servers, server.id);
+        const timeout = Math.min(8000, timeLeft);
+        const routes = boxed.get(server.id);
+        let stream;
+        if (routes) {
+          const until = Date.now() + timeout;
+          for (const [index, route] of routes.entries()) {
+            const timeLeft = until - Date.now();
+            if (timeLeft < 400) break;
+            try {
+              const wait = index === 0 ? Math.min(2500, timeLeft) : timeLeft;
+              stream = boxStream(JSON.parse(await download(route.url, { Accept: 'application/json' }, null, wait)), route.base);
+              if (stream?.sources.length) break;
+            } catch (err) {
+              // An explicit rejection is authoritative for the issued ticket.
+              if (err.status === 401 || err.status === 403) throw err;
+            }
+          }
+        } else stream = (await request('/server', { ...target, server: server.id }, timeout)).stream;
+        const candidate = playback(stream, servers, server.id);
         if (candidate.sources.length) return candidate;
       } catch (err) {
         if (err.status === 401 || err.status === 403) denied = err;

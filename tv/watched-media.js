@@ -2,6 +2,7 @@
 const { randomBytes } = require('node:crypto');
 const { Readable } = require('node:stream');
 const { pipeline } = require('node:stream/promises');
+const audioRenditions = require('./watched-hls');
 
 const HOSTS = new Set(['docker.surf', 'manifest.casa']);
 const ROUTE = '/watched-media/';
@@ -29,14 +30,31 @@ function requestedRange(value, size) {
 module.exports = function createWatchedMedia(fetchMedia = fetch) {
   const entries = new Map();
 
+  function remember(entry, extension) {
+    const token = randomBytes(18).toString('hex');
+    entries.set(token, { ...entry, extension, expires: Date.now() + TTL });
+    if (entries.size > 256) entries.delete(entries.keys().next().value);
+    return ROUTE + token + extension;
+  }
+
   function register(source) {
     if (!URL.canParse(source)) return '';
     const url = new URL(source);
     if (url.protocol !== 'https:' || url.port || url.username || url.password || !HOSTS.has(url.hostname)) return '';
-    const token = randomBytes(18).toString('hex');
-    entries.set(token, { url: url.href, expires: Date.now() + TTL });
-    if (entries.size > 256) entries.delete(entries.keys().next().value);
-    return ROUTE + token + '.mp4';
+    return remember({ url: url.href }, '.mp4');
+  }
+
+  async function attach(variants, origin) {
+    await Promise.all(variants.map(async source => {
+      if (source.kind === 'hls') {
+        const tracks = await audioRenditions(source.url, fetchMedia);
+        if (tracks.length) source.audioRenditions = tracks.map(({ manifest, ...track }) => ({ ...track,
+          ...(manifest && { url: origin + remember({ manifest }, '.m3u8') }) }));
+      } else {
+        const route = register(source.url);
+        if (route) source.seekUrl = origin + route;
+      }
+    }));
   }
 
   async function request(entry, start, end, signal) {
@@ -71,15 +89,23 @@ module.exports = function createWatchedMedia(fetchMedia = fetch) {
   }
 
   async function serve(req, res, pathname) {
-    const token = /^\/watched-media\/([a-f0-9]{36})\.mp4$/.exec(pathname)?.[1];
+    const route = /^\/watched-media\/([a-f0-9]{36})(\.mp4|\.m3u8)$/.exec(pathname);
+    const token = route?.[1];
     const entry = entries.get(token);
     if (!entry || entry.expires < Date.now()) {
       entries.delete(token);
       res.writeHead(404).end();
       return;
     }
+    if (entry.extension !== route[2]) { res.writeHead(404).end(); return; }
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       res.writeHead(405, { Allow: 'GET, HEAD' }).end();
+      return;
+    }
+    if (entry.manifest) {
+      res.writeHead(200, { 'Content-Type': 'application/vnd.apple.mpegurl', 'Content-Length': Buffer.byteLength(entry.manifest),
+        'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
+      res.end(req.method === 'HEAD' ? undefined : entry.manifest);
       return;
     }
     const controller = new AbortController();
@@ -114,5 +140,5 @@ module.exports = function createWatchedMedia(fetchMedia = fetch) {
     }
   }
 
-  return { register, serve };
+  return { register, attach, serve };
 };

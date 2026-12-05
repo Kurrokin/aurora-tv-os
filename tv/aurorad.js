@@ -1463,10 +1463,7 @@ const server = http.createServer(async function (req, res) {
       const action = u.pathname.slice('/watched/'.length);
       const out = await watched(action, body);
       if (action === 'play' && out[1].variants) {
-        out[1].variants.forEach(source => {
-          const route = watchedMedia.register(source.url);
-          if (route) source.seekUrl = 'http://127.0.0.1:' + cfg.port + route;
-        });
+        await watchedMedia.attach(out[1].variants, 'http://127.0.0.1:' + cfg.port);
       }
       return send(res, out[0], out[1]);
     }
