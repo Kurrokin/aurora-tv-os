@@ -16,6 +16,7 @@ jobs:
           repository: plyn-tv/plyn
           ref: f1fdf6bc63ecc8091d2cd359b6ffa39b066948a7
           path: pc-player
+          fetch-depth: 0
           persist-credentials: false
       - name: Prepare isolated identity and native settings link
         run: python3 aurora/native/prepare-pc-player.py pc-player
