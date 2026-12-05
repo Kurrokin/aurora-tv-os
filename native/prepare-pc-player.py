@@ -21,7 +21,7 @@ for name in subprocess.check_output(['git', 'ls-files'], cwd=root, text=True).sp
         text = file.read_text(encoding='utf-8')
     except UnicodeError:
         continue
-    changed = text.replace('com.beb.plxnative', 'com.aurora.pcplayer').replace('plxstate.', 'aurorapcstate.')
+    changed = text.replace('com.beb.plxnative', 'com.aurora.pcplayer').replace('plxstate.', 'apcstate.')
     if changed != text:
         file.write_text(changed, encoding='utf-8', newline='\n')
 
