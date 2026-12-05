@@ -93,11 +93,10 @@ test('keeps adaptive playback and lets webOS open an individual advertised HLS a
   const response = await fetch(en.url);
   assert.equal(response.headers.get('content-type'), 'application/vnd.apple.mpegurl');
   const text = await response.text();
-  assert.match(text, /LANGUAGE="eng",URI="https:\/\/m\.brightside\.rest\/k\/en\/index\.m3u8",DEFAULT=YES,AUTOSELECT=YES/);
+  assert.match(text, /LANGUAGE="eng",URI="\/watched-media\/[a-f0-9]{36}\/[a-zA-Z0-9_-]+\.m3u8",DEFAULT=YES,AUTOSELECT=YES/);
   assert.doesNotMatch(text, /LANGUAGE="jpn"/);
-  assert.match(text, /https:\/\/m\.brightside\.rest\/k\/hi\.m3u8/);
-  assert.match(text, /https:\/\/m\.brightside\.rest\/k\/low\.m3u8/);
-  assert.match(text, /URI="https:\/\/m\.brightside\.rest\/captions\.m3u8"/);
+  assert.equal((text.match(/^\/watched-media\/[a-f0-9]{36}\/[a-zA-Z0-9_-]+\.m3u8$/gm)||[]).length,2);
+  assert.match(text, /TYPE=SUBTITLES[^\n]*URI="\/watched-media\/[a-f0-9]{36}\/[a-zA-Z0-9_-]+\.m3u8"/);
   assert.equal((await fetch(en.url.replace(/\.m3u8$/, '.mp4'))).status, 404);
 });
 
@@ -113,4 +112,54 @@ test('retains the direct HLS stream when an alternate audio playlist cannot be s
   ]);
   assert.equal(source.url, 'https://m.brightside.rest/k/master');
   assert.equal(source.seekUrl, undefined);
+});
+
+test('relays HLS playlists, AES keys and provider segments with native webOS media types', async t => {
+  const encrypted = Buffer.from([7, 2, 4, 9, 3, 1]);
+  const key = Buffer.alloc(16, 3);
+  const media = createMedia(async url => {
+    if (url === 'https://m.brightside.rest/k/master') return new Response('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000000\n/m/video\n');
+    if (url === 'https://m.brightside.rest/m/video') return new Response('#EXTM3U\n#EXT-X-TARGETDURATION:6\n' +
+      '#EXT-X-KEY:METHOD=AES-128,URI="/m/key"\n#EXTINF:6,\n/m/segment.png\n#EXT-X-ENDLIST\n');
+    if (url === 'https://m.brightside.rest/m/key') return new Response(key);
+    assert.equal(url,'https://m.brightside.rest/m/segment.png');
+    return new Response(encrypted, {headers:{'Content-Type':'application/octet-stream','Content-Length':encrypted.length}});
+  });
+  const server = http.createServer((req,res)=>media.serve(req,res,req.url));
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>server.close());
+  const origin = 'http://127.0.0.1:'+server.address().port;
+  const source = {kind:'hls',url:'https://m.brightside.rest/k/master'};
+  await media.attach([source],origin);
+  const master = await fetch(source.hlsUrl).then(r=>r.text());
+  const child = master.split('\n').find(line=>line.startsWith('/watched-media/'));
+  const playlist = await fetch(origin+child).then(r=>r.text());
+  const keyPath = /URI="([^"]+)"/.exec(playlist)[1];
+  assert.match(keyPath,/\.key$/);
+  assert.deepEqual(Buffer.from(await fetch(origin+keyPath).then(r=>r.arrayBuffer())),key);
+  const segmentPath = playlist.split('\n').find(line=>line.startsWith('/watched-media/'));
+  assert.match(segmentPath,/\.ts$/);
+  const result = await fetch(origin+segmentPath);
+  assert.equal(result.headers.get('content-type'),'video/mp2t');
+  assert.deepEqual(Buffer.from(await result.arrayBuffer()),encrypted);
+});
+
+test('large HLS playlists preserve the playback capability for later audio changes', async t => {
+  const master='#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1000000\nlarge.m3u8\n';
+  const large='#EXTM3U\n#EXT-X-TARGETDURATION:6\n'+Array.from({length:5000},(_,i)=>'#EXTINF:6,\nsegment-'+i+'.png\n').join('')+'#EXT-X-ENDLIST\n';
+  const media=createMedia(async url=>new Response(url.endsWith('/master')?master:large));
+  const server=http.createServer((req,res)=>media.serve(req,res,req.url));
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  t.after(()=>server.close());
+  const origin='http://127.0.0.1:'+server.address().port;
+  const source={kind:'hls',url:'https://m.brightside.rest/k/master'};
+  await media.attach([source],origin);
+  const text=await fetch(source.hlsUrl).then(r=>r.text());
+  const child=text.split('\n').find(line=>line.startsWith('/watched-media/'));
+  const playlist=await fetch(origin+child).then(r=>r.text());
+  assert.equal((playlist.match(/#EXTINF:/g)||[]).length,5000);
+  assert.equal((await fetch(source.hlsUrl)).status,200);
+  const forbidden=Buffer.from('https://example.org/private').toString('base64url');
+  const invalid=child.replace(/\/[^/]+\.m3u8$/,'/'+forbidden+'.m3u8');
+  assert.equal((await fetch(origin+invalid)).status,404);
 });

@@ -237,10 +237,12 @@ API schema. If it returns no playable source, Aurora tries the advertised online
 resolve signed routes on Watched's provider host. It uses the route ticket for that request and resolves relative stream
 and caption URLs under the provider mount before returning them. Older TV responses can still advertise Voltality.
 Aurora can use the replacement Brightside host for the same signed route after a transport or availability failure.
-`tv/watched-hls.js` reads the language renditions from approved HLS masters. HLS plays directly until a language
-selection calls for a pinned rendition. The loopback master for that rendition keeps the quality variants that offer it
-and preserves subtitle declarations. It points to the provider's media playlists. The player reopens it at the current
-playback position. For Watched MP4 providers, the
+Kitsune requests include `audio=dual` and `server=all`, and anime provider routes take priority over API file sources.
+`tv/watched-hls.js` reads the language renditions from approved HLS masters. The player prefers the source with the most
+language options. `tv/watched-media.js` relays provider HLS through local playlist, segment and key routes with explicit
+media types. Child requests share the parent playback capability and retain the encrypted media bytes. Playlist size
+and upstream timeouts are bounded. Language selection uses a master that keeps quality variants offering the selected
+language and preserves subtitle declarations. The player reopens it at the current playback position. For Watched MP4 providers, the
 video element receives an optional loopback media URL. The backend registers only
 resolved provider URLs. It reads the complete file size from a byte-range response and streams the requested bytes with
 explicit length and range headers. A provider that caps a response at a smaller range is read in successive ranges.
@@ -254,6 +256,8 @@ fail, the player can try another advertised online server and carries the curren
 The service uses the same HTTPS client as the launcher. The video element streams media directly. The shared player uses
 the full duration for on-demand seeking and the current seekable ranges for live streams. From 2.0.2, the timeline
 captures the pointer and updates the preview as it moves. Releasing commits one seek, and cancelling restores the actual position.
+The player follows window pointer events through release, including when LG's range control drops pointer capture.
+If the native player acknowledges a stale position, the pending seek is retried up to three times.
 An explicit hide with Green survives playback recovery. The player only writes timeline and label
 values when they change. The transport row uses adjacent buttons for remote focus. A sustained stall can
 switch to an untried source at the current position. The player keeps the active source when it has no alternative.

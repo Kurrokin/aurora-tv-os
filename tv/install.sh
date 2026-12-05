@@ -150,7 +150,7 @@ chmod +x /var/lib/webosbrew/init.d/aurora
 
 # Install the launcher, overlay and Watched entry point.
 # A consolidated installation keeps Aurora directly under the Home identity.
-if [ -f "$BASE/home-standalone" ] && [ "$INDEPENDENT" = 0 ]; then
+if [ -f "$BASE/home-standalone" ]; then
   cp -r "$SRC/app/." "$BASE/home-app/"
   node - "$BASE" <<'NODE'
 const fs = require('fs'), base = process.argv[2];
@@ -218,10 +218,9 @@ if (!/^[a-f0-9]{64}$/.test(key || '')) {
   fs.writeFileSync(keyFile, key, { mode: 0o600 });
 }
 fs.chmodSync(keyFile, 0o600);
-const app = process.argv[3] === '0' && fs.existsSync(path.join(process.argv[2], 'home-standalone')) ?
-  path.join(process.argv[2], 'home-app', 'app-local.js') : '/media/developer/apps/usr/palm/applications/com.aurora.launcher/app-local.js';
 const keySource = 'window.auroraLocalKey = ' + JSON.stringify(key) + ';\n';
-fs.writeFileSync(app, keySource);
+const launchers = ['/media/developer/apps/usr/palm/applications/com.aurora.launcher', path.join(process.argv[2], 'home-app')];
+for (const app of launchers) if (fs.existsSync(path.join(app, 'index.html'))) fs.writeFileSync(path.join(app, 'app-local.js'), keySource);
 const overlay = '/media/developer/apps/usr/palm/applications/com.aurora.cc/app-local.js';
 if (fs.existsSync(path.dirname(overlay))) fs.writeFileSync(overlay, keySource);
 NODE

@@ -292,6 +292,7 @@
     timeline.setAttribute('aria-label', 'Playback position');
     var source, stream = {}, variants = [], loading = false, resolving = false, failed = false, closed = false;
     var timer, startTimer, seekTimer, bufferTimer, pendingPosition = null, lastActivity = 0;
+    var seekAttempts = 0;
     var scrubPointer = null, scrubBounds, controlsHiddenByGreen = false;
     var fallback = [], previous, seekTo = 0, autoplay = true, captionRequest = 0, usingSeekUrl = false;
     var lastPosition = 0, lastPaint = 0, lastPointer = 0, opened = 0, attempted = new Set();
@@ -381,6 +382,16 @@
       clearTimeout(seekTimer);
       pendingPosition = null;
     }
+    function commitSeek() {
+      if (pendingPosition === null) return;
+      clearTimeout(seekTimer);
+      seekAttempts++;
+      try { video.currentTime = pendingPosition; } catch (_) { clearSeek(); return; }
+      seekTimer = setTimeout(function () {
+        if (pendingPosition !== null && Math.abs(video.currentTime - pendingPosition) > 1.5 && seekAttempts < 3) commitSeek();
+        else { clearSeek(); paint(); }
+      }, 1200);
+    }
     function seekPosition(position) {
       if (video.readyState && isFinite(position)) {
         var ranges = video.seekable;
@@ -399,8 +410,8 @@
         }
         try {
           clearSeek(); pendingPosition = position;
-          video.currentTime = position;
-          seekTimer = setTimeout(function () { clearSeek(); paint(); }, 2000);
+          seekAttempts = 0;
+          commitSeek();
         } catch (_) { clearSeek(); }
       }
       reveal(true);
@@ -432,8 +443,8 @@
       activeRendition = (source.audioRenditions || []).find(function (item) {
         return item.url && audioKey(item.language, item.label) === audioPreference;
       });
-      usingSeekUrl = !direct && !activeRendition && !!source.seekUrl;
-      video.src = activeRendition ? activeRendition.url : usingSeekUrl ? source.seekUrl : source.url;
+      usingSeekUrl = !direct && !activeRendition && !!(source.hlsUrl || source.seekUrl);
+      video.src = activeRendition ? activeRendition.url : usingSeekUrl ? source.hlsUrl || source.seekUrl : source.url;
       if (autoplay) start(); else video.load();
       startTimer = setTimeout(nextSource, 20000);
     }
@@ -497,7 +508,10 @@
         if (source && (source.server || stream.server) !== nextServer) caption('');
         stream = result;
         stream.variants = variants = options;
-        var initial = variants.find(function (item) { return /^(auto|adaptive)$/i.test(item.quality); }) || variants[0];
+        var initial = variants.slice().sort(function (a, b) {
+          return (b.audioRenditions || []).length - (a.audioRenditions || []).length ||
+            Number(/^(auto|adaptive)$/i.test(b.quality)) - Number(/^(auto|adaptive)$/i.test(a.quality));
+        })[0];
         attempted.clear();
         fallback = variants.filter(function (item) { return item.url !== initial.url; });
         openSource(initial, at, paused);
@@ -669,6 +683,10 @@
     video.onpause = function () { clearBuffer(); reveal(); };
     video.onseeked = function () {
       if (pendingPosition === null || Math.abs(video.currentTime - pendingPosition) < 1.5) clearSeek();
+      else if (seekAttempts < 3) {
+        clearTimeout(seekTimer);
+        seekTimer = setTimeout(commitSeek, 100);
+      }
       paint();
     };
     video.ontimeupdate = function () {
@@ -704,7 +722,6 @@
     timeline.onchange = function () {
       if (scrubPointer === null) seekPosition(Number(timeline.value));
     };
-    timeline.onlostpointercapture = endScrub;
     window.addEventListener('pointermove', updateScrub);
     window.addEventListener('pointerup', endScrub);
     window.addEventListener('pointercancel', endScrub);

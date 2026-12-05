@@ -5,6 +5,7 @@ const { pipeline } = require('node:stream/promises');
 const audioRenditions = require('./watched-hls');
 
 const HOSTS = new Set(['docker.surf', 'manifest.casa']);
+const HLS_HOSTS = new Set(['m.voltality.xyz', 'm.brightside.rest']);
 const ROUTE = '/watched-media/';
 const TTL = 12 * 60 * 60 * 1000;
 
@@ -29,12 +30,47 @@ function requestedRange(value, size) {
 
 module.exports = function createWatchedMedia(fetchMedia = fetch) {
   const entries = new Map();
+  const playlists = new Map();
 
   function remember(entry, extension) {
     const token = randomBytes(18).toString('hex');
     entries.set(token, { ...entry, extension, expires: Date.now() + TTL });
-    if (entries.size > 256) entries.delete(entries.keys().next().value);
+    if (entries.size > 4096) entries.delete(entries.keys().next().value);
     return ROUTE + token + extension;
+  }
+
+  function hlsRoute(value, base, extension) {
+    const url = new URL(value, base);
+    if (url.protocol !== 'https:' || url.port || url.username || url.password || !HLS_HOSTS.has(url.hostname))
+      throw new Error('Unexpected HLS media host');
+    const key = extension + url.href;
+    const previous = playlists.get(key);
+    if (previous && entries.get(previous.token)?.expires > Date.now()) return previous.route;
+    const route = remember({ url: url.href, hls: true }, extension);
+    playlists.set(key, { route, token: route.slice(ROUTE.length, -extension.length) });
+    if (playlists.size > 4096) playlists.delete(playlists.keys().next().value);
+    return route;
+  }
+
+  function relayPlaylist(text, base, token) {
+    let variant = false;
+    function route(value, extension) {
+      const url = new URL(value, base);
+      if (url.protocol !== 'https:' || url.port || url.username || url.password || !HLS_HOSTS.has(url.hostname))
+        throw new Error('Unexpected HLS media host');
+      return ROUTE + token + '/' + Buffer.from(url.href).toString('base64url') + extension;
+    }
+    return text.split(/\r?\n/).map(line => {
+      if (line.startsWith('#EXT-X-STREAM-INF:')) variant = true;
+      if (line && !line.startsWith('#')) {
+        const result = route(line, variant ? '.m3u8' : '.ts');
+        variant = false;
+        return result;
+      }
+      const extension = /^#EXT-X-(?:SESSION-)?KEY:/.test(line) ? '.key' :
+        line.startsWith('#EXT-X-MAP:') ? '.mp4' : line.startsWith('#EXT-X-MEDIA:') ? '.m3u8' : '.ts';
+      return line.replace(/\bURI="([^"]+)"/g, (_, value) => 'URI="' + route(value, extension) + '"');
+    }).join('\n');
   }
 
   function register(source) {
@@ -47,6 +83,7 @@ module.exports = function createWatchedMedia(fetchMedia = fetch) {
   async function attach(variants, origin) {
     await Promise.all(variants.map(async source => {
       if (source.kind === 'hls') {
+        if (HLS_HOSTS.has(new URL(source.url).hostname)) source.hlsUrl = origin + hlsRoute(source.url, undefined, '.m3u8');
         const tracks = await audioRenditions(source.url, fetchMedia);
         if (tracks.length) source.audioRenditions = tracks.map(({ manifest, ...track }) => ({ ...track,
           ...(manifest && { url: origin + remember({ manifest }, '.m3u8') }) }));
@@ -89,28 +126,73 @@ module.exports = function createWatchedMedia(fetchMedia = fetch) {
   }
 
   async function serve(req, res, pathname) {
-    const route = /^\/watched-media\/([a-f0-9]{36})(\.mp4|\.m3u8)$/.exec(pathname);
+    const route = /^\/watched-media\/([a-f0-9]{36})(?:\/([a-z\d_-]{1,16384}))?(\.mp4|\.m3u8|\.ts|\.key)$/i.exec(pathname);
     const token = route?.[1];
-    const entry = entries.get(token);
+    let entry = entries.get(token);
     if (!entry || entry.expires < Date.now()) {
       entries.delete(token);
       res.writeHead(404).end();
       return;
     }
-    if (entry.extension !== route[2]) { res.writeHead(404).end(); return; }
+    if (route[2]) {
+      const url = Buffer.from(route[2], 'base64url').toString('utf8');
+      if ((!entry.hls && !entry.manifest) || !URL.canParse(url)) { res.writeHead(404).end(); return; }
+      const target = new URL(url);
+      if (target.protocol !== 'https:' || target.port || target.username || target.password || !HLS_HOSTS.has(target.hostname)) {
+        res.writeHead(404).end(); return;
+      }
+      entry = { ...entry, manifest: null, hls: true, url: target.href, extension: route[3] };
+    } else if (entry.extension !== route[3]) { res.writeHead(404).end(); return; }
     if (req.method !== 'GET' && req.method !== 'HEAD') {
       res.writeHead(405, { Allow: 'GET, HEAD' }).end();
       return;
     }
     if (entry.manifest) {
-      res.writeHead(200, { 'Content-Type': 'application/vnd.apple.mpegurl', 'Content-Length': Buffer.byteLength(entry.manifest),
+      const manifest = relayPlaylist(entry.manifest, undefined, token);
+      res.writeHead(200, { 'Content-Type': 'application/vnd.apple.mpegurl', 'Content-Length': Buffer.byteLength(manifest),
         'Cache-Control': 'no-store', 'Access-Control-Allow-Origin': '*' });
-      res.end(req.method === 'HEAD' ? undefined : entry.manifest);
+      res.end(req.method === 'HEAD' ? undefined : manifest);
       return;
     }
     const controller = new AbortController();
     res.once('close', () => controller.abort());
     try {
+      if (entry.hls) {
+        const response = await fetchMedia(entry.url, { redirect: 'error', signal: AbortSignal.any([
+          controller.signal, AbortSignal.timeout(15000)
+        ]), headers: { 'Accept-Encoding': 'identity', ...(req.headers.range ? { Range: req.headers.range } : {}) } });
+        if (!response.ok || !response.body) {
+          await response.body?.cancel();
+          res.writeHead(response.status === 404 ? 404 : 502).end();
+          return;
+        }
+        const headers = { 'Access-Control-Allow-Origin': '*', 'Cache-Control': 'no-store' };
+        if (entry.extension === '.m3u8') {
+          const chunks = [];
+          let size = 0;
+          for await (const chunk of response.body) {
+            size += chunk.length;
+            if (size > 512 * 1024) throw new Error('HLS playlist too large');
+            chunks.push(chunk);
+          }
+          const text = Buffer.concat(chunks).toString('utf8');
+          if (!text.startsWith('#EXTM3U')) throw new Error('Invalid HLS playlist');
+          const manifest = relayPlaylist(text, entry.url, token);
+          res.writeHead(200, { ...headers, 'Content-Type': 'application/vnd.apple.mpegurl', 'Content-Length': Buffer.byteLength(manifest) });
+          res.end(req.method === 'HEAD' ? undefined : manifest);
+        } else {
+          headers['Content-Type'] = entry.extension === '.key' ? 'application/octet-stream' :
+            entry.extension === '.mp4' ? 'video/mp4' : 'video/mp2t';
+          for (const name of ['content-length', 'content-range', 'accept-ranges']) {
+            const value = response.headers.get(name);
+            if (value) headers[name] = value;
+          }
+          res.writeHead(response.status, headers);
+          if (req.method === 'HEAD') { await response.body.cancel(); res.end(); }
+          else await pipeline(Readable.fromWeb(response.body), res);
+        }
+        return;
+      }
       if (!entry.size) {
         const probe = await request(entry, 0, 0, AbortSignal.any([controller.signal, AbortSignal.timeout(8000)]));
         entry.size = probe.size;
