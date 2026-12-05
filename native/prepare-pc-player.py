@@ -37,6 +37,9 @@ info = json.loads(manifest.read_text())
 info.update(title='PC player', vendor='Aurora', noSplashOnLaunch=True, spinnerOnLaunch=False)
 manifest.write_text(json.dumps(info, indent=2) + '\n')
 
+edit('rust-modules/base/src/paths.rs',
+     '    if app_id == STABLE_APP_ID {\n        return PathBuf::from(DEFAULT_RUNTIME_DIR);\n    }\n', '')
+
 edit('rust-modules/plex/src/plex/session.rs',
      '#[serde(rename = "small")]\n    Small,\n    #[default]\n    #[serde(rename = "medium")]',
      '#[default]\n    #[serde(rename = "small")]\n    Small,\n    #[serde(rename = "medium")]')
@@ -55,11 +58,14 @@ edit(file, '    let Some(plex) = v.get("parameters").and_then(|p| p.get("plex"))
      '        return Parsed::Settings;\n    }\n'
      '    let Some(plex) = v.get("parameters").and_then(|p| p.get("plex")) else {')
 edit(file, '    pub(crate) leaves_playback: bool,', '    pub(crate) leaves_playback: bool,\n    pub(crate) open_settings: bool,')
+edit(file, '    pub(crate) surface_up: bool,', '    pub(crate) surface_up: bool,\n    pub(crate) settings_up: bool,')
+edit(file, '        surface_up: pages.surface_up(),', '        surface_up: pages.surface_up(),\n        settings_up: super::bridge::settings_up(pages),')
+edit(file, '            surface_up: false,', '            surface_up: false,\n            settings_up: false,')
 edit(file, '    Idle,\n    /// Parsed, waiting to act.', '    Idle,\n    Settings,\n    /// Parsed, waiting to act.')
 edit(file, '                Parsed::None => {}', '                Parsed::None => {}\n                Parsed::Settings => self.0 = LinkState::Settings,')
 edit(file, '        if matches!(self.0, LinkState::Leaving { .. }) {',
      '        if matches!(self.0, LinkState::Settings) {\n'
-     '            if env.foreground && env.root == Root::Home && !env.surface_up && !env.nav_pending {\n'
+     '            if env.foreground && env.root == Root::Home && (!env.surface_up || env.settings_up) && !env.nav_pending {\n'
      '                self.0 = LinkState::Idle;\n                out.open_settings = true;\n            }\n            return out;\n        }\n'
      '        if matches!(self.0, LinkState::Leaving { .. }) {')
 edit(file, '            (_, link @ Parsed::Link(_)) => Some(link),',
