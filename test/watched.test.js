@@ -110,3 +110,96 @@ test('placeholder playback resolves the first working API server and labels the 
   assert.equal((await handle('play', { id: 19, type: 'movie', server: 'working' }))[1].sources.length, 1);
   assert.deepEqual(attempts.map(a => a.server), ['working']);
 });
+
+test('an episode missing from the API provider plays through its authorized Kitsune route', async t => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aurora-watched-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(dir, 'watched.token'), 'fixture-device-session');
+  const handle = watched(dir), calls = [];
+  const target = { id: 324502, type: 'tv', season: 1, episode: 2 };
+  const request = { tmdbId: 324502, mediaType: 'tv', season: 1, episode: 2 };
+  const caption = { url: '/m/test-caption', label: 'English (CC)', language: 'en' };
+  upstream(t, (url, options, body) => {
+    const path = new URL(url).pathname;
+    calls.push(path);
+    if (path.endsWith('/play')) {
+      assert.deepEqual(JSON.parse(body), request);
+      return { body: { stream: { placeholder: true }, servers: [
+        { id: 'kitsune', name: 'Kitsune', resolver: 'box' },
+        { id: 'jycdn', name: 'Phoenix', resolver: 'api' }
+      ], access: { boxes: ['m.voltality.xyz'], routes: { kitsune: {
+        mount: 'k', path: '/v1/anime/212888/2', ticket: 'fixture-route-ticket'
+      } } } } };
+    }
+    if (path.endsWith('/server')) {
+      assert.deepEqual(JSON.parse(body), { ...request, server: 'jycdn' });
+      return { status: 404, body: { stream: null } };
+    }
+    assert.equal(options.headers.Authorization, undefined);
+    assert.equal(options.method, 'GET');
+    if (path === '/k/m/test-caption') return { body: 'WEBVTT' };
+    assert.equal(url, 'https://m.voltality.xyz/k/v1/anime/212888/2?ticket=fixture-route-ticket');
+    return { body: { ok: true, streams: [
+      { kind: 'hls', url: '/m/test-playlist', captions: [caption] },
+      { kind: 'hls', url: '/m/test-playlist-alternate', captions: [caption] },
+      { kind: 'hls', url: '/../../outside' },
+      { kind: 'hls', url: '//example.org/outside' }
+    ] } };
+  });
+  const [status, result] = await handle('play', target);
+  assert.equal(status, 200);
+  assert.deepEqual(calls, ['/api/tvapp/v1/play', '/api/tvapp/v1/server', '/k/v1/anime/212888/2']);
+  assert.equal(result.server, 'kitsune');
+  assert.deepEqual(result.sources, ['https://m.voltality.xyz/k/m/test-playlist', 'https://m.voltality.xyz/k/m/test-playlist-alternate']);
+  assert.ok(result.variants.every(source => source.kind === 'hls'));
+  assert.deepEqual(result.subtitles, [{ id: '1', label: 'English (CC)', language: 'en', url: 'https://m.voltality.xyz/k/m/test-caption' }]);
+  assert.doesNotMatch(JSON.stringify(result), /fixture-route-ticket|fixture-device-session/);
+  calls.length = 0;
+  assert.deepEqual(await handle('subtitle', { ...target, server: 'kitsune', track: '1' }), [200, { text: 'WEBVTT' }]);
+  assert.deepEqual(calls, ['/api/tvapp/v1/play', '/k/v1/anime/212888/2', '/k/m/test-caption']);
+});
+
+test('does not send tickets to unsupported box hosts, mounts, or paths', async t => {
+  const handle = watched(os.tmpdir());
+  const route = { mount: 'k', path: '/v1/anime/212888/2', ticket: 'fixture-ticket' };
+  let access;
+  const mock = upstream(t, () => ({ body: { stream: { placeholder: true }, access,
+    servers: [{ id: 'kitsune', name: 'Kitsune', resolver: 'box' }] } }));
+  for (access of [
+    { boxes: ['example.org'], routes: { kitsune: route } },
+    { boxes: ['m.voltality.xyz'], routes: { kitsune: { ...route, mount: 'e' } } },
+    { boxes: ['m.voltality.xyz'], routes: { kitsune: { ...route, path: '/v1/../other' } } },
+    { boxes: ['m.voltality.xyz'], routes: { kitsune: route }, expiresAt: Date.now() - 1000 }
+  ]) {
+    assert.deepEqual(await handle('play', { id: 324502, type: 'tv', season: 1, episode: 2 }), [200, { sources: [], servers: [] }]);
+  }
+  assert.equal(mock.mock.callCount(), 4);
+});
+
+test('the signed Kitsune route follows the published provider host migration', async t => {
+  const handle = watched(os.tmpdir()), hosts = [];
+  const target = { id: 324502, type: 'tv', season: 1, episode: 2 };
+  let oldStatus = 503;
+  upstream(t, (url, options) => {
+    const endpoint = new URL(url);
+    if (endpoint.hostname === 'watched.cx') return { body: { stream: { placeholder: true },
+      servers: [{ id: 'kitsune', name: 'Kitsune', resolver: 'box' }],
+      access: { boxes: ['m.voltality.xyz'], routes: { kitsune: { path: '/v1/anime/212888/2', mount: 'k', ticket: 'fixture-ticket' } } } } };
+    hosts.push(endpoint.hostname);
+    assert.equal(options.headers.Authorization, undefined);
+    assert.equal(endpoint.searchParams.get('ticket'), 'fixture-ticket');
+    assert.equal(endpoint.pathname, '/k/v1/anime/212888/2');
+    if (endpoint.hostname === 'm.voltality.xyz') return { status: oldStatus, body: {} };
+    return { body: { ok: true, streams: [{ kind: 'hls', url: '/m/video',
+      captions: [{ label: 'English', url: '/m/captions' }] }] } };
+  });
+  const [status, play] = await handle('play', target);
+  assert.equal(status, 200);
+  assert.deepEqual(hosts, ['m.voltality.xyz', 'm.brightside.rest']);
+  assert.deepEqual(play.sources, ['https://m.brightside.rest/k/m/video']);
+  assert.equal(play.subtitles[0].url, 'https://m.brightside.rest/k/m/captions');
+  hosts.length = 0;
+  oldStatus = 403;
+  assert.equal((await handle('play', target))[0], 403);
+  assert.deepEqual(hosts, ['m.voltality.xyz']);
+});

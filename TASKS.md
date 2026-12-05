@@ -2,6 +2,35 @@
 
 Status: ✅ done and verified on the TV · 🟡 done in code, not deployed or not verified · 🔨 in progress · ⬜ not started · ⛔ declined
 
+## 2.1b TV streaming and audio
+
+- ✅ Restored the signed Kitsune routes through Watched's current host. The installed webOS emulator played both reported
+  Overgeared episodes and both reported Black Clover episodes. FFmpeg decoded video and Japanese AAC from each live source.
+  The deployed LG C4 backend fetched the media data for all four.
+- 🟡 Verified a bilingual HLS fixture in webOS and confirmed playback resumed after selecting English and Japanese.
+  English audio for the four reported Watched streams remains unverified because the inspected streams supplied Japanese.
+- 🟡 Checked catalog navigation, Back to the episode list, Green, both pointer drag directions, both ten-second buttons
+  during playback and recovery from a provider's HTTP 404. [Verification evidence](docs/verification/2.1b.md)
+- ✅ All three `2.1.0` packages deployed and installed on the LG C4 after 46 passing Node tests. HDMI 3 stayed in front.
+
+## December 5 TV tab API reapplication
+
+- ✅ Redeployed Aurora 2.0.4 and reapplied **Watched in Aurora** to the TV tab with HDMI 3 in front.
+- ✅ Verified Home, TV, Movies and Anime catalogs from the deployed backend and fetched media bytes for a TV episode,
+  a movie and Frieren season 1, episode 1.
+- ✅ Repeated the requested TV deployment and confirmed the three installed packages, streaming file hashes and representative streams.
+- ✅ The 2.0.4 reapplication reproduced the Overgeared failure when the former Kitsune hostname stopped resolving.
+  Aurora 2.1b restored playback through Kitsune's current host.
+
+## Deployed 2.0.4 anime provider fix
+
+- ✅ Reproduced the missing source for Overgeared season 1, episode 2 and added the signed Kitsune provider route.
+  The deployed backend resolved two HLS sources and 13 subtitle tracks. The TV fetched a stream segment and a WebVTT subtitle.
+- 🟡 Played the episode in the installed webOS emulator app and verified six seeks, including both ten-second buttons
+  during playback.
+- ✅ All 43 Node test entries passed on the LG C4. All three 2.0.4 packages were rebuilt and redeployed. HDMI 3 stayed in front,
+  and the MP4 seek relay still served a Vega movie.
+
 ## Deployed 2.0.3 Watched streaming seek fix
 
 - 🟡 Reproduced the streaming seek failure with a real Watched TV episode in the installed webOS emulator app.

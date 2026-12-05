@@ -1,12 +1,40 @@
 # Handoff: Aurora TV OS
 
-_Last updated 2026-12-04 after deploying Aurora 2.0.3_
+_Last updated 2026-12-05 for Aurora 2.1b_
 
 This file tells whoever picks this up next (a person or an AI session) where things stand.
 **Read [RULES.md](RULES.md) first.** For current status, see [TASKS.md](TASKS.md). For how the parts
 fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [README.md](README.md).
 
 ## Where things stand (latest first)
+
+* **Aurora 2.1b restores the reported anime streams.** The installed webOS emulator played Overgeared S1E1 and S1E2
+  and Black Clover S2E6 and S2E7. Watched supplied Japanese AAC audio in all four checked streams. The English dub exists
+  on Crunchyroll. English audio in the Watched streams remains unverified. The TV tab switched between both languages in
+  a generated bilingual HLS fixture. The emulator also verified pointer seeks, both skip buttons during playback,
+  the Green button, Back, the catalog tabs and automatic provider recovery. [Verification evidence](docs/verification/2.1b.md)
+* **2.1b deployed to the LG C4.** The three packages reported `2.1.0` and all 46 Node tests passed. The TV's backend fetched
+  media data for all four reported episodes. The regression checks confirmed the new caption host and the existing MP4 seek relay.
+  HDMI 3 stayed on screen. The release uses the Git tag `v2.1b`.
+
+* **Redeployed Aurora 2.0.4 to the LG C4.** All three packages installed, the installed streaming files matched the local build,
+  and the TV tab stayed in **Watched in Aurora** mode. The backend loaded Home and fetched media bytes for TV, Movies and Anime.
+  The installer left HDMI 3 in front. Overgeared episode 2 still returned zero sources, and the Kitsune hostname still failed DNS resolution.
+
+* **Reapplied the Watched API to the TV tab on December 5.** Reinstalled all three Aurora 2.0.4 packages on the LG C4
+  and saved **Watched in Aurora** as the TV tab mode. Home, TV, Movies and Anime loaded from the deployed backend.
+  The TV fetched playable media bytes for a TV episode, a movie and Frieren episode 1. HDMI 3 stayed in front.
+  Overgeared episode 2 still has no source. Watched's Kitsune hostname returned NXDOMAIN, Phoenix returned HTTP 404,
+  and the alternative Watched access routes also failed to provide a stream.
+
+* **Aurora 2.0.4 adds playback through Kitsune.** Watched's Phoenix endpoint
+  returned no source for Overgeared episode 2, and Aurora previously skipped the Kitsune route Watched supplied.
+  Aurora now resolves that signed route and preserves the returned HLS streams and subtitles. All three 2.0.4 packages
+  were rebuilt and redeployed to the LG C4. The deployed backend returned two HLS sources and 13 subtitle tracks for episode 2,
+  and the TV downloaded a stream segment and a WebVTT subtitle. A Vega movie still resolved through the MP4 seek relay.
+  All 43 Node test entries passed on the C4, and HDMI 3 stayed in front during deployment.
+  The installed webOS emulator app played episode 2 and completed six seeks, including forward and backward ten-second
+  skips during playback. Playback controls were tested in the emulator. The LG C4 checks exercised the deployed backend.
 
 * **Aurora 2.0.3 fixes seeking with actual Watched streams.** With the previous build and a real TV episode, the
   emulator received an unknown-duration value from the native player and never completed the seek. The local media

@@ -296,6 +296,7 @@
     var fallback = [], previous, seekTo = 0, autoplay = true, captionRequest = 0, usingSeekUrl = false;
     var lastPosition = 0, lastPaint = 0, lastPointer = 0, opened = 0, attempted = new Set();
     var speed = 1, fit = 'Fit', captionId = '', captionSize = 100, autoNext = false;
+    var audioPreference = '', activeRendition = null, triedServers = new Set();
     box.appendChild(video);
     var captions = window.auroraCaptions(video, box);
     var toggle = button('btn', 'Play', togglePlayback);
@@ -428,14 +429,21 @@
       source = candidate; seekTo = position; autoplay = !paused; loading = true; failed = false;
       lastPosition = position;
       status.textContent = 'Opening stream…'; reveal();
-      usingSeekUrl = !direct && !!source.seekUrl;
-      video.src = usingSeekUrl ? source.seekUrl : source.url;
+      activeRendition = (source.audioRenditions || []).find(function (item) {
+        return item.url && audioKey(item.language, item.label) === audioPreference;
+      });
+      usingSeekUrl = !direct && !activeRendition && !!source.seekUrl;
+      video.src = activeRendition ? activeRendition.url : usingSeekUrl ? source.seekUrl : source.url;
       if (autoplay) start(); else video.load();
       startTimer = setTimeout(nextSource, 20000);
     }
     function nextSource() {
       clearTimeout(startTimer); clearBuffer();
-      if (closed || failed) return;
+      if (closed || failed || resolving) return;
+      if (loading && activeRendition) {
+        audioPreference = '';
+        return openSource(source, seekTo, !autoplay);
+      }
       if (loading && usingSeekUrl) return openSource(source, seekTo, !autoplay, true);
       fallback = fallback.filter(function (item) { return !attempted.has(item.url); });
       if (fallback.length) return openSource(fallback.shift(), seekTo, !autoplay);
@@ -443,6 +451,8 @@
         var restore = previous; previous = null; stream = restore.stream; variants = stream.variants;
         return openSource(restore.source, restore.at, restore.paused);
       }
+      var alternate = (stream.servers || []).find(function (item) { return item.online && !triedServers.has(item.id); });
+      if (alternate) return resolve(alternate.id, true);
       unavailable('The player could not open this stream.');
     }
     function clearBuffer() { clearTimeout(bufferTimer); bufferTimer = 0; }
@@ -463,8 +473,10 @@
         nextSource();
       }, 6500);
     }
-    function resolve(server) {
-      if (resolving || loading) return;
+    function resolve(server, recovering) {
+      if (resolving || (loading && !recovering)) return;
+      if (!server) triedServers.clear(); else triedServers.add(server);
+      var wasFailed = failed;
       resolving = true; failed = false;
       status.textContent = server ? 'Checking server…' : 'Finding stream…'; reveal();
       api('play', Object.assign({}, target, server ? { server: server } : {})).then(function (result) {
@@ -472,12 +484,17 @@
         var options = result.variants || (result.sources || []).map(function (url) { return { url: url, quality: 'Original' }; });
         if (server) options = options.filter(function (item) { return (item.server || result.server) === server; });
         if (!options.length) {
+          if (recovering) return true;
           if (!source) { stream = result; return unavailable('Watched has no playable source for this title right now.'); }
           status.textContent = 'This server did not return a stream for this title.'; reveal();
           return;
         }
-        var at = source ? video.currentTime : 0, paused = source && video.paused;
-        if (source && !failed) previous = { source: source, stream: stream, at: at, paused: paused };
+        var at = recovering ? seekTo : source && !wasFailed ? video.currentTime : 0;
+        var paused = recovering ? !autoplay : source && !wasFailed && video.paused;
+        var nextServer = options[0].server || result.server;
+        if (nextServer) triedServers.add(nextServer);
+        if (source && !recovering && !wasFailed) previous = { source: source, stream: stream, at: at, paused: paused };
+        if (source && (source.server || stream.server) !== nextServer) caption('');
         stream = result;
         stream.variants = variants = options;
         var initial = variants.find(function (item) { return /^(auto|adaptive)$/i.test(item.quality); }) || variants[0];
@@ -486,8 +503,9 @@
         openSource(initial, at, paused);
       }).catch(function (err) {
         if (closed) return;
+        if (recovering) return true;
         if (!source) unavailable(errorText(err)); else { status.textContent = errorText(err); reveal(); }
-      }).then(function () { resolving = false; });
+      }).then(function (retry) { resolving = false; if (retry) nextSource(); });
     }
     function menu(name, rows, selected) {
       var panel = el('div', 'panel pSettings watchedOptions streamSurface'), wrap = el('div', 'gridWrap pSettingsWrap streamViewport');
@@ -535,12 +553,44 @@
         if (!closed && request === captionRequest) return captions.set(text).then(function () { captionId = id; });
       }).catch(function () { if (!closed && request === captionRequest) { status.textContent = 'Could not load that subtitle.'; reveal(); } });
     }
+    function audioKey(language, label) {
+      var tag = (language || '').toLowerCase().split(/[-_]/)[0];
+      return ({ jpn: 'ja', eng: 'en' })[tag] || (tag && tag !== 'und' ? tag : (label || '').toLowerCase());
+    }
+    function audioInfo() {
+      var tracks = Array.prototype.slice.call(video.audioTracks || []), choices = [];
+      var renditions = source && source.audioRenditions || [];
+      var defaultRendition = renditions.find(function (item) { return item.default; }) || renditions[0];
+      var selected = activeRendition && audioKey(activeRendition.language, activeRendition.label);
+      renditions.forEach(function (item) {
+        if (item.url) choices.push({ id: audioKey(item.language, item.label), label: item.label, rendition: item });
+      });
+      tracks.forEach(function (track, index) {
+        var meta = (stream.audio || []).find(function (item) { return item.index === index; }) || {};
+        var key = audioKey(track.language, '') || audioKey(meta.language, '');
+        var tag = renditions.find(function (item) { return audioKey(item.language, item.label) === key; });
+        if (!key && tracks.length === 1) tag = activeRendition || defaultRendition;
+        var id = tag ? audioKey(tag.language, tag.label) : key || 'track-' + index;
+        var languageName = { ja: 'Japanese', en: 'English' }[id];
+        var label = tag && tag.label || meta.label || languageName || track.label || track.language || 'Track ' + (index + 1);
+        var duplicate = choices.find(function (item) { return item.id === id; });
+        if (duplicate && duplicate.track) {
+          id = 'track-' + index;
+          label = track.label || meta.label || label + ' (' + (index + 1) + ')';
+        }
+        if (!duplicate || duplicate.track) choices.push({ id: id, label: label, track: track });
+        if (!activeRendition && track.enabled) selected = id;
+      });
+      if (!selected && defaultRendition) selected = audioKey(defaultRendition.language, defaultRendition.label);
+      if (!choices.length && defaultRendition) choices.push({ id: selected, label: defaultRendition.label });
+      var current = choices.find(function (item) { return item.id === selected; });
+      return { tracks: tracks, choices: choices, selected: selected,
+        label: current && current.label || defaultRendition && defaultRendition.label || 'Stream default' };
+    }
     function settings() {
       clearTimeout(timer);
       var servers = (stream.servers || []).filter(function (s) { return s.online; });
       var serverId = source && (source.server || stream.server);
-      var audios = Array.prototype.slice.call(video.audioTracks || []);
-      var enabledAudio = audios.findIndex(function (t) { return t.enabled; });
       var qualities = variants.filter(function (item) { return !serverId || !item.server || item.server === serverId; });
       var subtitles = stream.subtitles || [];
       var items = [
@@ -555,11 +605,19 @@
           pick('Quality', qualities.map(function (item, i) { return { id: i, label: item.quality }; }),
             qualities.indexOf(source), function (id) { if (qualities[id] !== source) switchSource(qualities[id]); });
         } },
-        { label: 'Audio', value: audios.length ? 'Track ' + (enabledAudio + 1) : 'Stream default', run: function () {
-          pick('Audio', audios.map(function (track, i) {
-            return { id: i, label: track.label || ((stream.audio || []).find(function (item) { return item.index === i; }) || {}).label ||
-              track.language || 'Track ' + (i + 1) };
-          }), enabledAudio, function (id) { audios.forEach(function (track, i) { track.enabled = i === id; }); });
+        { label: 'Audio', value: audioInfo().label, run: function () {
+          var audio = audioInfo();
+          pick('Audio', audio.choices, audio.selected, function (id) {
+            var option = audio.choices.find(function (item) { return item.id === id; });
+            if (!option || id === audio.selected || loading || resolving || closed) return;
+            if (option.rendition) {
+              audioPreference = id;
+              switchSource(source);
+            } else {
+              audioPreference = '';
+              audio.tracks.forEach(function (track) { track.enabled = track === option.track; });
+            }
+          });
         } },
         { label: 'Subtitles', value: (subtitles.find(function (item) { return item.id === captionId; }) || {}).label || 'Off', run: function () {
           pick('Subtitles', [{ id: '', label: 'Off' }].concat(subtitles), captionId, caption);

@@ -233,11 +233,19 @@ with its local capability. The TV API's `/browse/shows`, `/browse/movies` and `/
 The backend shares catalog requests and caches successful results for five minutes.
 `tv/watched.js` contacts Watched's fixed HTTPS API origin. It can authenticate using a personal device session in
 `/media/developer/aurora/watched.token`. The initial `/play` request sends the provider-routes header from the supplied
-API schema. If it returns no playable source, Aurora tries the advertised online API servers through `/server`. The
-video element receives an optional loopback media URL for the two Watched MP4 providers. The backend registers only
+API schema. If it returns no playable source, Aurora tries the advertised online API servers through `/server` and can
+resolve signed routes on Watched's provider host. It uses the route ticket for that request and resolves relative stream
+and caption URLs under the provider mount before returning them. Older TV responses can still advertise Voltality.
+Aurora can use the replacement Brightside host for the same signed route after a transport or availability failure.
+`tv/watched-hls.js` reads the language renditions from approved HLS masters. HLS plays directly until a language
+selection calls for a pinned rendition. The loopback master for that rendition keeps the quality variants that offer it
+and preserves subtitle declarations. It points to the provider's media playlists. The player reopens it at the current
+playback position. For Watched MP4 providers, the
+video element receives an optional loopback media URL. The backend registers only
 resolved provider URLs. It reads the complete file size from a byte-range response and streams the requested bytes with
 explicit length and range headers. A provider that caps a response at a smaller range is read in successive ranges.
-The player can retry the original HTTPS URL if opening the loopback URL fails.
+The player can retry the original HTTPS URL if opening the file relay fails. If the variants on the current server
+fail, the player can try another advertised online server and carries the current playback position into the attempt.
 `browser` opens the website in LG Web Browser. The `app` mode launches the selected installed app, including Watched.
 `plxnative` opens PlxNative directly. Old `aurora-play` settings resolve to the same app.
 `livetv` opens LG's native `com.webos.app.livetv` when the Live TV block is disabled.

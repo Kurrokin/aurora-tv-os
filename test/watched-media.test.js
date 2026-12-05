@@ -61,3 +61,56 @@ test('registers only designated provider HTTPS URLs and rejects invalid upstream
   const registered = media.register('https://manifest.casa/video');
   assert.equal((await fetch(base + registered)).status, 502);
 });
+
+test('keeps adaptive playback and lets webOS open an individual advertised HLS audio rendition', async t => {
+  const manifest = '#EXTM3U\n#EXT-X-VERSION:6\n' +
+    '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="main",NAME="Japanese",LANGUAGE="jpn",DEFAULT=YES,URI="ja/index.m3u8"\n' +
+    '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="main",NAME="English, Stereo",LANGUAGE="eng",DEFAULT=NO,URI="en/index.m3u8"\n' +
+    '#EXT-X-MEDIA:TYPE=SUBTITLES,GROUP-ID="subs",NAME="English",URI="/captions.m3u8"\n' +
+    '#EXT-X-STREAM-INF:BANDWIDTH=1400000,AUDIO="main",SUBTITLES="subs"\nhi.m3u8\n' +
+    '#EXT-X-STREAM-INF:BANDWIDTH=600000,AUDIO="main"\nlow.m3u8\n';
+  const media = createMedia(async (url, options) => {
+    assert.equal(url, 'https://m.brightside.rest/k/master');
+    assert.equal(options.redirect, 'error');
+    return new Response(manifest);
+  });
+  const server = http.createServer((req, res) => media.serve(req, res, req.url));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  const variants = [{ kind: 'hls', url: 'https://m.brightside.rest/k/master' },
+    { kind: 'hls', url: 'https://m.brightside.rest.example.org/k/master' },
+    { kind: 'mp4', url: 'https://docker.surf/movie.mp4' }];
+  await media.attach(variants, origin);
+  const [jp, en] = variants[0].audioRenditions;
+  assert.equal(jp.label, 'Japanese');
+  assert.equal(jp.default, true);
+  assert.equal(en.label, 'English, Stereo');
+  assert.equal(en.default, false);
+  assert.equal(variants[0].seekUrl, undefined);
+  assert.equal(variants[1].audioRenditions, undefined);
+  assert.match(variants[2].seekUrl, /\.mp4$/);
+  const response = await fetch(en.url);
+  assert.equal(response.headers.get('content-type'), 'application/vnd.apple.mpegurl');
+  const text = await response.text();
+  assert.match(text, /LANGUAGE="eng",URI="https:\/\/m\.brightside\.rest\/k\/en\/index\.m3u8",DEFAULT=YES,AUTOSELECT=YES/);
+  assert.doesNotMatch(text, /LANGUAGE="jpn"/);
+  assert.match(text, /https:\/\/m\.brightside\.rest\/k\/hi\.m3u8/);
+  assert.match(text, /https:\/\/m\.brightside\.rest\/k\/low\.m3u8/);
+  assert.match(text, /URI="https:\/\/m\.brightside\.rest\/captions\.m3u8"/);
+  assert.equal((await fetch(en.url.replace(/\.m3u8$/, '.mp4'))).status, 404);
+});
+
+test('retains the direct HLS stream when an alternate audio playlist cannot be safely constructed', async () => {
+  const media = createMedia(async () => new Response('#EXTM3U\n' +
+    '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="main",NAME="Japanese",LANGUAGE="jpn",DEFAULT=YES,URI="j.m3u8"\n' +
+    '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="main",NAME="English",LANGUAGE="eng",URI="e.m3u8"\n' +
+    '#EXT-X-STREAM-INF:BANDWIDTH=1000000,AUDIO="main"\nhttps://unapproved.example/stream.m3u8\n'));
+  const source = { kind: 'hls', url: 'https://m.brightside.rest/k/master' };
+  await media.attach([source], 'http://127.0.0.1:7777');
+  assert.deepEqual(source.audioRenditions, [
+    { label: 'Japanese', language: 'jpn', default: true }, { label: 'English', language: 'eng', default: false },
+  ]);
+  assert.equal(source.url, 'https://m.brightside.rest/k/master');
+  assert.equal(source.seekUrl, undefined);
+});
