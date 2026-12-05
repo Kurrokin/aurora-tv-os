@@ -2,128 +2,128 @@ TAP version 13
 # Subtest: default shortcuts hold down five detected features and leave other services active
 ok 1 - default shortcuts hold down five detected features and leave other services active
   ---
-  duration_ms: 27.34648
+  duration_ms: 28.08854
   ...
 # Subtest: choices persist and enabling removes only Aurora masks
 ok 2 - choices persist and enabling removes only Aurora masks
   ---
-  duration_ms: 15.64184
+  duration_ms: 12.28946
   ...
 # Subtest: unavailable features are distinct from failed reloads, which can be retried
 ok 3 - unavailable features are distinct from failed reloads, which can be retried
   ---
-  duration_ms: 24.53436
+  duration_ms: 16.4238
   ...
 # Subtest: consolidated Home operates with the duplicate package absent
 ok 4 - consolidated Home operates with the duplicate package absent
   ---
-  duration_ms: 18.91652
+  duration_ms: 13.13702
   ...
 # Subtest: stores LG startup settings before changing them and keeps the first backup
 ok 5 - stores LG startup settings before changing them and keeps the first backup
   ---
-  duration_ms: 14.4709
+  duration_ms: 18.49726
   ...
 # Subtest: blocks stock Home only after an independently installed Aurora is available
 ok 6 - blocks stock Home only after an independently installed Aurora is available
   ---
-  duration_ms: 9.7702
+  duration_ms: 17.048
   ...
 # Subtest: blocks the Live TV app in the background and releases only its own block
 ok 7 - blocks the Live TV app in the background and releases only its own block
   ---
-  duration_ms: 5.93034
+  duration_ms: 14.74528
   ...
 # 21 idle media safety checks passed
 # Subtest: only explicit inactive or empty playback data allows the saver
 ok 8 - only explicit inactive or empty playback data allows the saver
   ---
-  duration_ms: 4.48
+  duration_ms: 4.02898
   ...
 # Subtest: the idle check requires the same foreground and activity before and after slow media probes
 ok 9 - the idle check requires the same foreground and activity before and after slow media probes
   ---
-  duration_ms: 2.26526
+  duration_ms: 2.82792
   ...
 # Subtest: idle application browsing needs two empty snapshots and resets on foreground or activity changes
 ok 10 - idle application browsing needs two empty snapshots and resets on foreground or activity changes
   ---
-  duration_ms: 1.71564
+  duration_ms: 2.77388
   ...
 # Subtest: preset names and saved luminance persist separately from hardware mode identity
 ok 11 - preset names and saved luminance persist separately from hardware mode identity
   ---
-  duration_ms: 9.12462
+  duration_ms: 6.75
   ...
 # Subtest: reports the panel completion time and persists an accepted manual activation
 ok 12 - reports the panel completion time and persists an accepted manual activation
   ---
-  duration_ms: 28.06542
+  duration_ms: 21.90794
   ...
 # Subtest: PlxNative launch scopes playback to the server without passing Plex credentials
 ok 13 - PlxNative launch scopes playback to the server without passing Plex credentials
   ---
-  duration_ms: 38.18174
+  duration_ms: 40.72562
   ...
 # Subtest: refuses malformed keys and a missing server identity
 ok 14 - refuses malformed keys and a missing server identity
   ---
-  duration_ms: 7.15844
+  duration_ms: 8.76664
   ...
 # Subtest: concurrent requests recover a failed direct route on the same Plex server
 ok 15 - concurrent requests recover a failed direct route on the same Plex server
   ---
-  duration_ms: 235.06734
+  duration_ms: 202.11016
   ...
 # Subtest: refreshes Plex server authorization after a 403 without switching libraries
 ok 16 - refreshes Plex server authorization after a 403 without switching libraries
   ---
-  duration_ms: 14.6008
+  duration_ms: 13.02988
   ...
 # Subtest: refreshes the configured Plex route when the TV changes interfaces
 ok 17 - refreshes the configured Plex route when the TV changes interfaces
   ---
-  duration_ms: 3.25408
+  duration_ms: 3.6617
   ...
 # Subtest: Original uses the file and keeps Plex resume position
 ok 18 - Original uses the file and keeps Plex resume position
   ---
-  duration_ms: 216.72168
+  duration_ms: 218.16928
   ...
 # Subtest: prefers English on a secondary track and keeps an explicit audio choice
 ok 19 - prefers English on a secondary track and keeps an explicit audio choice
   ---
-  duration_ms: 16.45274
+  duration_ms: 18.66844
   ...
 # Subtest: passes track, subtitle size and quality choices to Plex
 ok 20 - passes track, subtitle size and quality choices to Plex
   ---
-  duration_ms: 7.79988
+  duration_ms: 11.6642
   ...
 # Subtest: turns off a selected subtitle and rejects tracks from outside the file
 ok 21 - turns off a selected subtitle and rejects tracks from outside the file
   ---
-  duration_ms: 15.05226
+  duration_ms: 11.64704
   ...
 # Subtest: text subtitles and small sizes keep Original playback without burning
 ok 22 - text subtitles and small sizes keep Original playback without burning
   ---
-  duration_ms: 51.05784
+  duration_ms: 28.64166
   ...
 # Subtest: Plex Relay offers lower-bandwidth modes
 ok 23 - Plex Relay offers lower-bandwidth modes
   ---
-  duration_ms: 14.15622
+  duration_ms: 11.08684
   ...
 # Subtest: Dolby Vision at original quality uses the authorized native link before switching tracks
 ok 24 - Dolby Vision at original quality uses the authorized native link before switching tracks
   ---
-  duration_ms: 13.73568
+  duration_ms: 14.1645
   ...
 # Subtest: Torrent poster pagination groups episodes before slicing and preserves episode order
 ok 25 - Torrent poster pagination groups episodes before slicing and preserves episode order
   ---
-  duration_ms: 20.6504
+  duration_ms: 15.62874
   ...
 # ok   episode file with release tags
 # ok   episode file in title case keeps its capitals
@@ -139,7 +139,7 @@ ok 25 - Torrent poster pagination groups episodes before slicing and preserves e
 # Subtest: /media/developer/aurora/.verify220.XX69C3L3/test/plex.test.js
 ok 8 - /media/developer/aurora/.verify220.XX69C3L3/test/plex.test.js
   ---
-  duration_ms: 598.39556
+  duration_ms: 629.12956
   ...
 #   ok   block list: names, regional variants, no duplicates
 #   ok   block list: the TV's country picks the country prefixes
@@ -176,7 +176,7 @@ ok 8 - /media/developer/aurora/.verify220.XX69C3L3/test/plex.test.js
 # Subtest: /media/developer/aurora/.verify220.XX69C3L3/test/privacy.test.js
 ok 9 - /media/developer/aurora/.verify220.XX69C3L3/test/privacy.test.js
   ---
-  duration_ms: 1065.28594
+  duration_ms: 992.97448
   ...
 # ok concurrent service choices both persist
 # ok background enforcement completes before a queued release
@@ -184,147 +184,147 @@ ok 9 - /media/developer/aurora/.verify220.XX69C3L3/test/privacy.test.js
 # Subtest: /media/developer/aurora/.verify220.XX69C3L3/test/services.test.js
 ok 10 - /media/developer/aurora/.verify220.XX69C3L3/test/services.test.js
   ---
-  duration_ms: 785.21664
+  duration_ms: 544.44194
   ...
 # Subtest: restores the configured SSH listener without restarting an existing listener
 ok 29 - restores the configured SSH listener without restarting an existing listener
   ---
-  duration_ms: 9.9067
+  duration_ms: 9.31336
   ...
 # Subtest: recovers a hung SSH parent while preserving session children and other SSH servers
 ok 30 - recovers a hung SSH parent while preserving session children and other SSH servers
   ---
-  duration_ms: 4.29314
+  duration_ms: 6.1194
   ...
 # Subtest: private update verifies asset checksum and never sends credentials to release CDN
 ok 31 - private update verifies asset checksum and never sends credentials to release CDN
   ---
-  duration_ms: 263.3566
+  duration_ms: 500.19134
   ...
 # Subtest: rejects corrupt updates, archive traversal and symlinks before installation
 ok 32 - rejects corrupt updates, archive traversal and symlinks before installation
   ---
-  duration_ms: 84.54532
+  duration_ms: 84.99468
   ...
 # Subtest: release version ordering handles multi-digit parts and rejects invalid versions
 ok 33 - release version ordering handles multi-digit parts and rejects invalid versions
   ---
-  duration_ms: 3.71318
+  duration_ms: 2.63234
   ...
 # Subtest: imports regional variants and historical photos in verified 4K and avoids random repeats
 ok 34 - imports regional variants and historical photos in verified 4K and avoids random repeats
   ---
-  duration_ms: 268.65196
+  duration_ms: 162.8633
   ...
 # Subtest: keeps favorite UHD files through pruning and remembers manual removals across restarts
 ok 35 - keeps favorite UHD files through pruning and remembers manual removals across restarts
   ---
-  duration_ms: 115.73904
+  duration_ms: 54.19744
   ...
 # Subtest: switches to the primary daily picture at seven local time, then preserves later manual picks
 ok 36 - switches to the primary daily picture at seven local time, then preserves later manual picks
   ---
-  duration_ms: 50.19472
+  duration_ms: 15.9938
   ...
 # Subtest: keeps the previous wallpaper when every 7 am feed is late and applies the new image once available
 ok 37 - keeps the previous wallpaper when every 7 am feed is late and applies the new image once available
   ---
-  duration_ms: 35.85658
+  duration_ms: 16.80594
   ...
 # Subtest: uses the same day from another region at 7 am if the preferred feed still shows yesterday
 ok 38 - uses the same day from another region at 7 am if the preferred feed still shows yesterday
   ---
-  duration_ms: 26.55514
+  duration_ms: 17.0814
   ...
 # Subtest: repairs an old daily marker that recorded today against an older edition of the same image
 ok 39 - repairs an old daily marker that recorded today against an older edition of the same image
   ---
-  duration_ms: 23.19198
+  duration_ms: 19.00962
   ...
 # Subtest: resumes a saved rotation and uses its favorite filter until turned off
 ok 40 - resumes a saved rotation and uses its favorite filter until turned off
   ---
-  duration_ms: 97.97092
+  duration_ms: 188.9622
   ...
 # Subtest: a saved Rudy wallpaper stays restorable after the original is removed
 ok 41 - a saved Rudy wallpaper stays restorable after the original is removed
   ---
-  duration_ms: 55.01558
+  duration_ms: 49.86292
   ...
 # Subtest: normalizes chunked and capped MP4 ranges for webOS seeking
 ok 42 - normalizes chunked and capped MP4 ranges for webOS seeking
   ---
-  duration_ms: 825.57508
+  duration_ms: 556.64048
   ...
 # Subtest: registers only designated provider HTTPS URLs and rejects invalid upstream ranges
 ok 43 - registers only designated provider HTTPS URLs and rejects invalid upstream ranges
   ---
-  duration_ms: 126.76346
+  duration_ms: 131.70726
   ...
 # Subtest: keeps adaptive playback and lets webOS open an individual advertised HLS audio rendition
 ok 44 - keeps adaptive playback and lets webOS open an individual advertised HLS audio rendition
   ---
-  duration_ms: 158.90402
+  duration_ms: 123.5269
   ...
 # Subtest: lists only advertised HLS resolutions and preserves both languages at every quality
 ok 45 - lists only advertised HLS resolutions and preserves both languages at every quality
   ---
-  duration_ms: 271.82636
+  duration_ms: 160.74718
   ...
 # Subtest: retains the direct HLS stream when an alternate audio playlist cannot be safely constructed
 ok 46 - retains the direct HLS stream when an alternate audio playlist cannot be safely constructed
   ---
-  duration_ms: 11.09874
+  duration_ms: 10.7529
   ...
 # Subtest: relays HLS playlists, AES keys and provider segments with native webOS media types
 ok 47 - relays HLS playlists, AES keys and provider segments with native webOS media types
   ---
-  duration_ms: 234.66248
+  duration_ms: 163.70632
   ...
 # Subtest: large HLS playlists preserve the playback capability for later audio changes
 ok 48 - large HLS playlists preserve the playback capability for later audio changes
   ---
-  duration_ms: 282.599
+  duration_ms: 382.5237
   ...
 # Subtest: episode playback sends only the chosen episode and returns direct HTTPS sources
 ok 49 - episode playback sends only the chosen episode and returns direct HTTPS sources
   ---
-  duration_ms: 108.57234
+  duration_ms: 52.59476
   ...
 # Subtest: unavailable streams and rejected sessions stay unavailable
 ok 50 - unavailable streams and rejected sessions stay unavailable
   ---
-  duration_ms: 78.59378
+  duration_ms: 35.3285
   ...
 # Subtest: browse queries share a cache and preserve playable movie and anime IDs
 ok 51 - browse queries share a cache and preserve playable movie and anime IDs
   ---
-  duration_ms: 67.22658
+  duration_ms: 22.40402
   ...
 # Subtest: placeholder playback resolves the first working API server and labels the source
 ok 52 - placeholder playback resolves the first working API server and labels the source
   ---
-  duration_ms: 56.8391
+  duration_ms: 45.55068
   ...
 # Subtest: an episode missing from the API provider plays through its authorized Kitsune route
 ok 53 - an episode missing from the API provider plays through its authorized Kitsune route
   ---
-  duration_ms: 81.08964
+  duration_ms: 54.94012
   ...
 # Subtest: does not send tickets to unsupported box hosts, mounts, or paths
 ok 54 - does not send tickets to unsupported box hosts, mounts, or paths
   ---
-  duration_ms: 41.76462
+  duration_ms: 36.32892
   ...
 # Subtest: the signed Kitsune route follows the published provider host migration
 ok 55 - the signed Kitsune route follows the published provider host migration
   ---
-  duration_ms: 52.19392
+  duration_ms: 59.03516
   ...
 # Subtest: recovers from a temporary anime provider error and preserves rate-limit responses
 ok 56 - recovers from a temporary anime provider error and preserves rate-limit responses
   ---
-  duration_ms: 43.421
+  duration_ms: 44.75548
   ...
 1..56
 # tests 56
@@ -334,4 +334,4 @@ ok 56 - recovers from a temporary anime provider error and preserves rate-limit 
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 5735.17524
+# duration_ms 5746.4502

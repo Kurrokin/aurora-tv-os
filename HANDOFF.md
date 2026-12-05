@@ -10,10 +10,13 @@ fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [R
 
 * **The user requested an immediate documented checkpoint, GitHub upload and TV deployment before more feature work.**
   Open tasks are listed at the top of TASKS.md. Do not mark the batch complete or describe the diagnostic native build as
-  containing the latest local language-setting fix. Final C4/OSE Node checks, source upload and foreground-preserving deployment
-  are the immediate steps; record their outcome here. Private updater credentials remain explicitly deferred.
+  containing the latest local language-setting fix. Source checkpoint `0f5f8cc` is on GitHub. All three 2.2.0 web packages and
+  the 2.2.0 backend are deployed; installed JS hashes match the local candidate, including the staged Home copy. HDMI 3 and
+  the original 15-second idle setting were preserved. The TV lock is released. Final C4 preflight passed 56/56 tests; OSE also
+  passed 56/56 before the final two small backend guards. Deployment proof is `docs/verification/2.2.0/deployed-checkpoint.json`.
+  Private updater credentials remain explicitly deferred.
 
-* **2.2.0 is in progress locally and is not the deployed launcher yet.** The current candidate adds advertised HLS quality
+* **2.2.0 web/backend checkpoint is deployed; the full batch is still in progress.** It adds advertised HLS quality
   choices, picture preset editing, Liquid Glass materials, deferred header/catalog loading, a separate current-wallpaper copy,
   refresh fixes, SSH banner recovery, and idle-media confirmation. 56 Node test entries passed on the C4.
   webOS OSE played Overgeared E2 at 1080p, 720p, 480p and 360p, with English and Japanese at every resolution,
@@ -25,7 +28,8 @@ fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [R
   local profile persistence rather than Plex account PUTs. Both patch hashes must match the final artifact metadata.
   Normal Plex PIN authorization linked the separate player using the existing Aurora account; no legacy sessions were copied.
   Crash reporting and product analytics were both declined and library onboarding is complete.
-  Every test restored HDMI 3 and released the native TV lock. The launcher/backend remain deployed at 2.1.1.
+  Every native test restored HDMI 3 and released the native TV lock. The launcher/backend are now at 2.2.0;
+  the native PC player remains the earlier diagnostic build until its full verification workflow passes.
 * **Private GitHub updater credential setup is deferred at the user's request (“skip for now”).** The candidate has authenticated
   release download, checksum and archive validation, a settings UI and release workflow. No TV-only Contents-read credential
   is configured. Direct self-update cannot be verified without it; GitHub publishing and SSH deployment remain authorized.
