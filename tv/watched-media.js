@@ -81,17 +81,31 @@ module.exports = function createWatchedMedia(fetchMedia = fetch) {
   }
 
   async function attach(variants, origin) {
+    const additions = [];
+    const audioOptions = tracks => tracks.map(({ manifest, ...track }) => ({ ...track,
+      ...(manifest && { url: origin + remember({ manifest }, '.m3u8') }) }));
     await Promise.all(variants.map(async source => {
       if (source.kind === 'hls') {
         if (HLS_HOSTS.has(new URL(source.url).hostname)) source.hlsUrl = origin + hlsRoute(source.url, undefined, '.m3u8');
         const tracks = await audioRenditions(source.url, fetchMedia);
-        if (tracks.length) source.audioRenditions = tracks.map(({ manifest, ...track }) => ({ ...track,
-          ...(manifest && { url: origin + remember({ manifest }, '.m3u8') }) }));
+        if (tracks.length) source.audioRenditions = audioOptions(tracks);
+        if (tracks.qualities?.length) {
+          source.quality = 'Auto';
+          source.qualities = tracks.qualities.map(item => {
+            const url = origin + remember({ manifest: item.manifest }, '.m3u8');
+            const option = { ...source, url, hlsUrl: url, quality: item.quality, height: item.height,
+              audioRenditions: audioOptions(item.audio) };
+            delete option.qualities;
+            additions.push(option);
+            return url;
+          });
+        } else if (/^Source \d+$/i.test(source.quality || '') || !source.quality) source.quality = 'Auto';
       } else {
         const route = register(source.url);
         if (route) source.seekUrl = origin + route;
       }
     }));
+    variants.push(...additions);
   }
 
   async function request(entry, start, end, signal) {

@@ -1,5 +1,11 @@
 # Aurora: launcher and remote tweaks for an LG C4 (webOS, rooted)
 
+The **2.2.0 checkpoint** adds advertised anime quality choices, editable picture presets, Liquid Glass input/PC surfaces,
+deferred PC/TV loading, a separate current-wallpaper file, picture/input refresh changes, and SSH/idle recovery changes.
+Native PC player integration uses the complete pinned upstream client with a separate app identity and native Settings link.
+Its final settings-isolation build and remaining hardware checks are tracked explicitly in [TASKS.md](TASKS.md).
+The private GitHub updater is implemented; its TV credential setup is deferred at the owner's request.
+
 Aurora **2.1.1** requests bilingual anime streams and prefers sources with both Japanese and English. The TV tab
 relays HLS playlists, segments and keys for the LG native player and can reopen the selected audio rendition at the current
 position. Pointer seeking survives native range controls releasing capture, and skip requests recover from stale native seek acknowledgements.

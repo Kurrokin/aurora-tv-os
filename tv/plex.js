@@ -17,7 +17,7 @@ const https = require('https');
 const { isIPv4 } = require('net');
 
 const PRODUCT = 'Aurora';
-const VERSION = '1.5.1';
+const VERSION = require('./release.json').version;
 const PLEX_TV = 'https://plex.tv';
 const CLIENTS = 'https://clients.plex.tv';
 const DISCOVER = 'https://discover.provider.plex.tv';

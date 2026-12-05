@@ -62,3 +62,19 @@ test('the idle check requires the same foreground and activity before and after 
     return media();
   }, () => idle), false);
 });
+
+test('idle application browsing needs two empty snapshots and resets on foreground or activity changes', () => {
+  let now = 0;
+  const confirm = mediaIdle.emptyConfirmation(() => now);
+  assert.equal(confirm(empty, [], 'com.aurora.pcplayer', 1), false);
+  now = 2500;
+  assert.equal(confirm(empty, [], 'com.aurora.pcplayer', 1), true);
+  assert.equal(confirm(empty, [], 'netflix', 1), false);
+  now = 5000;
+  assert.equal(confirm(empty, [], 'netflix', 2), false);
+  now = 7500;
+  assert.equal(confirm(empty, [{ resource: [{ resource: 'VDEC' }] }], 'netflix', 2), false);
+  assert.equal(confirm(empty, [], 'netflix', 2), false);
+  now = 10000;
+  assert.equal(confirm(empty, [], 'netflix', 2), true);
+});

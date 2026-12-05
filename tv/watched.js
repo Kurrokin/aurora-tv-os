@@ -76,8 +76,7 @@ function boxStream(response, base) {
     const url = boxMediaUrl(stream?.url, base);
     if (!url || seen.has(url)) continue;
     seen.add(url);
-    sources.push({ url, kind: stream.kind, quality: stream.quality ||
-      (sources.length ? 'Source ' + (sources.length + 1) : stream.kind === 'hls' ? 'Auto' : 'Original') });
+    sources.push({ url, kind: stream.kind, quality: stream.quality || (stream.kind === 'hls' ? 'Auto' : 'Original') });
     for (const caption of Array.isArray(stream.captions) ? stream.captions : []) {
       const url = boxMediaUrl(caption?.url, base);
       const language = caption?.language, label = caption?.label || caption?.name || language;

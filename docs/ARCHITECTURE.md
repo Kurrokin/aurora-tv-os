@@ -1,5 +1,29 @@
 # Architecture
 
+## 2.2 checkpoint changes
+
+PC playback/settings target `com.aurora.pcplayer`. `native/prepare-pc-player.py` transforms the complete pinned upstream source,
+preserving the native screens and engines while assigning separate DB8 kinds, client/session identity and runtime roots.
+`native/pc-audio.patch` adds a typed local profile bundle for language/subtitle defaults and uses the existing guarded persistence
+door and preference command worker. Saves do not PUT Plex account preferences. Playback reads a present local bundle before
+account defaults, including an explicit empty language. Build provenance records hashes of both integration inputs; release
+packaging rejects an artifact built from different inputs. The final native build remains a separately tracked verification task.
+
+The launcher renders cached Home content before preparing PC/TV catalogs. Those headers remain disabled during preparation.
+The selected full-size wallpaper is atomically replaced at `startup-wallpaper/current.jpg`, with a fingerprint to reuse unchanged
+content. The gallery retains its own originals and the existing 7 AM daily selection policy.
+
+Picture presets have stable IDs, editable names, mode and optional backlight. Both the tile and list use the same preset selector.
+Mode is applied before its saved backlight; an unavailable mode aborts the request. Open picture/input panels refresh their data,
+and input polling stops when hidden or covered by another layer.
+
+SSH recovery checks an actual SSH banner and only restarts a uniquely identified Homebrew listener parent after repeated failures.
+Idle browsing needs two valid empty media snapshots; active or unknown playback blocks the saver and refreshes idle timing.
+
+The private updater checks a fixed repository, authenticated API assets, version, checksum and archive paths, then starts the shared
+installer from a detached worker. API credentials are stripped on asset-CDN redirects. The TV-only credential is currently absent
+by user choice, so authenticated self-update is deferred. Normal GitHub upload and SSH deployment do not depend on that credential.
+
 ```
  Magic Remote ──► lginput2 (LG) ──► lginputhook (injected .so) ──► exec tvctl.sh <cmd> ──► HTTP 127.0.0.1:7777/cmd/<cmd>
                                    (keybinds.json)                                              │

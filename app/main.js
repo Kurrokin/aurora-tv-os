@@ -102,7 +102,7 @@
     });
   }
   var SELF = 'com.aurora.launcher';
-  var PLEX_APP = 'com.beb.plxnative';
+  var PLEX_APP = 'com.aurora.pcplayer';
   function mapApp(a) {
     var ic = a.extraLargeIcon || a.largeIcon || a.icon || '';
     if (ic && ic.charAt(0) !== '/' && a.folderPath) ic = a.folderPath + '/' + ic;
@@ -761,7 +761,7 @@
     openingPlex = true;
     function launched(ok) {
       openingPlex = false;
-      if (!ok) toast('Could not open PlxNative');
+      if (!ok) toast('Could not open PC player');
       return ok;
     }
     return tryLaunch(PLEX_APP, params, returnToPc).then(launched, function () { return launched(false); });
@@ -770,36 +770,40 @@
     return window.Aurora && window.Aurora.cfg && window.Aurora.cfg.pcAppearance === 'previous';
   }
   var pcModule;
-  function openPlex(resume) {
-    if (!prefersThemedPc() || OVERLAY) return openNativePlex();
-    if (S.view !== 'plex') showView('plex', true, resume === true);
-    if (resume === true && window.Aurora.pcCatalog) return window.Aurora.pcCatalog.resume();
-    if (window.Aurora.pcCatalog) return window.Aurora.pcCatalog.open();
+  function preparePc() {
+    if (window.Aurora && window.Aurora.pcCatalog) return Promise.resolve();
     if (pcModule) return pcModule;
-    var view = $('viewPlex');
-    view.textContent = 'Loading Plex…';
     if (!$('pcAppearanceStyle')) {
       var css = document.createElement('link');
       css.id = 'pcAppearanceStyle'; css.rel = 'stylesheet'; css.href = 'pc-appearance.css';
       document.head.appendChild(css);
     }
     pcModule = new Promise(function (resolve, reject) {
-      var script = document.createElement('script');
-      script.src = 'pc-catalog.js';
-      script.onload = resolve; script.onerror = reject;
+      var script = document.createElement('script'); script.src = 'pc-catalog.js';
+      script.onload = resolve; script.onerror = function () { script.remove(); reject(new Error('PC catalog did not load')); };
       document.head.appendChild(script);
     }).then(function () {
-      if (!window.Aurora.pcCatalog) throw new Error('Plex catalog did not load');
+      if (!window.Aurora.pcCatalog) throw new Error('PC catalog did not load');
+    }).then(function () { pcModule = null; }, function (error) { pcModule = null; throw error; });
+    return pcModule;
+  }
+  function openPlex(resume) {
+    if (!prefersThemedPc() || OVERLAY) return openNativePlex();
+    if (S.view !== 'plex') showView('plex', true, resume === true);
+    if (resume === true && window.Aurora.pcCatalog) return window.Aurora.pcCatalog.resume();
+    if (window.Aurora.pcCatalog) return window.Aurora.pcCatalog.open();
+    var view = $('viewPlex');
+    view.textContent = '';
+    return preparePc().then(function () {
       if (S.view === 'plex') window.Aurora.pcCatalog.open();
     }).catch(function () {
       if (S.view === 'plex') { showView('home', false, true); openNativePlex(); }
-    }).then(function () { pcModule = null; });
-    return pcModule;
+    });
   }
   var openingWatched = false, watchedAssets = null, watchedReady = false;
-  function openWatchedPage() {
-    if (watchedReady) return hook('watched');
-    if (watchedAssets) return;
+  function prepareWatched() {
+    if (watchedReady) return Promise.resolve();
+    if (watchedAssets) return watchedAssets;
     watchedAssets = Promise.all(['streaming.css', 'captions.js', 'streaming-motion.js', 'watched.js'].map(function (name) {
       return new Promise(function (resolve, reject) {
         if (document.querySelector('[data-watched-asset="' + name + '"]')) return resolve();
@@ -812,15 +816,17 @@
       });
     })).then(function () {
       watchedReady = true;
-      if (S.focus === $('tvTab') && !document.hidden && !topLayer()) hook('watched');
-    }).catch(function () { toast('Could not open Aurora Streaming'); }).then(function () { watchedAssets = null; });
+    }).then(function () { watchedAssets = null; }, function (error) { watchedAssets = null; throw error; });
     return watchedAssets;
+  }
+  function openWatchedPage() {
+    return prepareWatched().then(function () { hook('watched'); }).catch(function () { toast('Could not open Aurora Streaming'); });
   }
   function openWatched() {
     if (openingWatched) return;
     var cfg = window.Aurora && window.Aurora.cfg;
     if (cfg && cfg.tvLaunchMode === 'watched') return openWatchedPage();
-    if (cfg && (cfg.tvLaunchMode === 'plxnative' || cfg.tvLaunchMode === 'aurora-play')) return openNativePlex();
+    if (cfg && (cfg.tvLaunchMode === 'plxnative' || cfg.tvLaunchMode === 'aurora-play')) return tryLaunch('com.beb.plxnative');
     if (cfg && cfg.tvLaunchMode === 'livetv') {
       return appAllowed('com.webos.app.livetv') ? launchFirst(['com.webos.app.livetv'], 'Live TV') : openWatchedPage();
     }
@@ -1274,7 +1280,8 @@
   }
   function paintPicture() {
     var m = S.pic.pictureMode, b = S.pic.backlight;
-    $('ccPictureMode').textContent = MODE_NAMES[m] || m || 'Loading…';
+    var preset = currentPicturePreset();
+    $('ccPictureMode').textContent = preset ? preset.name : MODE_NAMES[m] || m || 'Loading…';
     hook('picture', m);
     all('#cc [data-act="eco"]').forEach(function (x) { x.classList.toggle('on', m === 'eco'); });     // only if shown
     var gameOn = S.pic.gameOptimizerActive === true;
@@ -1287,6 +1294,21 @@
     $('ccBrightVal').textContent = isNaN(b) ? '--' : b;
   }
   var picSeq = 0;             // replies that are older than the latest change are ignored
+  function picturePresets() {
+    var modes = S.pic.modes || PICTURE_MODES, cfg = window.Aurora && window.Aurora.cfg;
+    return (cfg && Array.isArray(cfg.picturePresets) ? cfg.picturePresets : modes.map(function (mode) {
+      return { id: mode, mode: mode, name: MODE_NAMES[mode] || mode };
+    })).filter(function (preset) { return modes.indexOf(preset.mode) >= 0; });
+  }
+  function selectPicturePreset(preset) {
+    if (!preset) return Promise.resolve();
+    return setMode(preset.mode, preset.backlight);
+  }
+  function currentPicturePreset(presets) {
+    presets = presets || picturePresets();
+    return presets.find(function (p) { return p.mode === S.pic.pictureMode && p.backlight === S.pic.backlight; }) ||
+      presets.find(function (p) { return p.mode === S.pic.pictureMode && p.backlight === undefined; });
+  }
   var pictureRead = null;
   function applyPicture(seq, p) {
     if (seq !== picSeq || !p) return;
@@ -1304,14 +1326,14 @@
     return pictureRead;
   }
   setInterval(function () {
-    if (S.cc && !document.hidden) refreshPicture();
+    if (!document.hidden && (S.cc || (topLayer() && HOOKS.pictureUpdated))) refreshPicture();
   }, 2000);
   var brightT = 0;
   var modeRequest = Promise.resolve();
-  function setMode(want) {
+  function setMode(want, backlight) {
     var seq = ++picSeq;
     S.pic.pictureMode = want; paintPicture();
-    modeRequest = modeRequest.then(function () { return api('/picture', { pictureMode: want }); }).then(function (p) {
+    modeRequest = modeRequest.then(function () { return api('/picture', { pictureMode: want, backlight: backlight }); }).then(function (p) {
       if (seq === picSeq && p && p.pictureMode !== want) toast('The TV did not accept ' + (MODE_NAMES[want] || want));
       applyPicture(seq, p);
     }).catch(needBackend);
@@ -1410,6 +1432,7 @@
   /* ------------------------------------------------------------ actions: tap and hold */
   function activate(el) {
     if (!el) return;
+    if (el.getAttribute('aria-disabled') === 'true') return;
     if (el.run) return el.run(el);
     if (el.classList.contains('tab')) return showView(el.dataset.view, true);
     if (el.id === 'qsBtn') return openCC();
@@ -1717,8 +1740,13 @@
       return changeWallpaper({ direction: dir === 'left' ? -1 : 1 });
     if (S.cc && (dir === 'left' || dir === 'right') && S.focus && S.focus.dataset.act === 'pictureCycle') {
       return refreshPicture().then(function () {
-        var modes = S.pic.modes || PICTURE_MODES, at = modes.indexOf(S.pic.pictureMode);
-        return setMode(modes[(Math.max(0, at) + (dir === 'left' ? modes.length - 1 : 1)) % modes.length]);
+        var presets = picturePresets();
+        if (!presets.length) return hook('picturePanel');
+        var selected = currentPicturePreset(presets);
+        var at = presets.findIndex(function (p) { return selected && p.id === selected.id; });
+        var next = at < 0 ? (dir === 'left' ? presets.length - 1 : 0) :
+          (at + (dir === 'left' ? presets.length - 1 : 1)) % presets.length;
+        return selectPicturePreset(presets[next]);
       });
     }
     navigate(dir);
@@ -2014,10 +2042,34 @@
   tick(); poke();
   redrawApps();
   refreshedAt = Date.now();
+  function deferredHeader(id, prepare) {
+    var tab = $(id);
+    tab.setAttribute('aria-disabled', 'true'); tab.classList.add('loadingTab');
+    function load() {
+      if (document.hidden) { setTimeout(load, 2000); return; }
+      prepare().then(function () {
+        tab.setAttribute('aria-disabled', 'false'); tab.classList.remove('loadingTab');
+      }).catch(function () { setTimeout(load, 5000); });
+    }
+    setTimeout(load, 1600);
+  }
+  deferredHeader('pcTab', function () {
+    return preparePc().then(function () {
+      return api('/plex/status', undefined, 5000).then(function (status) {
+        if (status.linked) return api('/plex/sections', undefined, 12000);
+      }).catch(function () { /* PC player can still offer its own sign-in or retry. */ });
+    });
+  });
+  deferredHeader('tvTab', function () {
+    return prepareWatched().then(function () {
+      return api('/watched/home', { localKey: window.auroraLocalKey }, 24000)
+        .catch(function () { /* Keep offline recovery reachable. */ });
+    });
+  });
   setTimeout(function () {
     refresh().then(function () { if (!document.hidden) updateWeather(); });
-    if (!document.hidden) updateWallpaper();
   }, 100);
+  setTimeout(function () { if (!document.hidden) updateWallpaper(); }, 2600);
   setInterval(function () { if (!document.hidden) updateWallpaper(); }, 5000);
   setInterval(updateWeather, WEATHER_REFRESH_MS);
   setInterval(function () {
@@ -2029,7 +2081,9 @@
   window.Aurora = {
     API: API, S: S, K: K, SVG: SVG, UI: UI, KIND_ICONS: KIND_ICONS, ICONS: ICONS, hooks: HOOKS, overlay: OVERLAY, endOverlay: endOverlay,
     openPlex: openPlex, openNativePlex: openNativePlex,
-    MODES: PICTURE_MODES, MODE_NAMES: MODE_NAMES,
+    openPcSettings: function () { return openNativePlex({ aurora: { settings: true } }); },
+    MODES: PICTURE_MODES, MODE_NAMES: MODE_NAMES, picturePresets: picturePresets, selectPicturePreset: selectPicturePreset,
+    currentPicturePreset: currentPicturePreset,
     api: api, store: store, load: load, toast: toast, hint: hint, iconURL: iconURL, makeTile: makeTile, titleOf: titleOf,
     setFocus: setFocus, focusDock: focusDock, activeTab: activeTab, pushLayer: pushLayer, popLayer: popLayer, closeLayers: closeLayers, topLayer: topLayer,
     showMenu: showMenu, showView: showView, openCC: openCC, closeCC: closeCC, tryLaunch: tryLaunch, launch: launch, launchFirst: launchFirst,

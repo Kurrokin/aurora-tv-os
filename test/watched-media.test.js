@@ -100,6 +100,34 @@ test('keeps adaptive playback and lets webOS open an individual advertised HLS a
   assert.equal((await fetch(en.url.replace(/\.m3u8$/, '.mp4'))).status, 404);
 });
 
+test('lists only advertised HLS resolutions and preserves both languages at every quality', async t => {
+  const master = '#EXTM3U\n' +
+    '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="Japanese",LANGUAGE="jpn",DEFAULT=YES,URI="ja.m3u8"\n' +
+    '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="a",NAME="English",LANGUAGE="eng",URI="en.m3u8"\n' +
+    '#EXT-X-STREAM-INF:BANDWIDTH=2500000,RESOLUTION=1920x1080,AUDIO="a"\nhi.m3u8\n' +
+    '#EXT-X-STREAM-INF:BANDWIDTH=900000,RESOLUTION=1280x720,AUDIO="a"\nlo.m3u8\n';
+  let reads = 0;
+  const media = createMedia(async () => { reads++; return new Response(master); });
+  const server = http.createServer((req, res) => media.serve(req, res, req.url));
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => server.close());
+  const variants = [{ kind: 'hls', quality: 'Source 2', url: 'https://m.brightside.rest/k/master' }];
+  await media.attach(variants, 'http://127.0.0.1:' + server.address().port);
+  assert.equal(reads, 1);
+  assert.deepEqual(variants.map(item => item.quality), ['Auto', '1080p', '720p']);
+  for (const source of variants.slice(1)) {
+    assert.deepEqual(source.audioRenditions.map(track => track.language), ['jpn', 'eng']);
+    const text = await fetch(source.hlsUrl).then(r => r.text());
+    assert.equal((text.match(/#EXT-X-STREAM-INF:/g) || []).length, 1);
+    assert.match(text, new RegExp('RESOLUTION=' + (source.height === 1080 ? '1920x1080' : '1280x720')));
+    assert.match(text, /LANGUAGE="eng"/);
+    const english = await fetch(source.audioRenditions[1].url).then(r => r.text());
+    assert.match(english, /LANGUAGE="eng"/);
+    assert.doesNotMatch(english, /LANGUAGE="jpn"/);
+    assert.equal((english.match(/#EXT-X-STREAM-INF:/g) || []).length, 1);
+  }
+});
+
 test('retains the direct HLS stream when an alternate audio playlist cannot be safely constructed', async () => {
   const media = createMedia(async () => new Response('#EXTM3U\n' +
     '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="main",NAME="Japanese",LANGUAGE="jpn",DEFAULT=YES,URI="j.m3u8"\n' +

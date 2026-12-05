@@ -60,14 +60,34 @@ function mediaIdle(media, pipelines, foreground) {
 }
 
 // Recheck the foreground after the media requests, which can outlive an app switch or a remote press.
-async function readyToStart(expected, readForeground, readMedia, stillIdle, requireForegroundState = false) {
+async function readyToStart(expected, readForeground, readMedia, stillIdle, requireForegroundState = false, confirmEmpty) {
   if (!expected || !stillIdle() || await readForeground() !== expected || !stillIdle()) return false;
   const [power, foregroundMedia, pipelines] = await readMedia();
   if (!power || power.returnValue !== true || power.state !== 'Active' || !mediaIdle(foregroundMedia, pipelines, expected)) return false;
-  if (requireForegroundState && !hasForegroundState(foregroundMedia, pipelines, expected)) return false;
+  if (requireForegroundState && !hasForegroundState(foregroundMedia, pipelines, expected) &&
+      !confirmEmpty?.(foregroundMedia, pipelines, expected)) return false;
   return stillIdle() && await readForeground() === expected && stillIdle();
+}
+
+// Browsing apps often report no foreground media at all. Confirm an empty, successful
+// media snapshot twice instead of requiring a paused track that may never exist.
+function emptyConfirmation(clock = () => performance.now()) {
+  let previous = null;
+  return (media, pipelines, foreground, revision) => {
+    const list = Array.isArray(pipelines) ? pipelines : pipelines?.pipelines;
+    if (!mediaIdle(media, pipelines, foreground) || media.foregroundAppInfo.length ||
+        !Array.isArray(list) || list.some(item => item.currentAppId === foreground)) {
+      previous = null; return false;
+    }
+    const now = clock();
+    if (!previous || previous.foreground !== foreground || previous.revision !== revision) {
+      previous = { foreground, revision, at: now }; return false;
+    }
+    return now - previous.at >= 2000;
+  };
 }
 
 module.exports = mediaIdle;
 module.exports.isInput = isInput;
 module.exports.readyToStart = readyToStart;
+module.exports.emptyConfirmation = emptyConfirmation;
