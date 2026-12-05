@@ -1,0 +1,36 @@
+name: Build PC player
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: aurora
+      - uses: actions/checkout@v4
+        with:
+          repository: plyn-tv/plyn
+          ref: f1fdf6bc63ecc8091d2cd359b6ffa39b066948a7
+          path: pc-player
+          persist-credentials: false
+      - name: Prepare isolated identity and native settings link
+        run: python3 aurora/native/prepare-pc-player.py pc-player
+      - name: Install native toolchain
+        working-directory: pc-player
+        run: make setup-env
+      - name: Build complete native client
+        working-directory: pc-player
+        run: make -j3 FLAVOR=stable RELEASE=1 PLX_SENTRY_DSN= PLX_POSTHOG_KEY= PLX_SENTRY_DSN_DEV= PLX_POSTHOG_KEY_DEV= ipk
+      - name: Preserve corresponding source
+        run: tar --exclude=.git --exclude=target --exclude=vendor -czf pc-player-source.tar.gz pc-player
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pc-player
+          path: |
+            pc-player/pkg/com.aurora.pcplayer_*.ipk
+            pc-player-source.tar.gz
+          if-no-files-found: error

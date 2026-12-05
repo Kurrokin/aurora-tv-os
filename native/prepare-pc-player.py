@@ -1,0 +1,79 @@
+"""Apply Aurora's small integration patch to the pinned, complete PlxNative source.
+
+Preserve upstream layouts, media engines, settings, licenses and source notices.
+The separate identity also separates account/profile preferences and runtime files.
+"""
+import json
+import pathlib
+import subprocess
+import sys
+
+root = pathlib.Path(sys.argv[1]).resolve()
+pin = 'f1fdf6bc63ecc8091d2cd359b6ffa39b066948a7'
+if subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=root, text=True).strip() != pin:
+    raise SystemExit('Unexpected PC player source revision')
+
+for name in subprocess.check_output(['git', 'ls-files'], cwd=root, text=True).splitlines():
+    file = root / name
+    if not file.is_file():
+        continue
+    try:
+        text = file.read_text(encoding='utf-8')
+    except UnicodeError:
+        continue
+    changed = text.replace('com.beb.plxnative', 'com.aurora.pcplayer').replace('plxstate.', 'aurorapcstate.')
+    if changed != text:
+        file.write_text(changed, encoding='utf-8', newline='\n')
+
+def edit(name, before, after, count=1):
+    file = root / name
+    text = file.read_text(encoding='utf-8')
+    if text.count(before) != count:
+        raise SystemExit('PC player patch context changed: ' + name + ': ' + before[:70])
+    file.write_text(text.replace(before, after), encoding='utf-8', newline='\n')
+
+manifest = root / 'pkg/appinfo.json'
+info = json.loads(manifest.read_text())
+info.update(title='PC player', vendor='Aurora', noSplashOnLaunch=True, spinnerOnLaunch=False)
+manifest.write_text(json.dumps(info, indent=2) + '\n')
+
+edit('rust-modules/plex/src/plex/session.rs',
+     '#[serde(rename = "small")]\n    Small,\n    #[default]\n    #[serde(rename = "medium")]',
+     '#[default]\n    #[serde(rename = "small")]\n    Small,\n    #[serde(rename = "medium")]')
+edit('rust-modules/plex/src/plex/session.rs',
+     'Self::LADDER.get(i as usize).copied().unwrap_or(SubtitleSize::Medium)',
+     'Self::LADDER.get(i as usize).copied().unwrap_or(SubtitleSize::Small)')
+edit('rust-modules/plex/src/plex/session/prefs.rs', 'return Ok(SubtitleSize::Medium);', 'return Ok(SubtitleSize::Small);')
+edit('rust-modules/screens/src/login.rs',
+     '_ => self.draw_working(f, p, &env, plx_os::i18n::msg::browse_login_connecting(), focus),',
+     '_ => self.draw_working(f, p, &env, "", focus),')
+
+file = 'rust-modules/src/app/deeplink.rs'
+edit(file, '    Link(Link),\n}', '    Link(Link),\n    Settings,\n}')
+edit(file, '    let Some(plex) = v.get("parameters").and_then(|p| p.get("plex")) else {',
+     '    if v.pointer("/parameters/aurora/settings").and_then(|v| v.as_bool()) == Some(true) {\n'
+     '        return Parsed::Settings;\n    }\n'
+     '    let Some(plex) = v.get("parameters").and_then(|p| p.get("plex")) else {')
+edit(file, '    pub(crate) leaves_playback: bool,', '    pub(crate) leaves_playback: bool,\n    pub(crate) open_settings: bool,')
+edit(file, '    Idle,\n    /// Parsed, waiting to act.', '    Idle,\n    Settings,\n    /// Parsed, waiting to act.')
+edit(file, '                Parsed::None => {}', '                Parsed::None => {}\n                Parsed::Settings => self.0 = LinkState::Settings,')
+edit(file, '        if matches!(self.0, LinkState::Leaving { .. }) {',
+     '        if matches!(self.0, LinkState::Settings) {\n'
+     '            if env.foreground && env.root == Root::Home && !env.surface_up && !env.nav_pending {\n'
+     '                self.0 = LinkState::Idle;\n                out.open_settings = true;\n            }\n            return out;\n        }\n'
+     '        if matches!(self.0, LinkState::Leaving { .. }) {')
+edit(file, '            (_, link @ Parsed::Link(_)) => Some(link),',
+     '            (_, intent @ (Parsed::Link(_) | Parsed::Settings)) => Some(intent),')
+edit(file, '            (Some(link @ Parsed::Link(_)), _) => Some(link),',
+     '            (Some(intent @ (Parsed::Link(_) | Parsed::Settings)), _) => Some(intent),')
+edit(file, '    for fx in out.fx {', '    if out.open_settings { super::bridge::open_settings(pages); }\n    for fx in out.fx {')
+edit(file, '    fn fx_names(fx: &[Fx<AppHost>]) -> Vec<String> {',
+     '    #[test]\n    fn aurora_settings_waits_for_foreground_and_uses_no_plex_roster() {\n'
+     '        assert_eq!(parse(r#"{"parameters":{"aurora":{"settings":true}}}"#), Parsed::Settings);\n'
+     '        let mut link = DeepLink::default();\n        let mut e = env(&EMPTY);\n        e.foreground = false;\n'
+     '        assert!(!link.step(LinkEvent::Arrived(Parsed::Settings), &e).open_settings);\n'
+     '        e.foreground = true;\n        assert!(link.step(LinkEvent::Frame, &e).open_settings);\n'
+     '        assert!(!link.step(LinkEvent::Frame, &e).open_settings);\n    }\n\n'
+     '    fn fx_names(fx: &[Fx<AppHost>]) -> Vec<String> {')
+
+print('Prepared isolated PC player. Dolby Vision remains upstream Auto. Native layouts and engines preserved.')
