@@ -37,7 +37,7 @@ jobs:
           path: |
             pc-player/rust-modules/target
             ~/.cache/plxnative
-          key: pc-player-macos15-f1fdf6b-${{ hashFiles('aurora/native/prepare-pc-player.py') }}
+          key: pc-player-macos15-f1fdf6b-${{ hashFiles('aurora/native/prepare-pc-player.py', 'aurora/native/pc-audio.patch') }}
           restore-keys: pc-player-macos15-f1fdf6b-
       - name: Build complete native client
         working-directory: pc-player
@@ -56,6 +56,7 @@ jobs:
           pathlib.Path('pc-player-build.json').write_text(json.dumps({
               'source': 'f1fdf6bc63ecc8091d2cd359b6ffa39b066948a7',
               'patch': hashlib.sha256(pathlib.Path('aurora/native/prepare-pc-player.py').read_bytes()).hexdigest(),
+              'audioPatch': hashlib.sha256(pathlib.Path('aurora/native/pc-audio.patch').read_bytes()).hexdigest(),
               'ipk': artifact.name, 'sha256': hashlib.sha256(artifact.read_bytes()).hexdigest()
           }))
           PY

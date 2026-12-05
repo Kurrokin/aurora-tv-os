@@ -84,6 +84,8 @@ for name, numbers in {
 edit('rust-modules/screens/src/login.rs',
      '_ => self.draw_working(f, p, &env, plx_os::i18n::msg::browse_login_connecting(), focus),',
      '_ => self.draw_working(f, p, &env, "", focus),')
+edit('rust-modules/screens/src/preferences.rs',
+     '=> plx_os::i18n::msg::settings_audio_account_note(),', '=> "",')
 
 file = 'rust-modules/src/app/deeplink.rs'
 edit(file, '    Link(Link),\n}', '    Link(Link),\n    Settings,\n}')
@@ -125,4 +127,5 @@ edit(file, '    fn fx_names(fx: &[Fx<AppHost>]) -> Vec<String> {',
      '        assert!(!link.step(LinkEvent::Frame, &e).open_settings);\n    }\n\n'
      '    fn fx_names(fx: &[Fx<AppHost>]) -> Vec<String> {')
 
-print('Prepared isolated PC player. Dolby Vision remains upstream Auto. Native layouts and engines preserved.')
+subprocess.run(['git', 'apply', '--ignore-space-change', '--whitespace=error', str(pathlib.Path(__file__).with_name('pc-audio.patch').resolve())], cwd=root, check=True)
+print('Prepared isolated PC player with local language settings. Dolby Vision remains upstream Auto. Native layouts and engines preserved.')
