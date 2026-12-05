@@ -36,6 +36,10 @@ manifest = root / 'pkg/appinfo.json'
 info = json.loads(manifest.read_text())
 info.update(title='PC player', vendor='Aurora', noSplashOnLaunch=True, spinnerOnLaunch=False)
 manifest.write_text(json.dumps(info, indent=2) + '\n')
+for localized in (root / 'pkg/resources').glob('*/appinfo.json'):
+    descriptor = json.loads(localized.read_text(encoding='utf-8'))
+    descriptor['title'] = info['title']
+    localized.write_text(json.dumps(descriptor, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
 
 edit('rust-modules/base/src/paths.rs',
      '    if app_id == STABLE_APP_ID {\n        return PathBuf::from(DEFAULT_RUNTIME_DIR);\n    }\n', '')
