@@ -106,6 +106,15 @@ edit(file, '            (_, link @ Parsed::Link(_)) => Some(link),',
      '            (_, intent @ (Parsed::Link(_) | Parsed::Settings)) => Some(intent),')
 edit(file, '            (Some(link @ Parsed::Link(_)), _) => Some(link),',
      '            (Some(intent @ (Parsed::Link(_) | Parsed::Settings)), _) => Some(intent),')
+edit(file, '            LinkEvent::Arrived(Parsed::Bad) => "bad".into(),',
+     '            LinkEvent::Arrived(Parsed::Settings) => "settings".into(),\n'
+     '            LinkEvent::Arrived(Parsed::Bad) => "bad".into(),')
+edit(file, '        assert_eq!(rk_of(fold_arrivals(&[plain, bad])), "bad");',
+     '        let settings = r#"{"parameters":{"aurora":{"settings":true}}}"#.to_owned();\n'
+     '        assert_eq!(rk_of(fold_arrivals(&[settings.clone(), plain.clone()])), "settings");\n'
+     '        assert_eq!(rk_of(fold_arrivals(&[l("1"), settings.clone()])), "settings");\n'
+     '        assert_eq!(rk_of(fold_arrivals(&[settings, l("2")])), "2");\n'
+     '        assert_eq!(rk_of(fold_arrivals(&[plain, bad])), "bad");')
 edit(file, '    for fx in out.fx {', '    if out.open_settings { super::bridge::open_settings(pages); }\n    for fx in out.fx {')
 edit(file, '    fn fx_names(fx: &[Fx<AppHost>]) -> Vec<String> {',
      '    #[test]\n    fn aurora_settings_waits_for_foreground_and_uses_no_plex_roster() {\n'
