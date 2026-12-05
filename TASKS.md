@@ -21,8 +21,10 @@ This is an in-progress **2.2.0 checkpoint**, not a claim that the whole batch is
 - ⬜ Verify the separate current-wallpaper file is replaced correctly on the TV, and retain the existing 7 AM daily schedule.
 - ⬜ Exercise idle browsing, paused/active playback, saver dismissal and screen-off with SSH still reachable. The intermittent
   hung SSH failure has not been reproduced; bounded watchdog recovery is covered by automated tests.
-- 🔨 Repeat final checks after the latest picture-mode refusal guard and updater complete-write adjustment, then upload and
-  deploy this checkpoint while preserving the TV foreground. Record the exact deployed version and hashes afterwards.
+- ✅ Uploaded source checkpoint `0f5f8cc` and deployed all three 2.2.0 web packages plus the backend. Final C4 preflight passed
+  56/56 tests. Installed app/backend hashes and staged Home match the candidate; HDMI 3 and idle 15 seconds were preserved.
+  Deployment proof is saved in `docs/verification/2.2.0/deployed-checkpoint.json`.
+- ⬜ Repeat the emulator tests with the last two backend guards and finish the separate hardware/native checks above.
 - 🟡 Finish native-source-matched release packaging and exercise the GitHub release workflow after the final native build passes.
 - ⏸ Private GitHub TV credential setup and authenticated on-TV self-update are deferred by the user's “skip for now” instruction.
 
