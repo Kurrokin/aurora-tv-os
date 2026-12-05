@@ -11,19 +11,13 @@
   function current(request) { return request === revision && A.S.view === 'plex'; }
   function focus(node) { if (node && visible() && !A.topLayer()) A.setFocus(node); }
   function native(params) { A.openNativePlex(params); }
-  function nativeSettings() {
-    var box = el('div', 'panel pcNativeSettings'), layer;
-    box.appendChild(el('h3', '', 'PlxNative settings'));
-    box.appendChild(el('p', 'help', 'Open PlxNative and select its Settings gear.'));
-    box.appendChild(button('btn', 'Continue to PlxNative', function () { A.popLayer(layer); native(); }));
-    layer = A.pushLayer({ el: box });
-  }
+  function nativeSettings() { return A.openPcSettings(); }
   function message(text, label, action) {
     view.textContent = '';
     var box = el('div', 'pcMessage');
     box.appendChild(el('p', '', text));
     if (label) box.appendChild(button('btn', label, action));
-    box.appendChild(button('btn', 'Open PlxNative', function () { native(); }));
+    box.appendChild(button('btn', 'Open PC player', function () { native(); }));
     view.appendChild(box); focus(box.querySelector('.f'));
     return box;
   }
@@ -59,7 +53,7 @@
     api('native?key=' + encodeURIComponent(key) + (isShow ? '&action=open' : '')).then(function (params) {
       if (visible() && origin === revision && A.topLayer() === layer) return A.openNativePlex(params, true);
     }).catch(function () {
-      if (visible() && origin === revision) A.toast('Could not open this title in PlxNative');
+      if (visible() && origin === revision) A.toast('Could not open this title in PC player');
     }).then(function () { launching = false; });
   }
   function episodes(show) {
@@ -160,7 +154,7 @@
   function open() {
     var request = ++revision;
     view.dataset.theme = A.cfg.pcTheme || 'classic';
-    message('Loading your Plex libraries…');
+    view.textContent = '';
     api('status').then(function (status) {
       if (!current(request)) return;
       if (!status.linked) return message('Link your Plex account to use the themed catalog.', 'Link Plex', link);

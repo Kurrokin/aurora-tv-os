@@ -1,12 +1,34 @@
 # Handoff: Aurora TV OS
 
-_Last updated 2026-12-05 for Aurora 2.1.1_
+_Last updated 2026-12-05 for the requested 2.2.0 checkpoint upload/deployment_
 
 This file tells whoever picks this up next (a person or an AI session) where things stand.
 **Read [RULES.md](RULES.md) first.** For current status, see [TASKS.md](TASKS.md). For how the parts
 fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [README.md](README.md).
 
 ## Where things stand (latest first)
+
+* **The user requested an immediate documented checkpoint, GitHub upload and TV deployment before more feature work.**
+  Open tasks are listed at the top of TASKS.md. Do not mark the batch complete or describe the diagnostic native build as
+  containing the latest local language-setting fix. Final C4/OSE Node checks, source upload and foreground-preserving deployment
+  are the immediate steps; record their outcome here. Private updater credentials remain explicitly deferred.
+
+* **2.2.0 is in progress locally and is not the deployed launcher yet.** The current candidate adds advertised HLS quality
+  choices, picture preset editing, Liquid Glass materials, deferred header/catalog loading, a separate current-wallpaper copy,
+  refresh fixes, SSH banner recovery, and idle-media confirmation. 56 Node test entries passed on the C4.
+  webOS OSE played Overgeared E2 at 1080p, 720p, 480p and 360p, with English and Japanese at every resolution,
+  followed by pointer/skip/Green/Back regressions. Partial evidence is in `docs/verification/2.2.0/`.
+* **Native PC player build work.** Complete pinned PlxNative source is transformed by `native/prepare-pc-player.py` into
+  `com.aurora.pcplayer`, with separate DB8 IDs, session identity and runtime directory, a direct Settings launch intent,
+  Small subtitle defaults, upstream Dolby Vision Auto and the connecting caption removed. The diagnostic IPK at
+  `ef3b39d` is installed on the C4. Final native build at `e496bd6` also routes language/subtitle choices through guarded
+  local profile persistence rather than Plex account PUTs. Both patch hashes must match the final artifact metadata.
+  Normal Plex PIN authorization linked the separate player using the existing Aurora account; no legacy sessions were copied.
+  Crash reporting and product analytics were both declined and library onboarding is complete.
+  Every test restored HDMI 3 and released the native TV lock. The launcher/backend remain deployed at 2.1.1.
+* **Private GitHub updater credential setup is deferred at the user's request (“skip for now”).** The candidate has authenticated
+  release download, checksum and archive validation, a settings UI and release workflow. No TV-only Contents-read credential
+  is configured. Direct self-update cannot be verified without it; GitHub publishing and SSH deployment remain authorized.
 
 * **2.1.1 was verified in the installed LG C4 player and webOS emulator.** Both Overgeared episodes and Black Clover S2E6
   and S2E7 played with Japanese and English. The C4 exposed the active `jpn` and `eng` tracks, and native TV screenshots

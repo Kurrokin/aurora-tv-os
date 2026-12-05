@@ -28,3 +28,13 @@
 .pcMessage .btn + .btn { margin-left: 14px; }
 .pcMore { align-self: start; justify-self: start; }
 .pcEpisodeList .panelWrap { display: grid; align-content: start; gap: 8px; }
+
+#viewPlex .pcLibraries .pillBtn:not(.on):not(.focus), #viewPlex .pPic,
+.pcEpisodeList.panel, .pcNativeSettings.panel {
+  background: var(--liquid-surface, linear-gradient(150deg,rgba(70,105,145,.88),rgba(23,33,55,.94) 65%,rgba(40,47,77,.92)));
+  border: 1px solid var(--liquid-edge, rgba(214,237,255,.32));
+  box-shadow: var(--liquid-depth, inset 0 1px rgba(240,249,255,.28),0 12px 28px rgba(3,9,28,.32));
+}
+#viewPlex .pcLibraries .pillBtn, .pcEpisodeList.panel, .pcNativeSettings.panel {
+  backdrop-filter: blur(10px) saturate(1.3); -webkit-backdrop-filter: blur(10px) saturate(1.3);
+}

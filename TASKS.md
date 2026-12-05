@@ -2,22 +2,51 @@
 
 Status: ✅ done and verified on the TV · 🟡 done in code, not deployed or not verified · 🔨 in progress · ⬜ not started · ⛔ declined
 
+## Open tasks recorded before the requested upload and deployment — 2026-12-05
+
+This is an in-progress **2.2.0 checkpoint**, not a claim that the whole batch is complete.
+
+- 🔨 Finish the native PC player build and full upstream regression checks at `e496bd6`; install an artifact matching both
+  integration patch hashes. The C4 currently has the earlier diagnostic native build, which does **not** contain the local
+  audio/subtitle preference write fix. Verify Small subtitles, saved PC-only language choices and unchanged Plex account preferences.
+- ⬜ Play the identified Dolby Vision Profile 8 library title in the final PC player and verify the TV's actual playback pipeline.
+  Auto is present in the diagnostic player's settings; that alone is not decoded Dolby Vision proof.
+- ⬜ Verify the new resolution choices on the physical TV, including both anime audio languages and pointer/button seeking.
+  OSE live-stream resolution, audio selection, seeking and Green/Back evidence is already saved.
+- ⬜ Complete end-to-end picture-preset add/rename/remove checks, external picture-mode refresh, and HDMI connection refresh.
+  Retail LG hardware behavior must be checked on the C4; controlled OSE renderer responses cannot prove it.
+- ⬜ Check the final input/PC Liquid Glass screens and the native Settings entry. The themed PC catalog retains its layout.
+- ⬜ Measure a real restart and repeated physical Home presses. OSE renderer startup and four warm app-manager launches passed;
+  these do not measure a TV power cycle.
+- ⬜ Verify the separate current-wallpaper file is replaced correctly on the TV, and retain the existing 7 AM daily schedule.
+- ⬜ Exercise idle browsing, paused/active playback, saver dismissal and screen-off with SSH still reachable. The intermittent
+  hung SSH failure has not been reproduced; bounded watchdog recovery is covered by automated tests.
+- 🔨 Repeat final checks after the latest picture-mode refusal guard and updater complete-write adjustment, then upload and
+  deploy this checkpoint while preserving the TV foreground. Record the exact deployed version and hashes afterwards.
+- 🟡 Finish native-source-matched release packaging and exercise the GitHub release workflow after the final native build passes.
+- ⏸ Private GitHub TV credential setup and authenticated on-TV self-update are deferred by the user's “skip for now” instruction.
+
 ## PC player, launcher performance and update delivery
 
+- 🟡 Show the anime stream's advertised resolutions in Quality. OSE played Overgeared E2 at 1080p, 720p, 480p and 360p
+  with English and Japanese, then passed seeking/Green/Back. Physical-TV streaming deployment remains pending.
 - 🔨 Add the Plex settings to the PC submenu and isolate their effect to the PC player.
-- ⬜ Default PC player subtitles to the smallest size and support Dolby Vision playback.
-- ⬜ Rename the Aurora PC submenu player to **PC player**.
-- ⬜ Add, remove and rename Quick Settings picture-mode presets.
-- ⬜ Apply Liquid Glass to the input screen and PC submenus while preserving their layouts.
-- ⬜ Remove the connecting-to-Plex message when opening PC from the header.
-- ⬜ Make restart startup load the launcher first. Defer PC, TV and wallpaper content and disable PC/TV header actions until ready.
-- ⬜ Maintain one separate local copy of the selected wallpaper for startup and replace that copy when the selected wallpaper changes.
-- ⬜ Refresh the input screen when HDMI connection state changes.
-- ⬜ Refresh Quick Settings when the TV picture mode changes.
-- ⬜ Add a working launcher updater in settings and the GitHub build/release pipeline and access it needs.
-- ⬜ Diagnose and fix SSH becoming inaccessible, including during the screensaver and screen-off states.
-- ⬜ Verify the screensaver in apps and the PC/TV submenus when media is idle.
-- ⬜ Improve performance and consolidate shared launcher state and update paths where this reduces inconsistencies.
+- 🔨 Default PC player subtitles to Small and retain the native Dolby Vision Auto engine. Native checks and TV validation underway.
+- 🟡 Rename the Aurora PC submenu player to **PC player**. Separate native package installed for diagnostics.
+- 🟡 Add, remove and rename Quick Settings picture-mode presets; save the selected mode and backlight independently.
+- 🟡 Apply Liquid Glass materials to input and PC surfaces while preserving their layout rules.
+- 🟡 Remove the connecting caption in the native player and loading caption in the themed PC entry.
+- 🟡 Load the launcher first, then prepare PC/TV assets and catalogs, keeping their header actions disabled until preparation settles.
+- 🟡 Add one fixed current-wallpaper copy in `startup-wallpaper/`, replacing it atomically when the selection changes.
+- 🟡 Poll the open input picker and management list; suspend their requests when hidden.
+- 🟡 Refresh Quick Settings picture state while the picture panel is open, including when the drawer is closed.
+- 🟡 Launcher updater UI and private GitHub release pipeline are implemented. The user deferred the TV-only credential;
+  authenticated on-TV self-update is consequently deferred, not a deployment blocker.
+- 🟡 Detect a listening SSH service that stops answering and recover only its verified Homebrew parent after three failures.
+  Automated recovery tests passed; the intermittent physical failure has not been reproduced.
+- 🔨 Restart idle timing during playback; confirm empty media twice in browsing apps. Physical screensaver checks remain pending.
+- 🟡 Defer catalog preparation and share picture-preset state and updater installation paths. OSE Home became visible before
+  deferred catalog requests; four app-manager launches reused the live document. Physical restart timing remains pending.
 - ⬜ Verify the completed version in the emulator and on the TV, check regressions, upload to GitHub and deploy.
 
 ## 2.1.1 physical TV playback and audio correction

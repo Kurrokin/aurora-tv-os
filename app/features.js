@@ -277,31 +277,64 @@
     if (eco) eco.classList.toggle('on', mode === 'eco');
   };
   var picturePanel = function () {
-    var p = listPanel('Picture mode'), L, last = '';
+    var p = scrollPanel('Picture mode'), L, last = '';
+    function allPresets() {
+      return Array.isArray(cfg.picturePresets) ? cfg.picturePresets.slice() : A.picturePresets().slice();
+    }
+    function changePresets(presets) {
+      save({ picturePresets: presets }).then(function () { last = ''; draw(); A.refreshPicture(); });
+    }
+    function edit(preset) {
+      var panel = listPanel(preset.name), layer;
+      panel.list.appendChild(row('Rename', '›', function () {
+        askText('Preset name', preset.name, function (name) {
+          A.popLayer(layer);
+          changePresets(allPresets().map(function (p) { return p.id === preset.id ? Object.assign({}, p, { name: name }) : p; }));
+        }, 48);
+      }));
+      panel.list.appendChild(row('Remove preset', '›', function () {
+        A.popLayer(layer); changePresets(allPresets().filter(function (p) { return p.id !== preset.id; }));
+      }));
+      layer = A.pushLayer({ el: panel.box });
+    }
+    var add = row('Add current picture as preset', '+', function () {
+      if (allPresets().length >= 40) return A.toast('Remove a preset before adding another.');
+      A.refreshPicture().then(function () {
+        if (!S.pic.pictureMode || !isFinite(S.pic.backlight)) return A.needBackend();
+        askText('Preset name', A.MODE_NAMES[S.pic.pictureMode] || S.pic.pictureMode, function (name) {
+          changePresets(allPresets().concat([{ id: 'p' + Date.now(), name: name,
+            mode: S.pic.pictureMode, backlight: S.pic.backlight }]));
+        }, 48);
+      });
+    });
     var advanced = row('Advanced picture settings', '›', function () {
       A.closeLayers();
       A.tryLaunch('com.palm.app.settings', { target: 'AddOptions' })
         .then(function (ok) { if (!ok) A.toast('Could not open picture settings'); });
     });
     function draw() {
-      var modes = S.pic.modes || A.MODES, signature = modes.join('/') + ':' + S.pic.pictureMode;
+      var presets = A.picturePresets(), signature = JSON.stringify(presets) + ':' + S.pic.pictureMode + ':' + S.pic.backlight;
       if (signature === last) return;
       last = signature;
       var focus = S.focus && S.focus.dataset.mode;
       var focusedAdvanced = S.focus === advanced;
       p.list.textContent = '';
-      modes.forEach(function (m) {
-        var r = row(A.MODE_NAMES[m] || m, m === S.pic.pictureMode ? '✓' : '', function () { A.popLayer(L); A.setMode(m); });
-        r.dataset.mode = m;
-        if (m === S.pic.pictureMode) r.classList.add('current');
+      var selected = A.currentPicturePreset(presets);
+      presets.forEach(function (preset) {
+        var current = selected && preset.id === selected.id;
+        var r = row(preset.name, current ? '✓' : '', function () { A.popLayer(L); A.selectPicturePreset(preset); }, function () { edit(preset); });
+        r.dataset.mode = preset.id;
+        if (current) r.classList.add('current');
         p.list.appendChild(r);
       });
+      p.list.appendChild(add);
       p.list.appendChild(advanced);
       if (L && A.topLayer() === L) A.setFocus((focusedAdvanced && advanced) ||
         Array.prototype.find.call(p.list.children, function (node) { return focus && node.dataset.mode === focus; }) ||
         p.list.querySelector('.current, .row'));
     }
     draw();
+    p.box.appendChild(el('p', 'help', 'Hold OK on a preset to rename or remove it.'));
     hooks.pictureUpdated = draw;
     L = A.pushLayer({ el: p.box, first: '.current', onClose: function () { hooks.pictureUpdated = null; } });
     A.refreshPicture();
@@ -491,7 +524,7 @@
   function inputMenu(manage, after) {
     var p = scrollPanel(manage ? 'Manage inputs' : 'Inputs'), L, loading = !S.inputs.length, refreshTimer, drawnInputs;
     if (!manage) {
-      p.box.classList.add('inputPicker');
+      p.box.classList.add('inputPicker', 'liquidMaterial');
       p.box.dataset.pickerTheme = cfg.inputPickerTheme !== 'overall' ? cfg.inputPickerTheme : overallBase();
       p.box.dataset.pickerSize = cfg.inputPickerSize;
     }
@@ -543,6 +576,8 @@
       } : undefined
     });
     function refresh() {
+      if (!p.box.isConnected) return;
+      if (document.hidden || A.topLayer() !== L) { refreshTimer = setTimeout(refresh, 1500); return; }
       var wasLoading = loading;
       A.loadInputs().then(function () {
         loading = false;
@@ -551,7 +586,7 @@
           draw(S.focus && S.focus.dataset.inputChoice);
           if (!S.focus || !S.focus.isConnected) A.setFocus(p.list.querySelector('.f'));
         }
-        if (!manage) refreshTimer = setTimeout(refresh, 3500);
+        refreshTimer = setTimeout(refresh, 1500);
       });
     }
     refresh();
@@ -577,6 +612,38 @@
   };
 
   /* ------------------------------------------------------------ sleep: pick the time the TV turns off */
+  function launcherUpdate() {
+    var p = listPanel('Update Aurora'), L, timer;
+    var state = el('p', 'help', 'Checking update access…'); p.box.appendChild(state);
+    function request(action) {
+      state.textContent = action === 'check' ? 'Checking GitHub…' : 'Downloading update…';
+      return A.api('/update', { action: action, localKey: window.auroraLocalKey }, 30000).then(draw,
+        function () { state.textContent = 'Update failed. Check GitHub access and try again.'; });
+    }
+    function draw(result) {
+      if (!p.box.isConnected) return;
+      p.list.textContent = '';
+      if (!result.configured) {
+        state.textContent = 'GitHub update access needs to be connected for this TV.';
+      } else if (result.phase === 'downloading' || result.phase === 'installing') {
+        state.textContent = result.phase === 'installing' ? 'Installing Aurora. The launcher will restart.' : 'Downloading and verifying the update…';
+        timer = setTimeout(read, 1500);
+      } else {
+        state.textContent = result.phase === 'error' ? result.error :
+          result.available ? 'Aurora ' + result.latest + ' is available.' :
+          result.latest ? 'Aurora is up to date.' : 'Installed version ' + result.current;
+        p.list.appendChild(row('Check for updates', '›', function () { request('check'); }));
+        if (result.available) p.list.appendChild(row('Install and restart Aurora', result.latest, function () { request('install'); }));
+      }
+      if (A.topLayer() === L && (!S.focus || !S.focus.isConnected)) A.setFocus(p.list.querySelector('.f'));
+    }
+    function read() { A.api('/update').then(draw, function () {
+      if (p.box.isConnected) { state.textContent = 'Waiting for the updated launcher…'; timer = setTimeout(read, 1500); }
+    }); }
+    L = A.pushLayer({ el: p.box, onClose: function () { clearTimeout(timer); } });
+    read();
+  }
+
   function two(n) { return (n < 10 ? '0' : '') + n; }
   function minutesUntil(h, m, now) {
     var d = new Date(now); d.setHours(h, m, 0, 0);
@@ -1076,14 +1143,15 @@
       pc: function (draw) {
         var themes = { aurora: 'Aurora Night', classic: 'Classic', native: 'Native Stage',
           cinema: 'Home Theater', fusion: 'Cinema Mix', showcase: 'Showcase' };
-        var modes = { native: 'PlxNative', previous: (themes[cfg.pcTheme] || themes.classic) + ' (previous)' };
+        var modes = { native: 'PC player', previous: (themes[cfg.pcTheme] || themes.classic) + ' (previous)' };
         return [
           ['PC appearance', modes[cfg.pcAppearance] || modes.native, function () {
             settingChoices('PC appearance', modes, cfg.pcAppearance, function (mode) {
               save({ pcAppearance: mode }); draw('PC appearance');
             });
           }],
-          ['Open PlxNative', '›', function () { A.openNativePlex(); }]
+          ['PC player settings', '›', function () { A.openPcSettings(); }],
+          ['Open PC player', '›', function () { A.openNativePlex(); }]
         ];
       },
       apps: function () { return [['Hidden apps', (cfg.hiddenLauncherApps || []).length || '›', hiddenAppsPanel]]; },
@@ -1098,7 +1166,8 @@
       privacy: function () { return [['Privacy & ads', '›', function () { if (hooks.privacy) hooks.privacy(); }]]; },
       system: function () { return [
         ['TV settings', '›', function () { A.launchFirst(['com.palm.app.settings'], 'Settings'); }],
-        ['Aurora version', '2.1.1', function () { A.toast('Aurora 2.1.1'); }]
+        ['Update launcher', '›', launcherUpdate],
+        ['Aurora version', '2.2.0', function () { A.toast('Aurora 2.2.0'); }]
       ]; }
     };
     function category(id) {

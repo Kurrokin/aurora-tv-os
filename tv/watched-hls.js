@@ -76,6 +76,32 @@ function parseMaster(text, url) {
   return result;
 }
 
+function qualityMasters(text, url) {
+  if (!text.startsWith('#EXTM3U')) return [];
+  const lines = text.trim().split(/\r?\n/), streams = [], sizes = new Set();
+  for (const [index, line] of lines.entries()) {
+    if (!line.startsWith('#EXT-X-STREAM-INF:')) continue;
+    const fields = attributes(line), resolution = /^(\d+)x(\d+)$/.exec(fields.RESOLUTION || '');
+    const uri = lines[index + 1];
+    if (!uri || uri.startsWith('#')) return [];
+    const height = resolution && Number(resolution[2]);
+    if (!height || height > 16384 || !location(uri, url)) return [];
+    sizes.add(height); streams.push({ index, height });
+  }
+  return [...sizes].sort((a, b) => b - a).flatMap(height => {
+    const removed = new Set();
+    streams.forEach(stream => {
+      if (stream.height !== height) { removed.add(stream.index); removed.add(stream.index + 1); }
+    });
+    let valid = true;
+    const absolute = value => { const safe = location(value, url); if (!safe) valid = false; return safe; };
+    const output = lines.filter((_, index) => !removed.has(index)).map(line =>
+      line && !line.startsWith('#') ? absolute(line) :
+        line.replace(/\bURI="([^"]*)"/g, (_, value) => 'URI="' + absolute(value) + '"'));
+    return valid ? [{ quality: height + 'p', height, manifest: output.join('\n') + '\n' }] : [];
+  });
+}
+
 async function audioRenditions(source, fetchMedia) {
   const url = location(source);
   if (!url) return [];
@@ -93,7 +119,11 @@ async function audioRenditions(source, fetchMedia) {
       if (size > LIMIT) return [];
       chunks.push(chunk);
     }
-    return parseMaster(Buffer.concat(chunks).toString('utf8'), url);
+    const text = Buffer.concat(chunks).toString('utf8');
+    const tracks = parseMaster(text, url);
+    tracks.qualities = qualityMasters(text, url).map(quality => ({ ...quality,
+      audio: parseMaster(quality.manifest, url) }));
+    return tracks;
   } catch (_) { return []; }
 }
 

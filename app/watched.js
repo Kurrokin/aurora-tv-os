@@ -606,6 +606,10 @@
       var servers = (stream.servers || []).filter(function (s) { return s.online; });
       var serverId = source && (source.server || stream.server);
       var qualities = variants.filter(function (item) { return !serverId || !item.server || item.server === serverId; });
+      // Different provider mirrors can advertise the same resolution. Keep the active mirror's
+      // choices together, and preserve its audio groups when selecting a fixed resolution.
+      var master = qualities.find(function (item) { return item === source || (item.qualities || []).indexOf(source && source.url) >= 0; });
+      if (master && master.qualities) qualities = [master].concat(qualities.filter(function (item) { return master.qualities.indexOf(item.url) >= 0; }));
       var subtitles = stream.subtitles || [];
       var items = [
         { label: 'Server', value: ((servers.find(function (s) { return s.id === serverId; }) || {}).name || 'Automatic'), run: function () {

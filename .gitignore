@@ -7,3 +7,5 @@ watched.token
 plex.json
 app-local-key
 app-local.js
+github-update-token
+update-state.json

@@ -105,7 +105,7 @@ const SETTING_TYPES = { theme: 'string', intro: 'boolean', notifications: 'boole
   plexLibs: 'object', tvLaunchMode: 'string', tvAppId: 'string', plexPlayer: 'string', pcTheme: 'string', pcAppearance: 'string',
   headerHidden: 'object', ccGridShown: 'object', ccGridWidths: 'object', hiddenLauncherApps: 'object', settingsOrder: 'object',
   overallTheme: 'string', inputPickerTheme: 'string', inputPickerSize: 'string', streamingTheme: 'string',
-  ccFeatureButtonsManaged: 'boolean', ccPixelButtonsManaged: 'boolean' };
+  ccFeatureButtonsManaged: 'boolean', ccPixelButtonsManaged: 'boolean', picturePresets: 'object' };
 const PC_THEMES = ['aurora', 'classic', 'native', 'cinema', 'fusion', 'showcase'];
 const OPTIONAL_TABS = ['plex', 'tv', 'apps', 'walls'];
 const LARGE_SHORTCUTS = ['pictureCycle', 'wifi', 'bluetooth', 'sleep', 'dashboard', 'wallpaperCycle', 'pixelCleaningBig'];
@@ -155,6 +155,8 @@ function saveSettings(change) {
   if (settings.ccGridWidths) settings.ccGridWidths = Object.fromEntries(LARGE_SHORTCUTS
     .map(act => [act, settings.ccGridWidths[act]]).filter(([, width]) => width === 'full' || width === 'half'));
   if (settings.weather && !validWeather(settings.weather)) delete settings.weather;
+  const presets = require('./picture-presets')(settings.picturePresets);
+  if (presets) settings.picturePresets = presets; else delete settings.picturePresets;
   writeJSON(SETTINGS_FILE, settings);
   return settings;
 }
@@ -389,14 +391,14 @@ function launch(id, params, timeout) {
   return luna('luna://com.webos.applicationManager/launch', payload, timeout);
 }
 const CC_APP = 'com.aurora.cc';        // the control center, inputs, recents and fireworks overlay (build.sh)
-const PLXNATIVE = 'com.beb.plxnative';
+const PC_PLAYER = 'com.aurora.pcplayer';
 let pcReturn = null;
 
 async function launchPcTitle(params) {
   if (!/^\d+$/.test(String(params?.plex?.ratingKey || '')) || !isLauncher(await readForeground()))
     return { returnValue: false, errorText: 'PC title launch is unavailable' };
   const handoff = pcReturn = { expires: performance.now() + 15000, arrived: false };
-  const result = await launch(PLXNATIVE, params);
+  const result = await launch(PC_PLAYER, params);
   if (!result.returnValue && pcReturn === handoff) pcReturn = null;
   return result;
 }
@@ -404,9 +406,9 @@ async function launchPcTitle(params) {
 async function returnFromPcTitle() {
   pcReturn = null;
   await luna('luna://com.webos.service.networkinput/sendSpecialKey', { key: 'STOP' }, 1200);
-  if (await readForeground() !== PLXNATIVE) return;
+  if (await readForeground() !== PC_PLAYER) return;
   const result = await launch(launcherId(), { view: 'plex', resumePc: true });
-  if (!result.returnValue && actualForeground === PLXNATIVE) await sendBack();
+  if (!result.returnValue && actualForeground === PC_PLAYER) await sendBack();
 }
 
 /* Aurora runs under two ids: its own, and LG Home's while it has taken Home's place (tv/home.js). */
@@ -653,7 +655,7 @@ function backRelease() {
   clearTimeout(backTimer); backTimer = 0;
   if (short && backTaken()) {
     if (fwApp && actualForeground === fwApp) stopScreensaver().catch(err => log('screensaver dismiss:', err.message));
-    else if (actualForeground === PLXNATIVE && pcReturn?.arrived) returnFromPcTitle().catch(err => log('PC return:', err.message));
+    else if (actualForeground === PC_PLAYER && pcReturn?.arrived) returnFromPcTitle().catch(err => log('PC return:', err.message));
     else sendBack();
   }
   if (holdOpened && holdLost) {
@@ -794,8 +796,8 @@ function updateForeground(m) {
   const previousWindow = actualForeground;
   actualForeground = m.appId;
   if (pcReturn && actualForeground && actualForeground !== CC_APP) {
-    if (actualForeground === PLXNATIVE && performance.now() <= pcReturn.expires) pcReturn.arrived = true;
-    else if (actualForeground !== PLXNATIVE || !pcReturn.arrived) pcReturn = null;
+    if (actualForeground === PC_PLAYER && performance.now() <= pcReturn.expires) pcReturn.arrived = true;
+    else if (actualForeground !== PC_PLAYER || !pcReturn.arrived) pcReturn = null;
   }
   foregroundRevision++;
   resetIdle();
@@ -844,6 +846,7 @@ setTimeout(function () { lgScreensaver().catch(function () {}); }, 8000);
 setInterval(function () { lgScreensaver().catch(function () {}); }, 30 * 60000);
 
 let idleBusy = false;
+const confirmEmptyMedia = mediaIdle.emptyConfirmation();
 function idleDue(app) {
   return canAutoScreensave(app) && app !== failedSaverApp && !ssActive && !ssStarting && !fwApp && !panelRequest && !isPictureOff(tvPower) &&
     idleSecs() > 0 && performance.now() - lastInput >= idleSecs() * 1000;
@@ -867,8 +870,13 @@ setInterval(async function () {
       luna(POWER_URI, {}, 3000),
       luna('luna://com.webos.media/getForegroundAppInfo', {}, 3000),
       luna('luna://com.webos.media/getActivePipelines', {}, 3000)
-    ]);
-    if (await mediaIdle.readyToStart(expected, readForeground, readMedia, stillIdle, !isLauncher(expected))) {
+    ]).then(values => {
+      // Start the idle interval after playback, rather than immediately covering a paused app.
+      if (!mediaIdle(values[1], values[2], expected)) resetIdle();
+      return values;
+    });
+    if (await mediaIdle.readyToStart(expected, readForeground, readMedia, stillIdle, !isLauncher(expected),
+      (media, pipelines, foreground) => confirmEmptyMedia(media, pipelines, foreground, revision))) {
       log('idle ' + idleSecs() + 's in ' + expected + ' -> screensaver');
       await startScreensaver(true);
     }
@@ -1046,7 +1054,11 @@ function saveInput(change) {
 // A packaged local image is available before the daemon or network answers a cold page load.
 async function publishWallpaper(meta) {
   const dirs = [path.join(BASE, 'home-app'), '/media/developer/apps/usr/palm/applications/com.aurora.launcher'];
+  const startupDir = path.join(BASE, 'startup-wallpaper');
   if (!meta) {
+    for (const name of ['current.jpg', 'current.json']) {
+      try { await fs.promises.unlink(path.join(startupDir, name)); } catch (err) { if (err.code !== 'ENOENT') throw err; }
+    }
     for (const dir of dirs) {
       for (const name of ['wallpaper-local.jpg', 'wallpaper-local.css', 'wallpaper-splash.png']) {
         try { fs.unlinkSync(path.join(dir, name)); } catch (err) { if (err.code !== 'ENOENT') log('wallpaper preview:', err.message); }
@@ -1055,6 +1067,16 @@ async function publishWallpaper(meta) {
     return;
   }
   if (!/^\d{8}(?:-[a-z0-9-]{1,96})?$/.test(meta.date) || !fs.existsSync(meta.file)) return;
+  await fs.promises.mkdir(startupDir, { recursive: true });
+  const selectedImage = path.join(startupDir, 'current.jpg');
+  const stat = await fs.promises.stat(meta.file);
+  const selected = { id: meta.date, size: stat.size, mtime: stat.mtimeMs };
+  const previous = readJSON(path.join(startupDir, 'current.json'), null);
+  if (JSON.stringify(previous) !== JSON.stringify(selected) || !fs.existsSync(selectedImage)) {
+    await fs.promises.copyFile(meta.file, selectedImage + '.tmp');
+    await fs.promises.rename(selectedImage + '.tmp', selectedImage);
+    writeJSON(path.join(startupDir, 'current.json'), selected);
+  }
   const previewFile = path.join(WP_DIR, meta.date + '.preview.jpg');
   const splashFile = path.join(WP_DIR, meta.date + '.splash.png');
   let preview;
@@ -1080,7 +1102,7 @@ async function publishWallpaper(meta) {
         return '';
       });
       if (currentStylesheet === stylesheet && fs.existsSync(image) && (!hasSplash || fs.existsSync(splash))) return;
-      await fs.promises.copyFile(meta.file, image + '.tmp');
+      await fs.promises.copyFile(selectedImage, image + '.tmp');
       await fs.promises.rename(image + '.tmp', image);
       if (hasSplash) {
         await fs.promises.copyFile(splashFile, splash + '.tmp');
@@ -1119,6 +1141,16 @@ function get(url, asBuffer, redirects, headers) {
 const media = require('./media')({ base: BASE, get: get, region: cfg.tmdbRegion, apiBase: process.env.AURORA_TMDB_API });
 const watched = require('./watched')(BASE);
 const watchedMedia = require('./watched-media')();
+const updater = require('./updater')({ base: BASE, version: readJSON(path.join(BASE, 'release.json'), { version: '2.1.1' }).version,
+  startWorker: () => {
+    const output = fs.openSync(path.join(BASE, 'update.log'), 'a', 0o600);
+    try {
+      const child = cp.spawn(process.execPath, [path.join(BASE, 'updater-worker.js')], {
+        detached: true, stdio: ['ignore', output, output] });
+      child.unref(); return child.pid;
+    } finally { fs.closeSync(output); }
+  }
+});
 
 /* ---------------------------------------------------------- privacy: ad & telemetry blocker, privacy switches, background services
  * Ported from Glasshouse (MIT), see THIRD_PARTY_NOTICES.md. A failure here must never stop the launcher backend. */
@@ -1339,7 +1371,7 @@ const server = http.createServer(async function (req, res) {
       const b = await readBody(req);
       if (!b || !b.id) return send(res, 400, { error: 'expected {id}' });
       noteActivity();
-      if (b.id === PLXNATIVE) {
+      if (b.id === PC_PLAYER) {
         if (b.returnToPc === true) return send(res, 200, await launchPcTitle(b.params));
         pcReturn = null;
       }
@@ -1362,11 +1394,25 @@ const server = http.createServer(async function (req, res) {
     if (u.pathname === '/wallpapers' && req.method === 'POST')
       return send(res, 200, await wallpapers.edit(await readBody(req) || {}));
     if (u.pathname === '/wallpapers') return send(res, 200, wallpapers.snapshot());
+    if (u.pathname === '/update') {
+      if (req.method === 'GET') return send(res, 200, updater.status());
+      if (req.method !== 'POST') return send(res, 405, { error: 'Method not allowed' });
+      const body = await readBody(req);
+      if (!authorizedApp(body)) return send(res, 403, { error: 'Launcher authorization required' });
+      try {
+        if (body.action === 'check') return send(res, 200, await updater.check());
+        if (body.action === 'install') return send(res, 202, updater.start());
+        return send(res, 400, { error: 'Unknown update action' });
+      } catch (error) { return send(res, 502, { error: error.message }); }
+    }
     if (u.pathname === '/picture' && req.method === 'GET') return send(res, 200, await getPicture());
     if (u.pathname === '/picture' && req.method === 'POST') {
       const b = await readBody(req) || {};
+      if (typeof b.pictureMode === 'string' && /^[a-zA-Z0-9]+$/.test(b.pictureMode)) {
+        const changed = await setPictureMode(b.pictureMode, true);
+        if (changed && changed.returnValue === false) return send(res, 409, { error: 'Picture mode is unavailable for this picture' });
+      }
       if (typeof b.backlight === 'number') await queueBright(function () { return setBacklight(b.backlight); });
-      if (typeof b.pictureMode === 'string' && /^[a-zA-Z0-9]+$/.test(b.pictureMode)) await setPictureMode(b.pictureMode, true);
       return send(res, 200, await getPicture());
     }
     if (u.pathname === '/status') {

@@ -428,3 +428,16 @@ body[data-overall-theme="glass"] .pSettings { border-radius: 28px; }
   body[data-overall-theme="glass"] #layers > *,
   body[data-overall-theme="glass"] .view.enter { transition: none; animation: none; }
 }
+
+/* Material changes only. Keep the selected picker and PC catalog geometry. */
+#tabs .loadingTab { opacity: .38; filter: grayscale(1); cursor: progress; }
+#layers .inputPicker.liquidMaterial {
+  border: 1px solid var(--liquid-edge, rgba(214,237,255,.32));
+  background: var(--liquid-surface, linear-gradient(150deg,rgba(70,105,145,.88),rgba(23,33,55,.94) 65%,rgba(40,47,77,.92)));
+  box-shadow: var(--liquid-depth, inset 0 1px rgba(240,249,255,.28),0 18px 50px rgba(3,9,28,.4));
+  backdrop-filter: blur(12px) saturate(1.32); -webkit-backdrop-filter: blur(12px) saturate(1.32);
+}
+#layers .inputPicker.liquidMaterial .row:not(.focus) {
+  background: var(--liquid-leaf, linear-gradient(155deg,rgba(218,236,255,.19),rgba(197,220,255,.08)));
+  box-shadow: inset 0 1px rgba(234,246,255,.18);
+}

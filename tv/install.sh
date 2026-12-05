@@ -1,7 +1,8 @@
 #!/bin/sh
 # Runs ON THE TV (as root). Called by deploy.ps1.
 set -e
-SRC=/tmp/aurora-dl
+SRC=${AURORA_INSTALL_SOURCE:-/tmp/aurora-dl}
+case "$SRC" in /tmp/aurora-dl|/media/developer/aurora/update-stage.*) ;; *) exit 1 ;; esac
 BASE=/media/developer/aurora
 mkdir -p "$BASE" /var/lib/webosbrew/init.d
 INDEPENDENT=0
@@ -29,7 +30,13 @@ close_background_aurora() {
 }
 
 BEFORE=$(foreground_app)
+SELF_UPDATE=${AURORA_SELF_UPDATE:-0}
 case "$BEFORE" in
+  com.aurora.launcher|com.aurora.cc|com.webos.app.home)
+    if [ "$SELF_UPDATE" != 1 ]; then
+      echo "The foreground launcher is in use. Background deployment deferred."
+      exit 1
+    fi ;;
   ''|com.aurora.launcher|com.aurora.cc|com.aurora.watched|com.webos.app.home|com.webos.app.livetv|com.beb.plxnative|airplay|miracast|com.webos.app.miracast)
     echo "Aurora deployment is waiting for a confirmed foreground it can leave in place."
     exit 1 ;;
@@ -47,6 +54,10 @@ node --check "$SRC/tv/privacy.js" || { echo "privacy.js has a syntax error - not
 node --check "$SRC/tv/services.js" || { echo "services.js has a syntax error - nothing changed"; exit 1; }
 node --check "$SRC/tv/connectivity.js" || exit 1
 node --check "$SRC/tv/ssh.js" || exit 1
+node --check "$SRC/tv/picture-presets.js" || exit 1
+node --check "$SRC/tv/updater.js" || exit 1
+node --check "$SRC/tv/updater-worker.js" || exit 1
+sh -n "$SRC/tv/apply-update.sh" || exit 1
 node --check "$SRC/tv/pixel-cleaning.js" || exit 1
 node --check "$SRC/tv/plex.js" || { echo "plex.js has a syntax error - nothing changed"; exit 1; }
 node --check "$SRC/tv/plex-route.js" || exit 1
@@ -59,9 +70,11 @@ cp "$SRC/tv/wallpaper.py" "$BASE/"
 # Privacy: ad & telemetry blocker, privacy switches, background services (ported from Glasshouse, MIT)
 cp "$SRC/tv/privacy.js" "$SRC/tv/services.js" "$SRC/tv/privacyctl.sh" "$BASE/"
 cp "$SRC/tv/connectivity.js" "$SRC/tv/ssh.js" "$SRC/tv/pixel-cleaning.js" "$BASE/"
+cp "$SRC/tv/picture-presets.js" "$BASE/"
+cp "$SRC/tv/updater.js" "$SRC/tv/updater-worker.js" "$SRC/tv/apply-update.sh" "$SRC/tv/release.json" "$BASE/"
 RECOVERY=/var/lib/webosbrew/aurora-backend
 mkdir -p -m 700 "$RECOVERY"
-for file in aurorad.js idle.js media.js watched.js watched-media.js watched-hls.js wallpapers.js plex.js plex-route.js home.js privacy.js services.js connectivity.js ssh.js pixel-cleaning.js; do
+for file in aurorad.js idle.js media.js watched.js watched-media.js watched-hls.js wallpapers.js plex.js plex-route.js home.js privacy.js services.js connectivity.js ssh.js pixel-cleaning.js picture-presets.js updater.js updater-worker.js apply-update.sh release.json; do
   cp "$BASE/$file" "$RECOVERY/$file.new"
   mv "$RECOVERY/$file.new" "$RECOVERY/$file"
 done
@@ -162,6 +175,14 @@ fi
 for IPK in "$SRC"/dist/*.ipk; do
   APPID=$(basename "$IPK" | sed 's/_.*//')
   FRONT=$(foreground_app)
+  if [ "$SELF_UPDATE" = 1 ] && [ "$FRONT" = "$APPID" ]; then
+    case "$APPID" in
+      com.aurora.launcher|com.aurora.cc)
+        luna-send -n 1 -w 3000 luna://com.palm.webappmanager/killApp "{\"appId\":\"$APPID\"}" >/dev/null 2>&1 </dev/null || true
+        sleep 1
+        FRONT=$(foreground_app) ;;
+    esac
+  fi
   if [ -z "$FRONT" ] || [ "$FRONT" = "$APPID" ]; then
     echo "Installation of $APPID deferred because the TV may be using it."
     exit 1

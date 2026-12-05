@@ -16,6 +16,7 @@ test('restores the configured SSH listener without restarting an existing listen
       assert.deepEqual(args, ['-r', '/var/lib/webosbrew/sshd/dropbear_ed25519_host_key']);
       calls++;
     },
+    probe: async () => true,
     log() {}
   });
   await recover();
@@ -26,5 +27,28 @@ test('restores the configured SSH listener without restarting an existing listen
   assert.equal(calls, 0);
   tcp6 = '';
   await Promise.all([recover(), recover()]);
+  assert.equal(calls, 1);
+});
+
+test('recovers a hung SSH parent while preserving session children and other SSH servers', async () => {
+  let calls = 0;
+  const killed = [];
+  const recover = sshRecovery({
+    fs: {
+      existsSync: () => true,
+      readFileSync: file => file.endsWith('tcp6') ? '' : '0: 00000000:0016 00000000:0000 0A 0 0 0 0 0 123',
+      readdirSync: file => file === '/proc' ? ['25', '26', '27'] : ['3'],
+      readlinkSync: file => file.endsWith('/exe') ? file.includes('/27/') ? '/usr/sbin/sshd' :
+        '/media/developer/apps/usr/palm/services/org.webosbrew.hbchannel.service/bin/dropbear' :
+        file.includes('/25/') ? 'socket:[123]' : 'socket:[456]'
+    },
+    probe: async () => false,
+    kill: (pid, signal) => killed.push([pid, signal]),
+    run: async () => { calls++; }, log() {}
+  });
+  await recover(); await recover();
+  assert.equal(calls, 0);
+  await recover();
+  assert.deepEqual(killed, [[25, 'SIGTERM']]);
   assert.equal(calls, 1);
 });
