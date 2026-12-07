@@ -6,7 +6,7 @@ permissions:
 jobs:
   native:
     runs-on: macos-15
-    timeout-minutes: 60
+    timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
         with:
@@ -37,11 +37,14 @@ jobs:
           path: |
             pc-player/rust-modules/target
             ~/.cache/plxnative
-          key: pc-player-macos15-f1fdf6b-${{ hashFiles('aurora/native/prepare-pc-player.py', 'aurora/native/pc-audio.patch') }}
+          key: pc-player-macos15-f1fdf6b-${{ hashFiles('aurora/native/prepare-pc-player.py', 'aurora/native/pc-audio.patch', 'aurora/native/pc-controls.patch') }}
           restore-keys: pc-player-macos15-f1fdf6b-
       - name: Build complete native client
         working-directory: pc-player
         run: make -j3 FLAVOR=stable RELEASE=1 PLX_SENTRY_DSN= PLX_POSTHOG_KEY= PLX_SENTRY_DSN_DEV= PLX_POSTHOG_KEY_DEV= ipk
+      # The host suites link the desktop and Tizen shells against SDL2; the runner image does not carry it.
+      - name: Install the host SDL libraries the native checks link against
+        run: brew install sdl2 sdl2_ttf
       - name: Verify native logic and shared player regressions
         working-directory: pc-player
         run: make check
@@ -57,6 +60,7 @@ jobs:
               'source': 'f1fdf6bc63ecc8091d2cd359b6ffa39b066948a7',
               'patch': hashlib.sha256(pathlib.Path('aurora/native/prepare-pc-player.py').read_bytes()).hexdigest(),
               'audioPatch': hashlib.sha256(pathlib.Path('aurora/native/pc-audio.patch').read_bytes()).hexdigest(),
+              'controlsPatch': hashlib.sha256(pathlib.Path('aurora/native/pc-controls.patch').read_bytes()).hexdigest(),
               'ipk': artifact.name, 'sha256': hashlib.sha256(artifact.read_bytes()).hexdigest()
           }))
           PY

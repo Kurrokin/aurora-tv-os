@@ -381,7 +381,12 @@ let lastLaunchStamp = 0;
 function launch(id, params, timeout) {
   if (id === LIVE_TV && liveTvDisabled) return Promise.resolve({ returnValue: false, errorText: 'Live TV is blocked' });
   params = Object.assign({}, params || {});
-  if (isLauncher(id) || id === CC_APP) {
+  // The retail TV hands an app its previous parameters again when it is relaunched with none. For the PC player
+  // those were the last title's Play link, which ended the film that was waiting in the background and started it
+  // again from the server's older position. Every launch without a title now names itself, so the player stays
+  // where it was (PlxNative ignores keys it does not know).
+  if (id === PC_PLAYER && !params.plex) params.aurora = Object.assign({ resume: true }, params.aurora);
+  if (isLauncher(id) || id === CC_APP || id === PC_PLAYER) {
     const now = Date.now();
     lastLaunchStamp = lastLaunchStamp > now + 1000 ? now : Math.max(now, lastLaunchStamp + 1);
     params._t = lastLaunchStamp;
@@ -1015,11 +1020,23 @@ function hdmiState(device) {
   if (device.hdmiSignalExist === false) return 'no-signal';
   return 'unknown';
 }
+// The Input button starts a read while the picker opens, so the picker's own request finds a fresh answer.
+let inputStatus = null, inputStatusRead = null;
+function readInputStatus(maxAge) {
+  if (inputStatus && performance.now() - inputStatus.at <= maxAge) return Promise.resolve(inputStatus.devices);
+  if (!inputStatusRead) {
+    inputStatusRead = luna('luna://com.webos.service.eim/getAllInputStatus', {}, 3000).then(function (r) {
+      const devices = (r && r.devices) || [];
+      if (r && r.returnValue !== false) inputStatus = { at: performance.now(), devices: devices };
+      return devices;
+    }).finally(function () { inputStatusRead = null; });
+  }
+  return inputStatusRead;
+}
 async function listInputs() {
   const saved = readObject(INPUTS_FILE);
   // Distinguish unplugged, active video, CEC power and an active port with a blank picture.
-  const r = await luna('luna://com.webos.service.eim/getAllInputStatus', {}, 3000);
-  const devices = (r && r.devices) || [];
+  const devices = await readInputStatus(800);
   return {
     logos: logoURLs(),
     inputs: HDMI_PORTS.map(function (port) {
@@ -1141,6 +1158,7 @@ function get(url, asBuffer, redirects, headers) {
 const media = require('./media')({ base: BASE, get: get, region: cfg.tmdbRegion, apiBase: process.env.AURORA_TMDB_API });
 const watched = require('./watched')(BASE);
 const watchedMedia = require('./watched-media')();
+const watchedLibrary = require('./watched-library')(BASE);
 const updater = require('./updater')({ base: BASE, version: readJSON(path.join(BASE, 'release.json'), { version: '2.1.1' }).version,
   startWorker: () => {
     const output = fs.openSync(path.join(BASE, 'update.log'), 'a', 0o600);
@@ -1259,6 +1277,7 @@ const COMMANDS = {
   'launcher': openHome,
   'recents': function () { return openRecents(false); },
   'inputs': function () {
+    readInputStatus(0).catch(function () {});
     return launch(isLauncher(fgApp) ? launcherId() : CC_APP, { inputs: true });
   },
   // For a remote button: Aurora's control center when Aurora is in front, otherwise the TV settings
@@ -1503,6 +1522,13 @@ const server = http.createServer(async function (req, res) {
     if (u.pathname === '/volume') return send(res, 200, await getVolume());
     if (u.pathname === '/wifi') return send(res, 200, { networks: await listNetworks() });
     if (u.pathname.startsWith('/watched-media/')) return await watchedMedia.serve(req, res, u.pathname);
+    // Watchlist and resume positions for the TV submenu (the launcher's TV tab and the Watched app share them).
+    if (u.pathname === '/watched-library' && req.method === 'POST') {
+      const body = await readBody(req);
+      if (!body) return send(res, 400, { error: 'expected a library' });
+      return send(res, 200, watchedLibrary.write(body));
+    }
+    if (u.pathname === '/watched-library') return send(res, 200, watchedLibrary.read());
     if (u.pathname.startsWith('/watched/') && req.method === 'POST') {
       const body = await readBody(req);
       if (!authorizedApp(body)) return send(res, 403, { error: 'Launcher authorization required' });

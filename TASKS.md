@@ -1,6 +1,6 @@
 # Tasks
 
-Status: ✅ done and verified on the TV · 🟡 done in code, not deployed or not verified · 🔨 in progress · ⬜ not started · ⛔ declined
+Status: ✅ done and verified on the TV · 🟡 done in code, not deployed or not verified · 🔨 in progress · ⬜ not started · ⏸ deferred at the owner's request · ⛔ declined
 
 ## New tasks from the owner — 2026-12-07 (recorded only, not started)
 
@@ -27,6 +27,15 @@ The owner asked to record these and not to work on them in that session. Each on
   - Open: when English audio is missing, which track wins (stream default, or Japanese for anime)? When several subtitle
     tracks exist, which one is turned on (English first)? Do the defaults apply only to the TV submenu, not the PC player?
     (The PC player keeps its own Small subtitle default.)
+
+## New tasks from the owner — 2026-12-07 (second batch)
+
+- ⬜ **PC player exit confirmation.** When media is playing in the PC player and Back is pressed (for example by mistake),
+  ask whether to exit playback before stopping it. Code: the native PC player (`com.aurora.pcplayer`, built from PlxNative by
+  `native/prepare-pc-player.py`) and the short-Back handling for PC titles in `tv/aurorad.js` / `app/pc-catalog.js`.
+- ⬜ **PC player resume position.** When the owner exits a PC title and opens it again, playback resumes where it stopped.
+- ⬜ **Green hides the PC player's playback menu.** Pressing the remote's Green button hides the PC player's playback controls,
+  the same way Green works in the TV submenu's player (press again to show them).
 
 ## Home button stopped opening Aurora — 2026-12-07
 

@@ -225,3 +225,43 @@ test('recovers from a temporary anime provider error and preserves rate-limit re
   assert.equal((await handle('play',target))[0],429);
   assert.equal(attempts,3);
 });
+
+test('the TV submenu receives the site layout: spotlight art, titled rows, title pages and episode stills', async t => {
+  const handle = watched(fs.mkdtempSync(path.join(os.tmpdir(), 'aurora-watched-layout-')));
+  const show = { id: 324502, type: 'tv', title: 'Overgeared', year: '2026', poster: 'https://image.tmdb.org/t/p/w342/p.jpg',
+    backdrop: 'https://image.tmdb.org/t/p/w1280/b.jpg', logo: 'https://image.tmdb.org/t/p/w500/l.png', meta: ['Series', 'Animation', '2026'] };
+  let homeCalls = 0;
+  upstream(t, url => {
+    if (url.endsWith('/home')) {
+      homeCalls++;
+      return { body: { hero: [show], rails: [{ key: 'top10-shows', title: 'Top 10 Shows Today', kind: 'top10', items: [show] },
+        { key: 'empty', title: 'Empty', kind: 'standard', items: [] }, { key: 'x', title: 'Odd', kind: 'other', items: [show] }] } };
+    }
+    if (url.endsWith('/title/tv/324502')) {
+      return { body: { title: show, genre: 'Animation', extent: '1 Season', rating: null, credits: ['Cast: A', 7],
+        seasons: [{ number: 1, name: 'Season 1', count: 10 }, { number: 'x' }], similar: [show, { id: 'bad' }] } };
+    }
+    assert.ok(url.endsWith('/title/tv/324502/season/1?page=1'));
+    return { body: { pages: 1, episodes: [{ number: 1, title: 'Legendary Class', overview: 'Grid…', runtime: 24,
+      still: 'https://image.tmdb.org/t/p/w500/s.jpg' }, { number: 2, title: '', still: 'javascript:alert(1)' }] } };
+  });
+  const [, home] = await handle('home', {});
+  assert.equal(home.hero[0].logo, 'https://image.tmdb.org/t/p/w500/l.png');
+  assert.deepEqual(home.rails.map(rail => [rail.key, rail.title, rail.kind, rail.items.length]),
+    [['top10-shows', 'Top 10 Shows Today', 'top10', 1], ['x', 'Odd', 'standard', 1]]);
+  await handle('home', {});
+  assert.equal(homeCalls, 1);
+  await handle('home', { refresh: true });
+  assert.equal(homeCalls, 2, 'Refresh reads the catalog again instead of the five-minute copy');
+  const [status, title] = await handle('title', { id: 324502, type: 'tv' });
+  assert.equal(status, 200);
+  assert.deepEqual([title.title.title, title.genre, title.extent, title.rating, title.credits], ['Overgeared', 'Animation', '1 Season', '', ['Cast: A']]);
+  assert.deepEqual(title.seasons, [{ number: 1, name: 'Season 1', count: 10 }]);
+  assert.equal(title.similar.length, 1);
+  const [, season] = await handle('episodes', { id: 324502, season: 1, page: 1 });
+  assert.deepEqual(season.episodes, [
+    { number: 1, title: 'Legendary Class', overview: 'Grid…', still: 'https://image.tmdb.org/t/p/w500/s.jpg', runtime: 24 },
+    { number: 2, title: 'Episode 2', overview: '', still: '' }
+  ]);
+  assert.equal((await handle('title', { id: 324502, type: 'person' }))[0], 400);
+});

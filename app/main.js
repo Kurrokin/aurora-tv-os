@@ -732,6 +732,11 @@
       params = Object.assign({ streamingTheme: appearance.streamingTheme,
         overallTheme: appearance.overallTheme, rudyBase: appearance.rudyBase }, params || {});
     }
+    // A PC player launch without a title names itself, so the TV cannot replay the last title's Play link
+    // (aurorad's launch() does the same for requests that go through it).
+    if (id === PLEX_APP && !(params && params.plex)) {
+      params = Object.assign({}, params, { aurora: Object.assign({ resume: true }, params && params.aurora) });
+    }
     var viaLuna = function () {
       return luna('luna://com.webos.applicationManager/launch', { id: id, params: params || {} })
         .then(function (r) { return r.returnValue === true; });
@@ -2031,8 +2036,10 @@
   $('qsBtn').innerHTML = UI.sliders;
   indexApps(load('apps', []));
   paintTemperature();
-  if (!OVERLAY) {
   var cachedInputs = load('inputs', null);
+  // The overlay's input picker lists the last known inputs at once and corrects them when the TV answers.
+  if (OVERLAY && cachedInputs && Array.isArray(cachedInputs.inputs)) { S.inputs = cachedInputs.inputs; S.logos = cachedInputs.logos || {}; }
+  if (!OVERLAY) {
   if (cachedInputs && Array.isArray(cachedInputs.inputs)) { S.inputs = cachedInputs.inputs; S.logos = cachedInputs.logos || {}; renderInputs(); }
   var cachedDock = load('dock', []);
   S.dock = Array.isArray(cachedDock) ? cachedDock.filter(function (id) { return !!S.apps[id]; }) : [];

@@ -21,10 +21,33 @@ function httpsUrl(value) {
   } catch (_) { return ''; }
 }
 
+function text(value, max) {
+  return typeof value === 'string' ? value.slice(0, max) : '';
+}
+
 function titles(list) {
   return (list || []).filter(t => t && integer(t.id, 1) && ['movie', 'tv'].includes(t.type) && t.title)
     .map(t => ({ id: t.id, type: t.type, title: t.title, year: t.year, poster: httpsUrl(t.poster),
-      backdrop: httpsUrl(t.backdrop), overview: t.overview, meta: t.meta }));
+      backdrop: httpsUrl(t.backdrop), logo: httpsUrl(t.logo), overview: t.overview, meta: t.meta }));
+}
+
+// The site's TV interface shows a featured spotlight above titled rows.
+function feed(source) {
+  const rails = (source.rails || []).map(r => ({ key: text(r.key, 40), title: text(r.title, 80),
+    kind: r.kind === 'top10' ? 'top10' : 'standard', items: titles(r.items) })).filter(r => r.items.length);
+  return { hero: titles(source.hero || []), rails };
+}
+
+function details(result) {
+  const title = titles([result.title])[0];
+  if (!title) return null;
+  const seasons = (result.seasons || []).filter(s => s && integer(s.number, 0))
+    .map(s => ({ number: s.number, name: text(s.name, 60) || 'Season ' + s.number,
+      ...(integer(s.count, 0) ? { count: s.count } : {}) }));
+  return { title, genre: text(result.genre, 80), extent: text(result.extent, 40),
+    rating: typeof result.rating === 'string' || typeof result.rating === 'number' ? String(result.rating).slice(0, 12) : '',
+    credits: (result.credits || []).filter(c => typeof c === 'string').slice(0, 3).map(c => c.slice(0, 200)),
+    seasons, similar: titles(result.similar).slice(0, 30) };
 }
 
 function playback(stream, servers, selected) {
@@ -90,12 +113,17 @@ function boxStream(response, base) {
 module.exports = function (base) {
   const tokenFile = path.join(base, 'watched.token');
   const catalogCache = new Map();
-  function catalog(key, load) {
+  function catalog(key, load, refresh) {
     const cached = catalogCache.get(key);
-    if (cached && cached.expiry > Date.now()) return cached.pending;
-    const pending = Promise.resolve().then(load).catch(err => { catalogCache.delete(key); throw err; });
-    catalogCache.set(key, { pending, expiry: Date.now() + 5 * 60000 });
-    return pending;
+    // Refresh replaces a settled entry; a request already in flight is shared.
+    if (cached && cached.expiry > Date.now() && (!refresh || cached.pendingNow)) return cached.pending;
+    const entry = { expiry: Date.now() + 5 * 60000, pendingNow: true };
+    entry.pending = Promise.resolve().then(load).then(value => { entry.pendingNow = false; return value; }, err => {
+      if (catalogCache.get(key) === entry) catalogCache.delete(key);
+      throw err;
+    });
+    catalogCache.set(key, entry);
+    return entry.pending;
   }
 
   async function request(route, body, timeout = 20000) {
@@ -198,32 +226,39 @@ module.exports = function (base) {
 
   return async function handle(action, b) {
     try {
+      const refresh = b.refresh === true;
       if (action === 'home') {
-        return [200, await catalog('home', async () => {
-          const home = await request('/home');
-          const rails = (home.rails || []).map(r => ({ title: r.title, items: titles(r.items) }));
-          return { rails: rails.filter(r => r.items.length), hero: titles(home.hero || []) };
-        })];
+        return [200, await catalog('home', async () => feed(await request('/home')), refresh)];
       }
       if (action === 'category' && Object.hasOwn(CATEGORIES, b.category)) {
         return [200, await catalog(b.category, async () => {
-          const feed = await request('/browse/' + CATEGORIES[b.category]);
+          const source = await request('/browse/' + CATEGORIES[b.category]);
+          const anime = item => b.category === 'anime' ? { ...item, anime: true } : item;
+          const page = feed(source);
+          page.hero = page.hero.map(anime);
+          page.rails.forEach(rail => { rail.items = rail.items.map(anime); });
           const seen = new Set();
-          const items = titles([...(feed.hero || []), ...(feed.rails || []).flatMap(rail => rail.items || [])])
-            .filter(item => {
-              const key = item.type + ':' + item.id;
-              if ((b.category !== 'anime' && item.type !== b.category) || seen.has(key)) return false;
-              seen.add(key);
-              return true;
-            });
-          return { items: b.category === 'anime' ? items.map(item => ({ ...item, anime: true })) : items };
-        })];
+          page.items = [...page.hero, ...page.rails.flatMap(rail => rail.items)].filter(item => {
+            const key = item.type + ':' + item.id;
+            if ((b.category !== 'anime' && item.type !== b.category) || seen.has(key)) return false;
+            seen.add(key);
+            return true;
+          });
+          return page;
+        }, refresh)];
       }
       if (action === 'search' && typeof b.query === 'string' && b.query.trim() && b.query.length <= 100) {
         const results = await request('/search?q=' + encodeURIComponent(b.query.trim()));
         return [200, { items: titles(results.items) }];
       }
       if (!integer(b.id, 1)) return [400, { error: 'Invalid title' }];
+      if (action === 'title' && ['movie', 'tv'].includes(b.type)) {
+        return [200, await catalog('title:' + b.type + ':' + b.id, async () => {
+          const result = details(await request('/title/' + b.type + '/' + b.id));
+          if (!result) { const err = new Error('Watched title is unavailable'); err.status = 404; throw err; }
+          return result;
+        }, refresh)];
+      }
       if (action === 'seasons') {
         const title = await request('/title/tv/' + b.id);
         return [200, { seasons: (title.seasons || []).filter(s => integer(s.number, 0))
@@ -232,7 +267,9 @@ module.exports = function (base) {
       if (action === 'episodes' && integer(b.season, 0) && integer(b.page, 1)) {
         const season = await request('/title/tv/' + b.id + '/season/' + b.season + '?page=' + b.page);
         return [200, { episodes: (season.episodes || []).filter(e => integer(e.number, 1))
-          .map(e => ({ number: e.number, title: e.title })), more: season.pages > b.page }];
+          .map(e => ({ number: e.number, title: text(e.title, 200) || 'Episode ' + e.number,
+            overview: text(e.overview, 400), still: httpsUrl(e.still),
+            ...(integer(e.runtime, 1) ? { runtime: e.runtime } : {}) })), more: season.pages > b.page }];
       }
       if ((action === 'play' || action === 'subtitle') && ['movie', 'tv'].includes(b.type)) {
         const target = { tmdbId: b.id, mediaType: b.type };

@@ -575,9 +575,11 @@
         A.popLayer(L); A.endOverlay(); return true;
       } : undefined
     });
-    function refresh() {
+    function refresh(first) {
       if (!p.box.isConnected) return;
-      if (document.hidden || A.topLayer() !== L) { refreshTimer = setTimeout(refresh, 1500); return; }
+      // The first read starts at once, also while webOS is still bringing the overlay window up (the page is hidden
+      // then). Waiting for the next poll made the Input button take about 1.5 s to list the inputs.
+      if (!first && (document.hidden || A.topLayer() !== L)) { refreshTimer = setTimeout(refresh, 1500); return; }
       var wasLoading = loading;
       A.loadInputs().then(function () {
         loading = false;
@@ -589,7 +591,7 @@
         refreshTimer = setTimeout(refresh, 1500);
       });
     }
-    refresh();
+    refresh(true);
   }
 
   var volumePanel = function () {
@@ -1167,7 +1169,7 @@
       system: function () { return [
         ['TV settings', '›', function () { A.launchFirst(['com.palm.app.settings'], 'Settings'); }],
         ['Update launcher', '›', launcherUpdate],
-        ['Aurora version', '2.2.0', function () { A.toast('Aurora 2.2.0'); }]
+        ['Aurora version', '2.3.0', function () { A.toast('Aurora 2.3.0'); }]
       ]; }
     };
     function category(id) {

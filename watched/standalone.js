@@ -104,7 +104,17 @@
   document.addEventListener('keydown', function (e) {
     var layer = top(); if (!layer) return;
     if (layer.onMedia && layer.onMedia(e.keyCode, e)) { e.preventDefault(); return; }
-    if (e.keyCode === 461 || e.keyCode === 27) { e.preventDefault(); popLayer(layer); return; }
+    if (e.keyCode === 461 || e.keyCode === 27 || (e.keyCode === 8 && !layer.onChar && e.target.tagName !== 'INPUT')) {
+      e.preventDefault();
+      if (!(layer.onBack && layer.onBack())) popLayer(layer);
+      return;
+    }
+    // A page with its own keyboard (Search) takes typed letters and Backspace.
+    if (layer.onChar && e.target.tagName !== 'INPUT' && (e.keyCode === 8 || (e.key && e.key.length === 1 && !e.ctrlKey && !e.metaKey))) {
+      e.preventDefault();
+      layer.onChar(e.keyCode === 8 ? '\b' : e.key);
+      return;
+    }
     if (e.keyCode === 13) {
       var focused = state.focus;
       if (focused && layer.el.contains(focused) && (focused.run || focused.tagName === 'BUTTON')) {

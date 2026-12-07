@@ -32,6 +32,7 @@ Read this before doing anything in this project, together with [HANDOFF.md](HAND
 ## Records and GitHub
 
 13. After each round, update TASKS.md (status per item), HANDOFF.md ("Where things stand") and the documentation (README.md,
-    docs/ARCHITECTURE.md) so they match what is on the TV.
+    docs/ARCHITECTURE.md) so they match what is on the TV. Use the `documenter` agent for this records pass. It edits records only:
+    it never commits, pushes, merges or opens a PR unless the owner asks for a GitHub upload in chat.
 14. Pull from and push to GitHub only when the owner asks. Use the `git-sync` agent (Haiku, low effort) for it. Never force-push,
-    rebase or merge branches without asking.
+    rebase or merge branches without asking. Run the pull before the documenter pass, so the records are not written over a dirty tree.
