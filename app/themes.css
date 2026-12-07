@@ -373,8 +373,11 @@ body.noProfiles #timePill { padding: 0 24px; }
    Every Liquid Glass surface is the same material as Quick Settings and the dock: in the launcher, the blurred
    wallpaper (main.js bakeGlass: --glass-img, lined up by placeGlass) under a neutral tint; over another app or
    HDMI (the overlay app, or before the wallpaper is baked) a neutral graphite glass. No blue tint, no live blur over
-   video: the TV composites video on its own plane, which a backdrop-filter cannot read. */
-body[data-overall-theme="glass"] {
+   video: the TV composites video on its own plane, which a backdrop-filter cannot read.
+   body[data-settings-glass="on"] (Quick Settings > Glass TV settings) gives Aurora's settings screens, panels and
+   dialogs the same material in any theme. */
+body[data-overall-theme="glass"],
+body[data-settings-glass="on"] {
   --glass-tint: rgba(36, 40, 52, .40);
   --liquid-edge: rgba(255, 255, 255, .24);
   --liquid-plain: linear-gradient(155deg, rgba(96, 102, 118, .66), rgba(40, 44, 56, .80) 62%, rgba(32, 35, 46, .84));
@@ -391,6 +394,9 @@ body[data-overall-theme="glass"] .recentsCard,
 body[data-overall-theme="glass"] .shelf,
 body[data-overall-theme="glass"] #menu,
 body[data-overall-theme="glass"] .note,
+body[data-settings-glass="on"] .panel,
+body[data-settings-glass="on"] .dialog,
+body[data-settings-glass="on"] .settingsCard,
 .inputPicker.liquidMaterial {
   border: 1px solid var(--liquid-edge, rgba(255, 255, 255, .24));
   background: var(--liquid-plain, linear-gradient(155deg, rgba(96, 102, 118, .66), rgba(40, 44, 56, .80) 62%, rgba(32, 35, 46, .84)));
@@ -405,6 +411,9 @@ body.bakedGlass[data-overall-theme="glass"] #layers .settingsCard,
 body.bakedGlass[data-overall-theme="glass"] #layers .recentsCard,
 body.bakedGlass[data-overall-theme="glass"] #layers .shelf,
 body.bakedGlass[data-overall-theme="glass"] #menu,
+body.bakedGlass[data-settings-glass="on"] #layers .panel,
+body.bakedGlass[data-settings-glass="on"] #layers .dialog,
+body.bakedGlass[data-settings-glass="on"] #layers .settingsCard,
 body.bakedGlass #layers .inputPicker.liquidMaterial {
   background-color: transparent;
   background-image: linear-gradient(var(--glass-tint), var(--glass-tint)), var(--glass-img);
@@ -412,13 +421,16 @@ body.bakedGlass #layers .inputPicker.liquidMaterial {
 }
 html.overlay body[data-overall-theme="glass"] #cc { background: var(--liquid-plain) !important; }
 /* Fullscreen screens (settings, recents) lie on the blurred wallpaper under a neutral scrim. */
-body[data-overall-theme="glass"] #layers > .full:not(.streamSurface):not(.cinemaMode):not(.plexPlayer) {
+body[data-overall-theme="glass"] #layers > .full:not(.streamSurface):not(.cinemaMode):not(.plexPlayer),
+body[data-settings-glass="on"] #layers > .settings.full {
   background: linear-gradient(var(--liquid-scrim), var(--liquid-scrim)), var(--glass-img, none) center / 1920px 1080px no-repeat, #1b1e27;
 }
-html.overlay body[data-overall-theme="glass"] #layers > .full:not(.streamSurface):not(.cinemaMode):not(.plexPlayer) {
+html.overlay body[data-overall-theme="glass"] #layers > .full:not(.streamSurface):not(.cinemaMode):not(.plexPlayer),
+html.overlay body[data-settings-glass="on"] #layers > .settings.full {
   background: rgba(22, 24, 32, .86);
 }
-body[data-overall-theme="glass"] .backdrop { background: rgba(10, 12, 18, .42); }
+body[data-overall-theme="glass"] .backdrop,
+body[data-settings-glass="on"] .backdrop { background: rgba(10, 12, 18, .42); }
 /* Rows, buttons and tiles inside: clear leaves; the focused one turns white, as in Quick Settings. */
 body[data-overall-theme="glass"] .row,
 body[data-overall-theme="glass"] .btn,
@@ -429,6 +441,11 @@ body[data-overall-theme="glass"] .ccGrid .tile,
 body[data-overall-theme="glass"] .cbtn,
 body[data-overall-theme="glass"] .slider,
 body[data-overall-theme="glass"] .hdmi,
+body[data-settings-glass="on"] #layers .row,
+body[data-settings-glass="on"] #layers .btn,
+body[data-settings-glass="on"] #layers .key,
+body[data-settings-glass="on"] #layers .pillBtn,
+body[data-settings-glass="on"] #layers .choice,
 .inputPicker.liquidMaterial .row {
   background: var(--liquid-leaf, rgba(255, 255, 255, .13));
   box-shadow: inset 0 1px rgba(255, 255, 255, .16);
@@ -436,7 +453,9 @@ body[data-overall-theme="glass"] .hdmi,
 body[data-overall-theme="glass"] .hdmi { border-color: var(--liquid-edge); }
 body[data-overall-theme="glass"] .ccGrid .tile.on,
 body[data-overall-theme="glass"] .pillBtn.on,
-body[data-overall-theme="glass"] .btn.primary { background: var(--liquid-leaf-on); }
+body[data-overall-theme="glass"] .btn.primary,
+body[data-settings-glass="on"] #layers .pillBtn.on,
+body[data-settings-glass="on"] #layers .btn.primary { background: var(--liquid-leaf-on); }
 body[data-overall-theme="glass"] .row.focus,
 body[data-overall-theme="glass"] .btn.focus,
 body[data-overall-theme="glass"] .key.focus,
@@ -446,11 +465,18 @@ body[data-overall-theme="glass"] .ccGrid .tile.focus,
 body[data-overall-theme="glass"] .cbtn.focus,
 body[data-overall-theme="glass"] .slider.focus,
 body[data-overall-theme="glass"] .hdmi.focus,
+body[data-settings-glass="on"] #layers .row.focus,
+body[data-settings-glass="on"] #layers .btn.focus,
+body[data-settings-glass="on"] #layers .key.focus,
+body[data-settings-glass="on"] #layers .pillBtn.focus,
+body[data-settings-glass="on"] #layers .choice.focus,
 .inputPicker.liquidMaterial .row.focus {
   color: #10131c; background: rgba(255, 255, 255, .94); box-shadow: 0 8px 22px rgba(0, 0, 0, .26);
 }
-body[data-overall-theme="glass"] .settingsIcon { color: rgba(255, 255, 255, .86); }
-body[data-overall-theme="glass"] .settings .row.focus .settingsIcon { color: #10131c; }
+body[data-overall-theme="glass"] .settingsIcon,
+body[data-settings-glass="on"] .settingsIcon { color: rgba(255, 255, 255, .86); }
+body[data-overall-theme="glass"] .settings .row.focus .settingsIcon,
+body[data-settings-glass="on"] .settings .row.focus .settingsIcon { color: #10131c; }
 body[data-overall-theme="glass"] .poster .pPic,
 body[data-overall-theme="glass"] .wall .thumb { border-radius: 24px; border: 1px solid var(--liquid-edge); }
 body[data-overall-theme="glass"] .pSettings { border-radius: 28px; }

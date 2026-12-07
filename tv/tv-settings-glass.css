@@ -1,0 +1,48 @@
+/* Aurora Liquid Glass for the TV's own settings screens, appended to their stylesheet while Quick Settings >
+   Glass TV settings is on (tv/tv-settings-glass.js). Enact Sandstone takes its colours from variables, so the theme
+   sets those; surfaces are matched by component name ("Panels_Panels_panels__…"), never by a build's hash.
+   The material is Aurora's: neutral graphite glass with a white hairline edge and a white focus. */
+.sandstone-theme, [class*="ThemeDecorator_root"] {
+  --sand-focus-bg-color: #ffffff;
+  --sand-focus-bg-color-rgb: 255, 255, 255;
+  --sand-component-focus-text-color-rgb: 16, 19, 28;
+  --sand-component-bg-color: rgba(255, 255, 255, .13);
+  --sand-component-text-color-rgb: 245, 247, 250;
+  --sand-text-color-rgb: 245, 247, 250;
+  --sand-text-sub-color: rgba(226, 230, 238, .78);
+  --sand-selected-color-rgb: 255, 255, 255;
+  --sand-overlay-bg-color-rgb: 46, 50, 62;
+  --sand-overlay-outline-color: rgba(255, 255, 255, .26);
+  --sand-shadow-color-rgb: 0, 0, 0;
+  --sand-toggle-on-bg-color: #f2f4f8;
+  --sand-toggle-on-color: #10131c;
+  --sand-checkbox-color: #ffffff;
+  --sand-component-focus-active-indicator-bg-color: #10131c;
+}
+/* Panels, the side navigation, popups, drawers and dialogs: glass instead of flat grey. */
+[class*="Panels_Panels_panels__"],
+[class*="_App_nav__"],
+[class*="Popup_Popup_body__"],
+[class*="Popup_Popup_popup__"]:not([class*="Popup_Popup_popupTransitionContainer"]),
+[class*="Drawer_Drawer_drawer__"],
+[class*="Alert_Alert_alert__"],
+[class*="Dialog_Dialog_dialog__"],
+[class*="TabLayout_TabLayout_tabs__"],
+[class*="QuickSettings_"][class*="_panel__"] {
+  background: linear-gradient(155deg, rgba(92, 98, 114, .80), rgba(40, 44, 56, .89) 62%, rgba(30, 33, 44, .93)) !important;
+  box-shadow: inset 0 1px rgba(255, 255, 255, .26), inset -1px 0 rgba(255, 255, 255, .16), 0 18px 48px rgba(0, 0, 0, .30) !important;
+  backdrop-filter: none !important;
+}
+[class*="Popup_Popup_body__"], [class*="Alert_Alert_alert__"], [class*="Dialog_Dialog_dialog__"] {
+  border: 1px solid rgba(255, 255, 255, .24) !important;
+  border-radius: 1.5rem !important;
+}
+/* Rows and buttons: clear leaves that turn white with dark text when focused (the variables above). */
+[class*="Item_Item_item__"] [class*="Item_Item_bg__"],
+[class*="Button_Button_button__"] [class*="Button_Button_bg__"] { border-radius: .75rem !important; }
+[class*="Button_Button_button__"]:not(:focus) [class*="Button_Button_bg__"] {
+  background-color: rgba(255, 255, 255, .14) !important;
+  box-shadow: inset 0 1px rgba(255, 255, 255, .18) !important;
+}
+[class*="Heading_Heading_showLine__"]::after,
+[class*="Header_Header_header__"] [class*="Header_Header_line__"] { background-color: rgba(255, 255, 255, .22) !important; }

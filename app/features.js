@@ -53,6 +53,8 @@
     if (!THEMES[name]) name = 'classic';
     var overall = overallBase();
     document.body.dataset.overallTheme = overall;
+    // Glass TV settings: Aurora's settings screens take the Liquid Glass material in any theme (themes.css).
+    document.body.dataset.settingsGlass = cfg.glassTvSettings ? 'on' : 'off';
     if (hooks.streamingTheme) hooks.streamingTheme(cfg);
     if (overall === 'glass') name = 'glass';
     var changed = S.theme !== name;
@@ -405,14 +407,16 @@
     var shown = cfg.ccFeatureButtonsManaged ? cfg.ccShown : cfg.ccShown.concat(A.CC_FEATURE_IDS.filter(function (id) {
       return cfg.ccShown.indexOf(id) < 0;
     }));
-    return addPixelShortcut(shown, 'pixelCleaning');
+    shown = addPixelShortcut(shown, 'pixelCleaning');
+    // Glass TV settings (2.4.0) appears in Quick Settings until its visibility is chosen in launcher settings.
+    return !cfg.ccGlassButtonManaged && shown.indexOf('glassSettings') < 0 ? shown.concat('glassSettings') : shown;
   }
   function visibleCcGrid() {
     return Array.isArray(cfg.ccGridShown) ? addPixelShortcut(cfg.ccGridShown, 'pixelCleaningBig') : A.CC_GRID_DEFAULT;
   }
   function saveCcVisibility(change) {
     save(Object.assign({ ccShown: visibleCcButtons(), ccGridShown: visibleCcGrid(),
-      ccFeatureButtonsManaged: true, ccPixelButtonsManaged: true }, change));
+      ccFeatureButtonsManaged: true, ccPixelButtonsManaged: true, ccGlassButtonManaged: true }, change));
   }
   function applyCc() {
     A.renderCcRound(visibleCcButtons(), cfg.ccApps);
@@ -780,7 +784,16 @@
   function paintDnd() {
     var button = document.querySelector('#cc [data-act="dnd"]');
     if (button) button.classList.toggle('on', !!cfg.dnd);
+    var glass = document.querySelector('#cc [data-act="glassSettings"]');
+    if (glass) glass.classList.toggle('on', !!cfg.glassTvSettings);
   }
+  // Quick Settings > Glass TV settings: Aurora's settings screens here, and aurorad restyles the TV's own settings apps.
+  function setGlassSettings(on) {
+    save({ glassTvSettings: on });
+    applyTheme(cfg.theme);
+    paintDnd();
+  }
+  hooks.glassSettings = function () { setGlassSettings(!cfg.glassTvSettings); };
   A.setDnd = setDnd;
 
   /* ------------------------------------------------------------ recently opened apps */
@@ -1108,6 +1121,7 @@
             resetAppearance(id, function () { close(); draw('Overall theme'); });
           }, cfg.rudyBase ? 'Hold OK on Rudy to copy a theme style.' : 'Hold OK on a theme to restore its default appearance.');
         }, function () { resetAppearance(DEFAULTS.overallTheme, function () { draw('Overall theme'); }); }],
+        ['Liquid Glass TV settings', onOff(cfg.glassTvSettings), function () { setGlassSettings(!cfg.glassTvSettings); }],
         ['Restore default appearance', '›', function () {
           resetAppearance(cfg.overallTheme, function () { draw('Restore default appearance'); });
         }],

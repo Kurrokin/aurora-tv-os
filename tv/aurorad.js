@@ -107,7 +107,7 @@ const SETTING_TYPES = { theme: 'string', intro: 'boolean', notifications: 'boole
   overallTheme: 'string', inputPickerTheme: 'string', inputPickerSize: 'string', streamingTheme: 'string',
   ccFeatureButtonsManaged: 'boolean', ccPixelButtonsManaged: 'boolean', picturePresets: 'object',
   clockZone: 'string', clockTemp: 'boolean', ccClockZone: 'string', ccTemp: 'boolean', glassTvSettings: 'boolean',
-  startOnLauncher: 'boolean' };
+  ccGlassButtonManaged: 'boolean', startOnLauncher: 'boolean' };
 // A second clock's time zone: an IANA name such as America/New_York, or '' for none.
 const TIME_ZONE = /^(?:|UTC|[A-Z][A-Za-z_]+(?:\/[A-Z][A-Za-z_+-]+){1,2})$/;
 const PC_THEMES = ['aurora', 'classic', 'native', 'cinema', 'fusion', 'showcase'];
@@ -1248,6 +1248,23 @@ try {
   }).catch(function (e) { log('could not set boot screen:', e.message); });
 } catch (e) { log('home module failed to start:', e && e.message); }
 setTimeout(enforceLiveTv, 2000);
+/* Quick Settings > Glass TV settings: Liquid Glass for LG's own settings screens (tv/tv-settings-glass.js). The bind
+   mounts live in memory, so they are put back after each start once the system has settled. */
+let tvSettingsGlass = null;
+try {
+  tvSettingsGlass = require('./tv-settings-glass')({ log, luna, run: function (cmd, args) {
+    return new Promise(function (resolve) { cp.execFile(cmd, args, { timeout: 8000 }, function (err, out) { resolve({ err, stdout: String(out || '') }); }); });
+  } });
+} catch (e) { log('glass TV settings unavailable:', e.message); }
+let glassQueue = Promise.resolve();
+function applyGlassTvSettings(reason) {
+  if (!tvSettingsGlass) return glassQueue;
+  glassQueue = glassQueue.then(() => settings.glassTvSettings ? tvSettingsGlass.apply() : tvSettingsGlass.remove())
+    .then(r => log('glass TV settings (' + reason + '):', JSON.stringify(r)))
+    .catch(e => log('glass TV settings failed:', e.message));
+  return glassQueue;
+}
+if (settings.glassTvSettings) setTimeout(() => applyGlassTvSettings('start'), 20000);
 setInterval(function () {
   if (liveTvDisabled && !liveTvBlocked && tvPower === 'Active') enforceLiveTv();
 }, 30000);
@@ -1502,7 +1519,11 @@ const server = http.createServer(async function (req, res) {
           rudyTheme.appearance = appearance;
         }
         saveSettings({ ...rudyTheme.appearance, overallTheme: 'rudy' });
-      } else saveSettings(b);
+      } else {
+        const glassBefore = !!settings.glassTvSettings;
+        saveSettings(b);
+        if (!!settings.glassTvSettings !== glassBefore) applyGlassTvSettings('settings');
+      }
       return send(res, 200, settingsResponse());
     }
     if (u.pathname === '/settings') return send(res, 200, settingsResponse());
