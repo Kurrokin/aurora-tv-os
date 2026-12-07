@@ -81,8 +81,8 @@
   border: 1px solid rgba(255,255,255,.24); box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 18px 44px rgba(0,0,0,.4);
   backdrop-filter: blur(18px) saturate(1.4); -webkit-backdrop-filter: blur(18px) saturate(1.4);
 }
-#notes .note { transform: translateX(-660px); transition: transform .5s var(--ease); }
-#notes .note.show { transform: translateX(0); }
+#notes .note { transform: translate3d(-660px, 0, 0); transition: transform .36s var(--ease-in); }
+#notes .note.show { transform: translate3d(0, 0, 0); }
 .nIcon { flex: none; min-width: 58px; font-size: 40px; font-weight: 300; text-align: center; }
 .nIcon svg { width: 50px; height: 50px; }
 .nText { flex: 1; min-width: 0; }
@@ -211,18 +211,24 @@ body[data-theme="glass"] #appGrid .focus .label { opacity: 1; }
 body[data-theme="glass"] #viewWalls .gridWrap { top: 208px; }
 
 /* ============================================================ motion: transform + opacity only (composited, no layout) */
-.view.enter { animation: viewIn .26s var(--ease) both; }
-@keyframes viewIn { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+.view.enter { animation: viewIn .2s var(--ease-in) both; }
+@keyframes viewIn { from { opacity: 0; transform: translate3d(0, 12px, 0); } to { opacity: 1; transform: none; } }
 /* Pop-up screens: added with .pre (invisible), which main.js removes two frames later, so the slide starts once the screen
    has been drawn (transitions, not animations: an animation starts in the frame the screen is built and loses its first
    frames to that work). .entering gives the moving part its own GPU layer only while it moves. */
-#layers > .full, #layers > .backdrop { transition: opacity .22s ease; }
+#layers > .full, #layers > .backdrop { transition: opacity .16s ease; }
 #layers > .full.pre, #layers > .backdrop.pre { opacity: 0; }
-#layers > .panel { transition: opacity .24s ease, transform .32s var(--ease); }
+#layers > .panel { transition: opacity .16s ease, transform .22s var(--ease-in); }
 #layers > .panel.pre { opacity: 0; transform: translate3d(40px, 0, 0); }
-#layers > .backdrop > .dialog { transition: opacity .22s ease, transform .28s var(--ease); }
+#layers > .backdrop > .dialog { transition: opacity .16s ease, transform .2s var(--ease-in); }
 #layers > .backdrop.pre > .dialog { opacity: 0; transform: scale(.96); }
 #layers > .entering, #layers > .entering > .dialog, #layers > .entering .recentsCard, #layers > .entering .strip { will-change: opacity, transform; }
+/* Closing (main.js leave): the same path back, quicker and accelerating, then the element is removed. */
+#layers > .leaving { pointer-events: none; will-change: opacity, transform; }
+#layers > .panel.leaving { opacity: 0; transform: translate3d(28px, 0, 0); transition: opacity .13s ease, transform .16s var(--ease-out); }
+#layers > .backdrop.leaving, #layers > .full.leaving { opacity: 0; transition: opacity .14s ease; }
+#layers > .backdrop.leaving > .dialog { transform: scale(.97); transition: transform .14s var(--ease-out); }
+#layers > .shelf.leaving { opacity: 0; transition: opacity .14s ease; }
 /* scrolling grids and rows glide instead of jumping (programmatic scrolls are animated by the compositor) */
 .gridWrap, .hscroll { scroll-behavior: smooth; }
 /* the few elements that animate all the time get their own layer; the big grids do not (too many layers costs more).
@@ -255,11 +261,11 @@ body[data-theme="glass"] .tab.on { background: rgba(255,255,255,.2); }
 .recentsGlass.full { background: radial-gradient(ellipse at 50% 60%, rgba(6,8,18,.35), rgba(6,8,18,.7)); padding: 0; justify-content: flex-end; align-items: center; }
 .recentsCard {
   margin-bottom: 70px; max-width: 1760px; padding: 30px 36px 18px; border-radius: 46px; border: 1px solid rgba(255,255,255,.22);
-  transition: opacity .26s ease, transform .36s var(--ease);
+  transition: opacity .18s ease, transform .26s var(--ease-in);
 }
 #layers > .pre .recentsCard { opacity: 0; transform: translate3d(0, 56px, 0); }
 /* Classic recent apps: the row glides up a little as the dark screen fades in */
-.recentsClassic .strip { transition: transform .36s var(--ease); }
+.recentsClassic .strip { transition: transform .26s var(--ease-in); }
 #layers > .pre.recentsClassic .strip { transform: translate3d(0, 34px, 0); }
 .recentsCard h2 { font-size: 26px; font-weight: 500; text-align: left; padding-left: 30px; }
 .recentsCard .strip { margin-top: 10px; }
@@ -329,7 +335,7 @@ body[data-theme="glass"] .tab.on { background: rgba(255,255,255,.2); }
 html.overlay, html.overlay body, html.overlay #bg { background: transparent !important; }
 html.overlay body > :not(#cc):not(#layers):not(#menu):not(#toast):not(#hint):not(#fw) { display: none !important; }
 html.overlay #cc { background: rgba(18, 22, 36, .94) !important; background-image: none !important; box-shadow: 0 18px 44px rgba(0,0,0,.45); }
-html.overlay #cc, html.overlay #cc.hidden { transition: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+html.overlay #cc { backdrop-filter: none; -webkit-backdrop-filter: none; }
 html.overlay .recentsCard { background: rgba(18,22,36,.94); }
 
 /* ============================================================ profiles off (launcher settings): just the time, no profile circle */
