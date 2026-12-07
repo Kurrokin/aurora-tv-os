@@ -76,7 +76,8 @@ read-only checks and background actions. Evidence: [docs/verification/2.4.0.md](
 - 🟡 **Startup:** no PC catalog unless chosen, TV header not gated on Watched, idle-time script loading, Privacy screen on
   demand, boot privacy pass at lower CPU priority.
 - ✅ 68/68 Node tests on the emulator's Node v20.12.2; every changed file passed `node --check` and the shell scripts `sh -n`.
-- 🔨 **Native PC player:** checks aligned in `native/prepare-pc-player.py`; build verified; install queued on the C4.
+- 🟡 **Native PC player:** upstream checks pass (run 47912760041) after aligning them in `native/prepare-pc-player.py`;
+  build 47912754176 verified; the earlier verified build is installed on the C4 and the final one is queued.
 
 ## Aurora 2.3.0 — 2026-12-07
 
