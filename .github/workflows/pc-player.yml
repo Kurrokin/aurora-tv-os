@@ -3,10 +3,13 @@ on:
   workflow_dispatch:
 permissions:
   contents: read
+# The result is the television's package (webOS, 32-bit ARM). The pinned webOS NDK is published for Linux on
+# ARM64 and for macOS hosts; this runs on GitHub's Linux ARM64 runner, as the upstream project's own cross-build
+# does. The package job uploads the IPK; the checks job runs the upstream test suites beside it.
 jobs:
   native:
-    runs-on: macos-15
-    timeout-minutes: 150
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
         with:
@@ -18,7 +21,7 @@ jobs:
           path: pc-player
           fetch-depth: 0
           persist-credentials: false
-      - name: Prepare isolated identity and native settings link
+      - name: Prepare isolated identity, native settings link and Aurora's playback controls
         run: python3 aurora/native/prepare-pc-player.py pc-player
       - name: Verify native identity rules
         working-directory: pc-player
@@ -29,25 +32,25 @@ jobs:
           PIN_DATE=$(git show -s --format=%cI HEAD)
           git add -u
           GIT_AUTHOR_DATE="$PIN_DATE" GIT_COMMITTER_DATE="$PIN_DATE" git -c user.name=Aurora -c user.email=build@localhost commit -m 'Build isolated Aurora PC player'
+      - name: Install rustup when the runner has none
+        run: |
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          fi
       - name: Install native toolchain
         working-directory: pc-player
-        run: make setup-env
+        run: PATH="$HOME/.cargo/bin:$PATH" make setup-env
       - uses: actions/cache@v4
         with:
           path: |
             pc-player/rust-modules/target
             ~/.cache/plxnative
-          key: pc-player-macos15-f1fdf6b-${{ hashFiles('aurora/native/prepare-pc-player.py', 'aurora/native/pc-audio.patch', 'aurora/native/pc-controls.patch') }}
-          restore-keys: pc-player-macos15-f1fdf6b-
+          key: pc-player-linux-arm64-f1fdf6b-${{ hashFiles('aurora/native/prepare-pc-player.py', 'aurora/native/pc-audio.patch', 'aurora/native/pc-controls.patch') }}
+          restore-keys: pc-player-linux-arm64-f1fdf6b-
       - name: Build complete native client
         working-directory: pc-player
-        run: make -j3 FLAVOR=stable RELEASE=1 PLX_SENTRY_DSN= PLX_POSTHOG_KEY= PLX_SENTRY_DSN_DEV= PLX_POSTHOG_KEY_DEV= ipk
-      # The host suites link the desktop and Tizen shells against SDL2; the runner image does not carry it.
-      - name: Install the host SDL libraries the native checks link against
-        run: brew install sdl2 sdl2_ttf
-      - name: Verify native logic and shared player regressions
-        working-directory: pc-player
-        run: make check
+        run: make -j"$(nproc)" FLAVOR=stable RELEASE=1 PLX_SENTRY_DSN= PLX_POSTHOG_KEY= PLX_SENTRY_DSN_DEV= PLX_POSTHOG_KEY_DEV= ipk
       - name: Preserve corresponding source
         run: |
           cd pc-player
@@ -72,3 +75,40 @@ jobs:
             pc-player-source.tar.gz
             pc-player-build.json
           if-no-files-found: error
+  checks:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: aurora
+      - uses: actions/checkout@v4
+        with:
+          repository: plyn-tv/plyn
+          ref: f1fdf6bc63ecc8091d2cd359b6ffa39b066948a7
+          path: pc-player
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Prepare the same tree as the package job
+        run: python3 aurora/native/prepare-pc-player.py pc-player
+      - name: Commit the prepared tree
+        working-directory: pc-player
+        run: |
+          PIN_DATE=$(git show -s --format=%cI HEAD)
+          git add -u
+          GIT_AUTHOR_DATE="$PIN_DATE" GIT_COMMITTER_DATE="$PIN_DATE" git -c user.name=Aurora -c user.email=build@localhost commit -m 'Build isolated Aurora PC player'
+      # The host suites link the desktop and Tizen shells against SDL2 and GL, as upstream's host-rust action installs.
+      - name: Install the host libraries the native checks link against
+        run: sudo apt-get update -q && sudo apt-get install -y -q libsdl2-dev libsdl2-ttf-dev libgl1-mesa-dev
+      - name: Install rustup when the runner has none
+        run: |
+          if ! command -v rustup >/dev/null 2>&1; then
+            curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+            echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+          fi
+      - name: Install native toolchain
+        working-directory: pc-player
+        run: PATH="$HOME/.cargo/bin:$PATH" make setup-env
+      - name: Verify native logic and shared player regressions
+        working-directory: pc-player
+        run: make check
