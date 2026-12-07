@@ -809,7 +809,7 @@
   function prepareWatched() {
     if (watchedReady) return Promise.resolve();
     if (watchedAssets) return watchedAssets;
-    watchedAssets = Promise.all(['streaming.css', 'captions.js', 'streaming-motion.js', 'watched.js'].map(function (name) {
+    watchedAssets = Promise.all(['streaming.css', 'captions.js', 'streaming-motion.js', 'watched-player.js', 'tv-submenu.js'].map(function (name) {
       return new Promise(function (resolve, reject) {
         if (document.querySelector('[data-watched-asset="' + name + '"]')) return resolve();
         var css = name.endsWith('.css'), node = document.createElement(css ? 'link' : 'script');
