@@ -160,6 +160,9 @@ body[data-view="walls"] #notes { top: auto; bottom: 38px; }
   transition: transform .22s var(--ease-in);
 }
 #cc.hidden { transform: translate3d(500px, 0, 0); pointer-events: none; transition: transform .17s var(--ease-out); }
+/* the drawer scrolls with the remote's focus (main.js setFocus); no scrollbar is drawn */
+#cc { scrollbar-width: none; }
+#cc::-webkit-scrollbar { display: none; width: 0; height: 0; }
 /* inside the drawer, focus changes at once: an animated focus repainted the drawer every frame while it slid */
 #cc .cbtn, #cc .ccGrid .tile, #cc .slider { transition: none; }
 .ccHead { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }

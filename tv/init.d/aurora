@@ -109,10 +109,13 @@ start_supervisor() {
   start_supervisor
 ) 9>/tmp/aurora.start.lock || exit 0
 
-# The daemon can answer Home while the existing privacy policy is reapplied.
+# The daemon can answer Home while the existing privacy policy is reapplied. The privacy run is a second Node process
+# at the busiest moment of a TV start: it runs at a lower CPU priority, so Aurora's daemon and Home come up first.
 if [ "$EVENT" != --recover ]; then
+  LOW_PRIORITY=
+  if command -v nice >/dev/null 2>&1; then LOW_PRIORITY="nice -n 10"; fi
   (
-    if [ -f "$BASE/privacy.js" ] && UV_THREADPOOL_SIZE=8 node "$BASE/privacy.js" boot; then
+    if [ -f "$BASE/privacy.js" ] && UV_THREADPOOL_SIZE=8 $LOW_PRIORITY node "$BASE/privacy.js" boot; then
       :
     elif [ -f "$BASE/hosts-block.txt" ] && [ "$(cat "$BASE/adblock.mode" 2>/dev/null)" != off ] && ! grep -q aurora-block /etc/hosts; then
       cat /etc/hosts "$BASE/hosts-block.txt" > /tmp/aurora-hosts && mount --bind /tmp/aurora-hosts /etc/hosts

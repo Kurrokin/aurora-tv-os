@@ -293,6 +293,16 @@ function create(opts) {
 module.exports = create;
 create.LG_HOME = LG_HOME;
 create.LIVE_TV = LIVE_TV;
+/* When the TV starts or wakes, does Aurora come to the front over what is there?
+   With "always start on the launcher" (the default), an HDMI or other input, Live TV, LG Home, nothing, or the app that
+   was in front when the TV went off all give way to Aurora. An app the power-on itself opened (a remote app button)
+   stays. Without it, Aurora only replaces LG Home or an empty screen, as before 2.4.0. */
+create.opensOnPower = function (o) {
+  const front = o.foreground || '';
+  if (!front || front === LG_HOME || o.isLauncher(front)) return !o.isLauncher(front);
+  if (o.startOnLauncher === false) return false;
+  return o.isInput(front) || front === LIVE_TV || (!!o.beforeOff && front === o.beforeOff);
+};
 
 if (require.main === module) {
   const cp = require('child_process');

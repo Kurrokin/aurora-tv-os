@@ -1101,4 +1101,6 @@
   }
 
   A.hooks.watched = function () { open(); };
+  // The launcher reads Watched's Home behind its TV header after start, so the submenu opens from this copy at once.
+  A.tvPrefetch = function () { return catalog.page('home').catch(function () {}); };
 })();
