@@ -38,9 +38,19 @@ by user choice, so authenticated self-update is deferred. Normal GitHub upload a
                                                    └─ Bing wallpaper cache (/media/developer/aurora/wallpaper)
 
  Boot: Homebrew Channel runs /var/lib/webosbrew/init.d/*
-   aurora     → start aurorad under a supervisor, reapply privacy settings in the background
+   aurora     → start aurorad under a supervisor, reapply privacy settings in the background,
+                then make sure the remote button hook is loaded (see below)
    inputhook  → (created by lginputhook) inject the hook into lginput2 / micomservice
 ```
+
+**Remote button hook check.** lginputhook's `init.d/inputhook` deletes itself when its first `start` call returns an error,
+which can happen while the bus is still starting. Without the hook, Home has no route to Aurora, because LG Home is blocked.
+On `--boot`, `init.d/aurora` runs `ensure_inputhook` in the background. While `lginput2` lacks `libinputhookpp` in its
+memory maps, it calls `org.webosbrew.inputhook.service/start` every 5 s, for up to 2 minutes. The service injects when it loads,
+and its `/tmp/inputhook` marker prevents a second injection. The check then waits for the Homebrew startup run to clear
+`webosbrew_failsafe`, so lginputhook's own script has finished. If that script is gone, it calls `autostart` to recreate it.
+Results go to `/tmp/aurorad.log` as `[aurora boot]` lines. `install.sh` runs the same check through `init.d/aurora --inputhook`
+with four tries. Exit codes: 0 loaded, 1 not loaded, 2 lginputhook not installed. Tests: `test/boot-inputhook.test.js`.
 
 ## Components
 

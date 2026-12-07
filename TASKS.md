@@ -2,6 +2,19 @@
 
 Status: ✅ done and verified on the TV · 🟡 done in code, not deployed or not verified · 🔨 in progress · ⬜ not started · ⛔ declined
 
+## Home button stopped opening Aurora — 2026-12-07
+
+- ✅ Found the cause: lginputhook's boot script (`/var/lib/webosbrew/init.d/inputhook`) had deleted itself after a failed
+  start call during a TV start. The hook was not loaded after the 16:01 boot, so Home had no route to Aurora. LG Home is blocked.
+- ✅ Restored it on the TV over SSH without launching an app: started the hook service, which injected into `lginput2`
+  and `micomservice`, and recreated its boot script. HDMI 3 stayed in front. Home presses then reached Aurora
+  (`Home request accepted` in `/tmp/aurorad.log`).
+- ✅ Boot hardening: `init.d/aurora` now checks the hook after every TV start and restores lginputhook's boot script.
+  `install.sh` runs the same check (`--inputhook`). 61/61 Node tests passed on the C4, including 5 new ones in
+  `test/boot-inputhook.test.js`. Deployed; the installed boot script matches the source, and the deploy reported the hook as loaded.
+- ⬜ Observe the boot path on a real TV restart (`[aurora boot]` lines in `/tmp/aurorad.log`). Only the deploy path has run
+  on the TV so far.
+
 ## Open tasks recorded before the requested upload and deployment — 2026-12-05
 
 This is an in-progress **2.2.0 checkpoint**, not a claim that the whole batch is complete.

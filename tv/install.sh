@@ -284,6 +284,9 @@ done
 curl -fsS -m 5 http://127.0.0.1:7777/config >/dev/null && echo "aurorad is running." ||
   { echo "aurorad not responding, log:"; tail -n 20 /tmp/aurorad.log; exit 1; }
 
+# lginputhook's boot script can delete itself during a TV start. Load the hook and restore the script; the screen is unchanged.
+sh /var/lib/webosbrew/init.d/aurora --inputhook || true
+
 # Aurora's copy in LG Home's place is refreshed by aurorad a few seconds after it starts (tv/home.js). Wait for that, then
 # close the running Aurora pages so the next Home press loads the new version. Nothing jumps in front of the user: if an
 # input or another app is on screen, the pages are closed in the background and the screen does not change.
