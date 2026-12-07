@@ -35,7 +35,8 @@ Items marked "Merged" were folded into the entry above them. Details of the 2.4.
   queued the same way (`/tmp/aurora-pcplayer/install-when-free.sh`, log `/tmp/aurora-pcplayer-install.log`). Open: check
   the Stop question, Green key, Small subtitles, saved PC-only language choices and unchanged Plex account preferences with
   the owner.
-- 🔨 **Release packaging:** the GitHub release workflow for v2.4.0 with the verified native build.
+- ✅ **Release packaging:** the release workflow published v2.4.0 (run 47915636361) with the three web packages, the update
+  archive and manifest, and the verified PC player build with its source bundle and provenance (run 47912754176).
 - ⬜ **PC player on the C4:** PC resume with the real player (2.3.0), and a Dolby Vision Profile 8 title in the final player.
 - ⬜ **Streaming on the C4:** the TV submenu playback defaults with live streams, the resolution choices including both anime
   audio languages, and pointer and button seeking. Merged: the resolution-choice verification and the 2.3.0 physical checks.
