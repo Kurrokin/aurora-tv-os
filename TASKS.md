@@ -2,6 +2,32 @@
 
 Status: ✅ done and verified on the TV · 🟡 done in code, not deployed or not verified · 🔨 in progress · ⬜ not started · ⛔ declined
 
+## New tasks from the owner — 2026-12-07 (recorded only, not started)
+
+The owner asked to record these and not to work on them in that session. Each one is for a later session.
+
+- ⬜ **TV submenu overhaul.** Give the TV submenu, in both the launcher's TV tab (**Watched in Aurora**) and the standalone Watched
+  app (`com.aurora.watched`), the same layout and features as the site. Add a **refresh** button.
+  - "The site" is most likely the Watched TV website that **Browser** mode opens: `https://watched.cx/tvui` (`app/main.js:845`).
+    Confirm this with the owner before starting.
+  - Code: `app/watched.js`, `app/streaming.css`, `app/streaming-motion.js`, `watched/` (standalone app), `tv/watched.js`
+    (backend). Keep the existing streaming themes, remote/pointer focus, seeking, Green and Back behaviour.
+  - Open: which site features count as in scope. Account sync and live TV are currently outside the webOS port (README).
+    The refresh button's exact scope (catalog only, or catalog plus the open title) also still needs deciding.
+- ⬜ **Faster input screen.** Make the input screen (the HDMI picker opened by the remote's Input button and
+  **Quick Settings → Inputs**) show the HDMI inputs with less delay.
+  - Code: the `inputs` overlay in `com.aurora.cc` (`tvctl.sh inputs`), `GET /inputs` in `tv/aurorad.js`
+    (EIM HDMI status), and the input picker in `app/`. Related existing item: "Poll the open input picker" (🟡, below).
+  - Measure the current delay on the TV first, from button press to inputs shown. Ask before pressing anything on the TV (RULES.md 3).
+- ⬜ **TV submenu playback defaults.** Always default to the highest available resolution and the English soundtrack when the
+  stream has one. Subtitles should be on by default at 50% size.
+  - Code: `app/watched.js`. Today the player starts with subtitles off (`captionId = ''`) at `captionSize = 100`; the size list
+    already has 50% (`app/watched.js:299`, `:643`). Quality choices come from the advertised HLS renditions.
+    Audio renditions come from `tv/watched-hls.js`.
+  - Open: when English audio is missing, which track wins (stream default, or Japanese for anime)? When several subtitle
+    tracks exist, which one is turned on (English first)? Do the defaults apply only to the TV submenu, not the PC player?
+    (The PC player keeps its own Small subtitle default.)
+
 ## Home button stopped opening Aurora — 2026-12-07
 
 - ✅ Found the cause: lginputhook's boot script (`/var/lib/webosbrew/init.d/inputhook`) had deleted itself after a failed

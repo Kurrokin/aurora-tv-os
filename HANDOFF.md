@@ -1,10 +1,32 @@
 # Handoff: Aurora TV OS
 
-_Last updated 2026-12-07 for the Home button / lginputhook boot fix_
+_Last updated 2026-12-07: three new owner tasks recorded, handoff readied for a new session_
 
 This file tells whoever picks this up next (a person or an AI session) where things stand.
 **Read [RULES.md](RULES.md) first.** For current status, see [TASKS.md](TASKS.md). For how the parts
 fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [README.md](README.md).
+
+## Start here (new session, 2026-12-07)
+
+**State.**
+- The LG C4 (`10.0.0.6`) runs the 2.2.0 launcher, overlay, Watched app and backend, plus the new remote-hook boot check.
+- The diagnostic native PC player (`com.aurora.pcplayer` 0.10.0) is installed.
+- Home opens Aurora again.
+- The owner usually has HDMI 3 or the PC player on screen. Ask before launching anything or pressing keys (RULES.md 3).
+
+**Git.** The Home fix (`52e8b35`) and the commit that records these tasks are local only; neither was pushed to GitHub.
+Run `git status` and `git log --oneline -3` first, and push only when the owner asks (RULES.md 14).
+
+**Next work.** The owner recorded three tasks on 2026-12-07 and asked that they not be started in that session. Wait for the owner
+to say which to start. Details, code pointers and open questions are at the top of [TASKS.md](TASKS.md):
+1. **TV submenu overhaul:** the launcher TV tab and the standalone Watched app get the same layout and features as the site,
+   plus a refresh button. "The site" is probably `https://watched.cx/tvui`; confirm with the owner.
+2. **Faster input screen:** the HDMI picker should show inputs with less delay. Measure the current delay first.
+3. **TV submenu playback defaults:** highest resolution, English audio when available, and subtitles on at 50% size by default.
+
+**Still open from earlier.**
+- The 2.2.0 batch items at the top of TASKS.md (final native PC player build, Dolby Vision, physical-TV checks).
+- One real TV restart to confirm the `[aurora boot]` remote-hook check in `/tmp/aurorad.log`.
 
 ## Where things stand (latest first)
 
