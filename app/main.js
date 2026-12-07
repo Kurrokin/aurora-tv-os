@@ -160,20 +160,77 @@
   var DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
   var MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
   var lastMinute = '', clockTimer;
+  function two(n) { return (n < 10 ? '0' : '') + n; }
   function tick() {
     var d = new Date();
     var minute = d.toDateString() + ' ' + d.getHours() + ':' + d.getMinutes();
     if (minute !== lastMinute) {
       lastMinute = minute;
       // 24-hour clock (14:05, 09:30)
-      var h = d.getHours();
-      var hm = (h < 10 ? '0' : '') + h + ':' + (d.getMinutes() < 10 ? '0' : '') + d.getMinutes();
+      var hm = two(d.getHours()) + ':' + two(d.getMinutes());
       $('tTime').textContent = hm;
       $('ccTime').textContent = hm;
       $('ccDate').textContent = DAYS[d.getDay()].slice(0, 3) + ', ' + d.getDate() + ' ' + MONTHS[d.getMonth()].slice(0, 3);
+      paintClock(d);
     }
     clearTimeout(clockTimer);
     clockTimer = setTimeout(tick, 60000 - (d.getSeconds() * 1000 + d.getMilliseconds()) + 5);
+  }
+
+  /* A second clock beside the time (launcher settings: Home & header for Home, Quick Settings for the drawer).
+     Intl gives the zone's time; a small table with the usual summer-time rules covers a browser without zone data.
+     [IANA zone, city, short name, standard offset in minutes, summer-time rule] */
+  var CLOCK_ZONES = [
+    ['UTC', 'UTC', 'UTC', 0, ''], ['Europe/London', 'London', 'LON', 0, 'eu'], ['Europe/Paris', 'Paris', 'PAR', 60, 'eu'],
+    ['Europe/Berlin', 'Berlin', 'BER', 60, 'eu'], ['Europe/Athens', 'Athens', 'ATH', 120, 'eu'],
+    ['Asia/Jerusalem', 'Tel Aviv', 'TLV', 120, 'il'], ['Europe/Moscow', 'Moscow', 'MOW', 180, ''],
+    ['Asia/Dubai', 'Dubai', 'DXB', 240, ''], ['Asia/Kolkata', 'Delhi', 'DEL', 330, ''], ['Asia/Bangkok', 'Bangkok', 'BKK', 420, ''],
+    ['Asia/Singapore', 'Singapore', 'SIN', 480, ''], ['Asia/Hong_Kong', 'Hong Kong', 'HKG', 480, ''],
+    ['Asia/Tokyo', 'Tokyo', 'TYO', 540, ''], ['Australia/Sydney', 'Sydney', 'SYD', 600, 'au'],
+    ['Pacific/Auckland', 'Auckland', 'AKL', 720, 'nz'], ['Pacific/Honolulu', 'Honolulu', 'HNL', -600, ''],
+    ['America/Los_Angeles', 'Los Angeles', 'LA', -480, 'us'], ['America/Denver', 'Denver', 'DEN', -420, 'us'],
+    ['America/Chicago', 'Chicago', 'CHI', -360, 'us'], ['America/New_York', 'New York', 'NYC', -300, 'us'],
+    ['America/Sao_Paulo', 'São Paulo', 'SAO', -180, '']
+  ];
+  function clockZone(id) { return CLOCK_ZONES.filter(function (z) { return z[0] === id; })[0] || null; }
+  // nth Sunday (n = -1: the last) of a month, at a UTC hour
+  function sunday(year, month, n, hour) {
+    var d;
+    if (n < 0) { d = new Date(Date.UTC(year, month + 1, 0)); d.setUTCDate(d.getUTCDate() - d.getUTCDay()); }
+    else { d = new Date(Date.UTC(year, month, 1)); d.setUTCDate(1 + (7 - d.getUTCDay()) % 7 + (n - 1) * 7); }
+    return d.getTime() + hour * 3600000;
+  }
+  function summer(z, t) {
+    var y = new Date(t).getUTCFullYear(), off = z[3] / 60;
+    switch (z[4]) {
+      case 'eu': return t >= sunday(y, 2, -1, 1) && t < sunday(y, 9, -1, 1);
+      case 'us': return t >= sunday(y, 2, 2, 2 - off) && t < sunday(y, 10, 1, 1 - off);
+      case 'il': return t >= sunday(y, 2, -1, 0) - 2 * 86400000 && t < sunday(y, 9, -1, 2 - off - 1);
+      case 'au': return t >= sunday(y, 9, 1, 2 - off) || t < sunday(y, 3, 1, 2 - off);
+      case 'nz': return t >= sunday(y, 8, -1, 2 - off) || t < sunday(y, 3, 1, 2 - off);
+      default: return false;
+    }
+  }
+  var zoneFormats = {};
+  function zoneTime(z, d) {
+    try {
+      var f = zoneFormats[z[0]] || (zoneFormats[z[0]] = new Intl.DateTimeFormat('en-GB', { timeZone: z[0], hour: '2-digit', minute: '2-digit', hour12: false }));
+      var text = f.format(d).replace(/^24/, '00');
+      if (/^\d\d:\d\d$/.test(text)) return text;
+    } catch (e) { /* no zone data: use the table */ }
+    var shifted = new Date(d.getTime() + (z[3] + (summer(z, d.getTime()) ? 60 : 0)) * 60000);
+    return two(shifted.getUTCHours()) + ':' + two(shifted.getUTCMinutes());
+  }
+  function extra(node, text) {
+    if (!node) return;
+    if (node.textContent !== text) node.textContent = text;
+    node.hidden = !text;
+  }
+  function paintClock(d) {
+    var c = (window.Aurora && window.Aurora.cfg) || {}, home = clockZone(c.clockZone), quick = clockZone(c.ccClockZone);
+    d = d || new Date();
+    extra($('tZone'), home ? home[2] + ' ' + zoneTime(home, d) : '');
+    extra($('ccZone'), quick ? quick[1] + ' ' + zoneTime(quick, d) : '');
   }
 
   /* ------------------------------------------------------------ weather */
@@ -205,7 +262,10 @@
   var weather = load('ccWeather', null), weatherRequest = '';
   function paintTemperature() {
     var matches = weather && weather.lat === weatherCfg.lat && weather.lon === weatherCfg.lon;
-    $('ccTemp').textContent = matches && Number.isFinite(weather.temp) ? weather.temp + '°C' : '--°';
+    var known = matches && Number.isFinite(weather.temp), c = (window.Aurora && window.Aurora.cfg) || {};
+    $('ccTemp').textContent = known ? weather.temp + '°C' : '--°';
+    $('ccTemp').hidden = c.ccTemp === false;
+    extra($('tTemp'), c.clockTemp && known ? weather.temp + '°' : '');
   }
   function updateWeather() {
     var c = weatherCfg, key = c.lat + ',' + c.lon;
@@ -2110,6 +2170,7 @@
     renderTabs: renderTabs, OPTIONAL_TABS: OPTIONAL_TABS, CC_GRID_DEFAULT: CC_GRID_DEFAULT,
     CC_BUTTONS: CC_BUTTONS, CC_DEFAULT: CC_DEFAULT, CC_FEATURE_IDS: CC_FEATURE_IDS, ccName: ccName,
     weatherPlace: function () { return weatherCfg; },
+    CLOCK_ZONES: CLOCK_ZONES, paintClock: function () { paintClock(); paintTemperature(); },
     setWeatherPlace: function (w) { weatherCfg = w; store('weatherCfg', w); updateWeather(); },
     placeGlass: placeGlass, startFireworks: startFireworks, reportActivity: function () { reportedAt = 0; reportActivity(); }
   };

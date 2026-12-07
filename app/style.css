@@ -42,6 +42,9 @@ button.tab { border: 0; background: transparent; color: inherit; font-family: in
 .tab.focus { background: rgba(255,255,255,.94); color: #10131c; opacity: 1; }
 #topRight { position: absolute; right: 56px; top: 0; display: flex; gap: 14px; }
 #timePill { height: 60px; padding: 0 24px; font-size: 20px; line-height: 58px; font-variant-numeric: tabular-nums; }
+/* the second clock and the temperature beside the time (launcher settings: Home & header) */
+#timePill .tExtra { font-size: 18px; opacity: .8; white-space: nowrap; }
+#timePill .tExtra::before { content: "·"; margin-right: 12px; opacity: .55; }
 #qsBtn { width: 60px; height: 60px; display: flex; align-items: center; justify-content: center; transition: transform .2s var(--ease); }
 #qsBtn svg { width: 28px; height: 28px; }
 #qsBtn.focus { background: rgba(255,255,255,.94); transform: scale(1.08); }
@@ -160,7 +163,8 @@ body[data-view="walls"] #notes { top: auto; bottom: 38px; }
 .ccClock { display: flex; align-items: center; gap: 16px; padding-left: 6px; white-space: nowrap; }
 #ccTime { font-size: 40px; font-weight: 300; font-variant-numeric: tabular-nums; }
 .ccClockDetails { font-size: 18px; line-height: 1.25; }
-#ccTemp { opacity: .8; }
+#ccTemp, #ccZone { opacity: .8; }
+#ccZone { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .ccHeadBtns { display: flex; gap: 12px; }
 .cbtn { width: 58px; height: 58px; border-radius: 50%; background: var(--soft); display: flex; align-items: center; justify-content: center; transition: transform .2s var(--ease), background .15s; }
 .cbtn svg { width: 26px; height: 26px; }

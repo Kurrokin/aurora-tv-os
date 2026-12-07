@@ -990,6 +990,27 @@
   function resetOption(label, run) {
     confirmBox('Reset ' + label + ' to defaults?', 'Reset', run);
   }
+  // The second clock's place: Off or one of main.js's CLOCK_ZONES, shown with the time there now.
+  function zoneName(id) {
+    var zone = (A.CLOCK_ZONES || []).filter(function (z) { return z[0] === id; })[0];
+    return zone ? zone[1] : 'Off';
+  }
+  function zoneChoices(title, key, after) {
+    var p = scrollPanel(title), L;
+    var choices = [['', 'Off']].concat((A.CLOCK_ZONES || []).map(function (z) { return [z[0], z[1]]; }));
+    choices.forEach(function (choice) {
+      var current = (cfg[key] || '') === choice[0];
+      var item = row(choice[1], current ? '✓' : '', function () {
+        var change = {}; change[key] = choice[0];
+        save(change); A.paintClock();
+        A.popLayer(L);
+        if (after) after();
+      });
+      if (current) item.classList.add('current');
+      p.list.appendChild(item);
+    });
+    L = A.pushLayer({ el: p.box, first: '.current' });
+  }
   function chooseRudy(done, source) {
     ++revision;
     var body = source ? { rudySource: source } : { overallTheme: 'rudy' };
@@ -1097,11 +1118,19 @@
           askWeatherPlace(function () { draw('Weather location'); });
         }]
       ]; },
-      home: function () { return [
+      home: function (draw) { return [
         ['Header tabs', '›', headerPanel],
+        ['Second clock', zoneName(cfg.clockZone), function () {
+          zoneChoices('Second clock', 'clockZone', function () { draw('Second clock'); });
+        }],
+        ['Temperature beside the clock', onOff(cfg.clockTemp), function () { save({ clockTemp: !cfg.clockTemp }); A.paintClock(); }],
         ['“hello” greeting at start', onOff(cfg.intro), function () { save({ intro: !cfg.intro }); }]
       ]; },
-      quick: function () { return [
+      quick: function (draw) { return [
+        ['Second clock in Quick Settings', zoneName(cfg.ccClockZone), function () {
+          zoneChoices('Second clock in Quick Settings', 'ccClockZone', function () { draw('Second clock in Quick Settings'); });
+        }],
+        ['Temperature in Quick Settings', onOff(cfg.ccTemp !== false), function () { save({ ccTemp: cfg.ccTemp === false }); A.paintClock(); }],
         ['Quick settings buttons', '›', ccButtonsPanel],
         ['Large quick settings shortcuts', '›', largeShortcutsPanel],
         ['Notification banners', onOff(cfg.notifications), function () { save({ notifications: !cfg.notifications }); }],
@@ -1318,7 +1347,7 @@
   applyTheme(cfg.theme);
   applyCc(); applyProfiles();
   A.renderTabs(cfg.headerHidden); A.renderInputs();
-  paintAvatars(); paintDnd();
+  paintAvatars(); paintDnd(); A.paintClock();
   if (!A.overlay) startIntro();
   function applyRemoteSettings(remote) {
     var updated = false;
@@ -1328,7 +1357,7 @@
     });
     if (!updated) return;
     A.store('settings', cfg);
-    applyTheme(cfg.theme); paintAvatars(); paintDnd(); applyProfiles();
+    applyTheme(cfg.theme); paintAvatars(); paintDnd(); applyProfiles(); A.paintClock();
     if (S.mode !== 'ccmove') applyCc();
     A.renderTabs(cfg.headerHidden); A.renderInputs();
     if (S.view === 'apps') A.renderAppGrid();
