@@ -298,6 +298,8 @@
       placeGlass();
     } catch (e) { document.body.classList.remove('bakedGlass'); }   // a wallpaper without CORS: live blur stays
   }
+  // Liquid Glass pop-ups that show the blurred wallpaper (themes.css, "one material everywhere").
+  var GLASS_SURFACES = '#layers .glassbg, #layers .panel, #layers .dialog, #layers .settingsCard, #layers .recentsCard, #layers .shelf';
   // Lines each surface's piece of the blurred wallpaper up with what is behind it (positions at rest, not mid-animation)
   function glassAt(el, x, y) { if (el) el.style.backgroundPosition = '0 0, ' + (-Math.round(x)) + 'px ' + (-Math.round(y)) + 'px'; }
   function placeGlass() {
@@ -308,8 +310,10 @@
     });
     var cc = $('cc');                                 // fixed place on the right; read without its slide-in transform
     glassAt(cc, 1920 - 28 - cc.offsetWidth, 28);
+    var menu = $('menu');
+    if (menu && !menu.classList.contains('hidden')) glassAt(menu, menu.offsetLeft, menu.offsetTop);
     // pop-up cards may still be on their way in: line up with where they come to rest, not where they are now
-    all('#layers .glassbg').forEach(function (el) {
+    all(GLASS_SURFACES).forEach(function (el) {
       var r = el.getBoundingClientRect(), x = r.left, y = r.top;
       try {
         var t = getComputedStyle(el).transform;
@@ -973,12 +977,12 @@
     L.prev = S.focus;
     S.layers.push(L);
     if (L.instant) {                       // no slide (Recently opened straight after coming from another app)
-      $('layers').appendChild(L.el);
+      $('layers').appendChild(L.el); if (glassURL) placeGlass();
       setFocus((L.first && L.el.querySelector(L.first)) || L.el.querySelector('.f'));
       return L;
     }
     L.el.classList.add('pre', 'entering');
-    $('layers').appendChild(L.el);
+    $('layers').appendChild(L.el); if (glassURL) placeGlass();
     setFocus((L.first && L.el.querySelector(L.first)) || L.el.querySelector('.f'));
     requestAnimationFrame(function () {
       requestAnimationFrame(function () {
@@ -1517,6 +1521,7 @@
     var y = r.top - h - 24; if (y < 24) y = Math.min(1080 - h - 24, r.bottom + 12);
     m.style.top = Math.round(y) + 'px';
     m.classList.remove('hidden');
+    if (glassURL) glassAt(m, parseFloat(m.style.left), parseFloat(m.style.top));
   }
   function paintMenu() { all('#menu .mi').forEach(function (el, i) { el.classList.toggle('sel', i === S.menuSel); }); }
   function closeMenu() { $('menu').classList.add('hidden'); if (S.mode === 'menu') S.mode = 'nav'; }
