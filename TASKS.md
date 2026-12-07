@@ -2,37 +2,39 @@
 
 Status: ✅ done and verified on the TV · 🟡 done in code, not deployed or not verified · 🔨 in progress · ⬜ not started · ⏸ deferred at the owner's request · ⛔ declined
 
-## Open tasks — consolidated 2026-12-07
+## Open tasks — consolidated 2026-12-07 (updated after 2.4.0)
 
 This is the active open list. It merges the duplicate open items from the older sections below, which remain as history.
-Items marked "Merged" were folded into the entry above them.
+Items marked "Merged" were folded into the entry above them. Details of the 2.4.0 work: the section below and
+[docs/verification/2.4.0.md](docs/verification/2.4.0.md).
 
 ### New from the owner
 
-- ⬜ **Rebuild the TV submenu from scratch.** Delete all current TV submenu code except its layout: the left rail, spotlight,
-  titled rows, title pages with episode cards, Search and Watchlist. Start new code on the same API (`https://watched.cx/tvui`
-  and aurorad `/watched-library`). Supersedes the "TV submenu overhaul" code work in 2.3.0. Merged: the C4 layout checks
-  for that overhaul.
-- 🔨 **Liquid Glass consistent across the whole launcher**, especially the input picker and the TV submenu, which look most off
-  in the tinted blue. Merged: "Apply Liquid Glass materials to input and PC surfaces" and "Check the final input/PC Liquid Glass screens".
-- ⬜ **Make the launcher load faster on restart and when the TV turns on, and work better.** Review all Aurora code for
-  improvements. Merged: "Load the launcher first", "Defer catalog preparation", "Measure a real restart and repeated physical
-  Home presses", and "Observe the boot path on a real TV restart".
-
-- ⬜ **Clock options on the home screen.** Add a launcher settings option to show another time zone and the temperature beside the
-  clock on the home screen. Add a matching option in Quick settings.
-- ⬜ **Smoother, faster animations,** starting with the Quick settings open and close (the same pattern applies to other panels).
-- ⬜ **Quick settings option for Liquid Glass TV settings.** Switch all TV settings screens to the Liquid Glass style, including
-  the TV settings screens themselves.
-- ⬜ **Always start on the launcher, never HDMI.** After a restart or when the TV turns on, Aurora must be in front, not an HDMI
-  input. Verify on the C4. Relates to the boot and restart item above.
+- 🟡 **Rebuild the TV submenu from scratch.** Done in 2.4.0 and deployed: new `app/tv-submenu.js` on the same layout and API;
+  the player moved unchanged to `app/watched-player.js`. Checked in desktop Chromium and the emulator. Open: the C4 check
+  of the new submenu (layout, search keyboard, title pages, Watchlist, Refresh) with the remote.
+- 🟡 **Liquid Glass consistent across the whole launcher**, especially the input picker and the TV submenu. Done in 2.4.0 and
+  deployed: one glass material, no blue tint. Open: look at the input picker, Quick Settings and the TV submenu on the C4.
+- 🟡 **Make the launcher load faster on restart and when the TV turns on, and work better; review the code.** Done in 2.4.0 and
+  deployed (startup and boot changes, review fixes; see 2.4.0). Open: measure a real restart and repeated Home presses on the C4.
+- 🟡 **Clock options on the home screen** (another time zone and the temperature) with a matching Quick Settings option. Done in
+  2.4.0 and deployed. Open: look at both clocks on the C4.
+- 🟡 **Smoother, faster animations,** starting with Quick Settings open and close. Done in 2.4.0 and deployed. Open: judge the
+  smoothness on the C4, in the launcher and in the overlay over HDMI.
+- 🟡 **Quick Settings option for Liquid Glass TV settings.** Done in 2.4.0 and deployed (off until switched on). The TV's own
+  Settings app is restyled through its design tokens; the mount was verified on the C4 in the background. Open: switch it on
+  and look at Aurora's settings and the TV's Settings app on the C4. The C4's Quick Settings app is Flutter and cannot be restyled.
+- 🟡 **Always start on the launcher, never HDMI.** Done in 2.4.0 and deployed. Open: one real restart and one wake from
+  standby on the C4 (`Aurora opened on boot over …` in `/tmp/aurorad.log`).
 
 ### Carried open tasks
 
-- 🔨 **Native PC player build, then install on the C4.** Build run 47860775765 result is not known. Install an artifact that
-  matches both patch hashes. Check the Stop question, Green key, Small subtitles, saved PC-only language choices and unchanged
-  Plex account preferences. Merged: the 2.2.0 native build and regression checks, and the 2.3.0 native build.
-- ⬜ **Release packaging:** finish native-source-matched packaging and run the GitHub release workflow after the final native build.
+- 🔨 **Native PC player on the C4.** Upstream checks now aligned with the Small default and local language notes. Build run
+  47904544820 succeeded and its hashes matched; rebuild 47912754176 and checks 47912760041 started after the last alignment.
+  The install is queued on the C4 (`/tmp/aurora-pcplayer/install-when-free.sh`, log `/tmp/aurora-pcplayer-install.log`)
+  because the PC player was in front. Then check the Stop question, Green key, Small subtitles, saved PC-only language
+  choices and unchanged Plex account preferences.
+- 🔨 **Release packaging:** the GitHub release workflow for v2.4.0 with the verified native build.
 - ⬜ **PC player on the C4:** PC resume with the real player (2.3.0), and a Dolby Vision Profile 8 title in the final player.
 - ⬜ **Streaming on the C4:** the TV submenu playback defaults with live streams, the resolution choices including both anime
   audio languages, and pointer and button seeking. Merged: the resolution-choice verification and the 2.3.0 physical checks.
@@ -45,8 +47,9 @@ Items marked "Merged" were folded into the entry above them.
   still reachable. The intermittent SSH hang is still not reproduced. Merged: the 2.2.0 idle item, the restart-idle item
   and the Round 2 screensaver deploy check.
 - ⬜ **Live subtitles:** recheck on the TV. The subtitle hosts returned HTTP 502 for every caption URL during the checks.
-- ⬜ **Emulator regression:** repeat the emulator tests with the last two backend guards (2.2.0).
-- ⬜ **Verify the completed version** in the emulator and on the TV, check for regressions, upload to GitHub and deploy.
+- ✅ **Emulator regression** with the last backend guards: 68/68 Node tests and the 2.4.0 emulator checks passed.
+- ✅ **Boot path on a real TV restart (remote hook):** after the owner's restart at about 20:19 UTC on 2026-12-07,
+  `[aurora boot] Started the remote button hook.` was logged at 20:20:15 and Home presses were accepted.
 - ⬜ **Privacy (Round 4):** decide about `ngfts.lge.com`, `homeprv.lge.com` and `rdl.lge.com`; check the consent write and
   service masks on the TV firmware; then decide on "Switch off everything that tracks me".
 
@@ -54,6 +57,25 @@ Items marked "Merged" were folded into the entry above them.
 
 - ⏸ Private GitHub TV credential and authenticated on-TV self-update: deferred at the owner's request.
 - ⛔ Live TV in the TV submenu: declined, since it needs a signed-in Watched account.
+
+## Aurora 2.4.0 — 2026-12-07
+
+Web packages and backend deployed to the LG C4 at 20:29 UTC with the PC player in front (it stayed). The C4 was used only for
+read-only checks and background actions. Evidence: [docs/verification/2.4.0.md](docs/verification/2.4.0.md).
+
+- 🟡 **TV submenu rebuilt** (`app/tv-submenu.js`): same layout and API, composited row and page motion, artwork loaded near the
+  screen, session copies of pages, titles and seasons, Home read behind the TV header. Player moved to `app/watched-player.js`.
+- 🟡 **Liquid Glass, one material** for every surface (themes.css, streaming.css; `placeGlass` lines up each surface).
+- 🟡 **Second clock and temperature** for Home and Quick Settings (21 cities; the fallback table matches Intl for 2026–2028).
+- 🟡 **Motion:** Quick Settings 0.22 s in / 0.17 s out; overlay drawer slides in once its window shows; panels and screens fade out.
+- 🟡 **Glass TV settings:** Quick Settings button and Launcher settings > Appearance; aurorad bind-mounts styled copies of the TV
+  settings app's stylesheets (`tv/tv-settings-glass.js`, 3 new tests). Emulator settings app shown in Liquid Glass; C4 mount
+  and unmount verified in the background.
+- 🟡 **Always start on Aurora** at a start or wake (`home.opensOnPower`, tested; `powerGuard` for an input that comes up late).
+- 🟡 **Startup:** no PC catalog unless chosen, TV header not gated on Watched, idle-time script loading, Privacy screen on
+  demand, boot privacy pass at lower CPU priority.
+- ✅ 68/68 Node tests on the emulator's Node v20.12.2; every changed file passed `node --check` and the shell scripts `sh -n`.
+- 🔨 **Native PC player:** checks aligned in `native/prepare-pc-player.py`; build verified; install queued on the C4.
 
 ## Aurora 2.3.0 — 2026-12-07
 
@@ -126,8 +148,8 @@ Evidence: [docs/verification/2.3.0.md](docs/verification/2.3.0.md). The C4 was n
 - ✅ Boot hardening: `init.d/aurora` now checks the hook after every TV start and restores lginputhook's boot script.
   `install.sh` runs the same check (`--inputhook`). 61/61 Node tests passed on the C4, including 5 new ones in
   `test/boot-inputhook.test.js`. Deployed; the installed boot script matches the source, and the deploy reported the hook as loaded.
-- ⬜ Observe the boot path on a real TV restart (`[aurora boot]` lines in `/tmp/aurorad.log`). Only the deploy path has run
-  on the TV so far.
+- ✅ Observed the boot path on a real TV restart: `[aurora boot] Started the remote button hook.` at 20:20:15 UTC on
+  2026-12-07, after the owner restarted the TV; Home presses were accepted from 20:20:42.
 
 ## Open tasks recorded before the requested upload and deployment — 2026-12-05
 

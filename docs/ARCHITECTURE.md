@@ -1,8 +1,53 @@
 # Architecture
 
+## 2.4.0 changes
+
+**TV submenu rebuilt (`app/tv-submenu.js`).** New code on the same layout and API replaces 2.3.0's `app/watched.js`. A shell
+holds the rail, the backdrop and a page stack (`browsePage` for Home, Movies, Shows and Anime; `titlePage`; `searchPage`;
+`watchlistPage`). `slider()` moves a row's track sideways and a page's column down with a composited `translate3d`
+transition (`.tvTrack`, `.tvColumn` in `streaming.css`), never `scrollTop`/`scrollLeft`. Cards keep their artwork in
+`data-src` until `wake()` loads the rows near the focus. `catalog` keeps one copy per page, title and season for the
+session (requests in flight are shared); a page seen before opens from its copy, and an older copy is read again behind
+it. The launcher calls `Aurora.tvPrefetch()` after start, so the first opening is instant. The library
+(`Aurora.tvLibrary`, stored format unchanged) and BACK (content → rail → Home → close; title page → previous page) work as in
+2.3.0. **Player:** moved unchanged to `app/watched-player.js` (`Aurora.watchedPlay`); `build.sh` packages both files into
+the launcher and the standalone Watched app.
+
+**Liquid Glass, one material (`themes.css`, `streaming.css`).** Every Liquid Glass surface (Quick Settings, panels, dialogs,
+settings cards, menus, notes, the input picker, the TV submenu theme) uses the dock's material: in the launcher the blurred
+wallpaper (`--glass-img`) under a neutral tint, which `placeGlass()` lines up for each surface as it opens
+(`GLASS_SURFACES`, the menu); over another app or HDMI a neutral graphite gradient. No live blur over video.
+
+**Second clock and temperature (`main.js`, `features.js`).** `clockZone`, `clockTemp` (Home time pill: `#tZone`, `#tTemp`) and
+`ccClockZone`, `ccTemp` (Quick Settings clock: `#ccZone`, `#ccTemp`). `CLOCK_ZONES` lists 21 cities; `zoneTime` uses Intl and
+falls back to a table with the EU, US, Israel, Sydney and Auckland summer-time rules. aurorad validates the zone names.
+
+**Motion.** Quick Settings slides in over 0.22 s and out over 0.17 s (`--ease-in`, `--ease-out`). In the overlay app the drawer
+is drawn closed first and slides in once the window shows (`whenShown`). Closed panels, dialogs, settings screens, recents,
+shelves and the TV submenu fade and slide out (`leave()`, `.leaving`); a reopened element cancels its removal.
+
+**Glass TV settings (`tv/tv-settings-glass.js`, `tv/tv-settings-glass.css`).** Setting `glassTvSettings`, switched from a Quick
+Settings button (`glassSettings`) or Launcher settings > Appearance. The launcher sets `body[data-settings-glass="on"]`, which
+gives Aurora's settings screens, panels and dialogs the Liquid Glass material in any theme. aurorad applies or removes the
+style on the TV's settings web apps when the setting changes and 20 s after a start: for each stylesheet the start page links,
+it writes a copy with the glass rules appended to `/media/developer/aurora/tv-settings-glass/` and bind-mounts it over the
+original; switching off unmounts. The app is closed only when it is not in front. The C4's `com.palm.app.settings` takes its
+colours from `:root` semantic tokens, which the rules override; Enact Sandstone builds use `--sand-*` variables and component
+names. The C4's Quick Settings app is Flutter and is not restyled.
+
+**Power-on (`tv/aurorad.js`, `tv/home.js`).** `home.opensOnPower` decides at a start or wake: Aurora replaces an input, Live TV,
+LG Home, an empty screen or the app left in front at power-off (`foregroundBeforeOff`); an app the power-on opened stays.
+`startOnLauncher: false` (Launcher settings > System) restores the old rule. After opening, `powerGuard` relaunches Aurora (twice
+at most, within 6 s) if an input takes the screen without a key press. The first try runs 200 ms after the power state
+turns Active, with eight retries.
+
+**Startup.** The PC catalog loads only for the previous PC appearance (decided after `DOMContentLoaded`). The TV header is enabled
+once its scripts load (`loadAsset`, in an idle callback 1.6 s after start). `privacy-ui.js` loads on first use. `init.d/aurora`
+runs the boot-time privacy pass with `nice -n 10`.
+
 ## 2.3.0 changes
 
-**TV submenu (`app/watched.js`, `app/streaming.css`, `watched/standalone.js`).** One shell holds the left rail, the spotlight
+**TV submenu (2.3.0's `app/watched.js`, replaced in 2.4.0 by `app/tv-submenu.js`; `app/streaming.css`, `watched/standalone.js`).** One shell holds the left rail, the spotlight
 and a view stack. Rail items open Home, Search, Movies, Shows, Anime, Watchlist, Refresh and Back. Views push onto the stack, so
 BACK pops one level: content → rail → Home → close. A title page remembers the page it came from and restores its focus.
 Home rows are titled. Up and Down move between rows; Left at a row's start opens the rail. The spotlight follows the focused
@@ -364,6 +409,8 @@ configured LAN gateway when that gateway is the active default. Direct connectiv
 |---|---|
 | `main.js` | home, apps, wallpapers, HDMI row, control center, focus, keys, the layer stack; exports `window.Aurora` |
 | `features.js` | themes, greeting, notifications, panels, sleep picker, profiles, recent apps, settings |
+| `tv-submenu.js` | the TV submenu (loaded with the TV header); `watched-player.js` its player |
+| `privacy-ui.js` | the Privacy & ads screen (loaded on first use) |
 | `media.js` | search, content shelf, Cinema Mode |
 | `style.css`, `themes.css` | base styles; pop-up screens and the Glass theme |
 

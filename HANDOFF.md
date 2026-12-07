@@ -1,46 +1,60 @@
 # Handoff: Aurora TV OS
 
-_Last updated 2026-12-07: Aurora 2.3.0 deployed to the C4 (web and backend); native PC player build running_
+_Last updated 2026-12-07 (late): Aurora 2.4.0 deployed to the C4 (web and backend); native PC player install queued_
 
 This file tells whoever picks this up next (a person or an AI session) where things stand.
 **Read [RULES.md](RULES.md) first.** For current status, see [TASKS.md](TASKS.md). For how the parts
 fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [README.md](README.md).
 
-## Start here (next session, 2026-12-07)
+## Start here (next session)
 
 **State of the LG C4 (`10.0.0.6`).**
-- The 2.3.0 launcher, Quick Settings overlay, Watched app and backend are deployed. Installed hashes match the build.
-  `release.json` reads 2.3.0 and `/watched-library` answers.
-- The native PC player is still the earlier diagnostic build (`com.aurora.pcplayer` 0.10.0). The 2.3.0 Stop question and
-  Green key are not on the TV yet.
-- The 2.3.0 changes were checked only in the webOS emulator (owner's instruction). Physical checks are listed in TASKS.md.
-- Home opens Aurora (`52e8b35`, deployed earlier).
-- The owner usually has HDMI 3 or the PC player on screen. Ask before launching anything or pressing keys (RULES.md 3).
+- The 2.4.0 launcher, Quick Settings overlay, Watched app and backend are deployed (20:29 UTC, 2026-12-07). Installed hashes
+  match the build; `release.json` reads 2.4.0. Evidence: `docs/verification/2.4.0.md`.
+- The native PC player is still the earlier diagnostic build (`com.aurora.pcplayer` 0.10.0) unless the queued install has
+  run: `/tmp/aurora-pcplayer/install-when-free.sh` installs the verified build once the PC player leaves the screen (checked
+  every 20 s for 6 hours). Read `/tmp/aurora-pcplayer-install.log` first. `/tmp` is cleared by a TV restart; if the log is
+  gone and the version is unchanged, install `dist/com.aurora.pcplayer_0.10.0_arm.ipk` (from the newest successful
+  `pc-player.yml` run whose hashes match) with `.\deploy.ps1` while the PC player is not in front.
+- Glass TV settings is off on the C4 (the owner switches it in Quick Settings). Start on Aurora at power-on is on by default.
+- 2.4.0 was checked in the emulator and desktop Chromium; on the C4 only by file hashes and background actions. The owner
+  had the PC player on screen. Physical checks are listed in TASKS.md (open list).
 
-**Git.** `9790b43` (2.3.0 code) is on GitHub `main`. The records pass after it is local only; nothing was committed or pushed
-by the records pass. Run `git status` and `git log --oneline -3` first. Push or open a PR only when the owner asks in chat (RULES.md 14).
+**Git.** Branch `aurora-2.4` holds the 2.4.0 work; see `git log --oneline -12`. Push or open a PR only when the owner asks in
+chat (RULES.md 14).
 
 **Next work, in order.**
-1. Native PC player build: GitHub Actions run 47860775765 (`.github/workflows/pc-player.yml`) was running when the records were
-   written; its result is not known. Check it with `gh run view 47860775765`. If it succeeded, download the artifact with
-   `gh run download 47860775765` into a new empty folder, and check that its hashes match the controls and integration patches.
-2. Install that IPK on the C4 only when the PC player is not in front (RULES.md 3 and 4). The deploy must not change what is on screen.
-3. Physical checks on the C4 (ask the owner before pressing or launching anything): the new TV submenu; playback defaults on a
-   live stream; the input picker's button-to-picker time; PC player resume with the real player; the native Stop question and
-   Green key after the install.
-4. Still open from earlier: the 2026-12-05 open tasks in TASKS.md (native build
-   checks, Dolby Vision, physical-TV checks), and one real TV restart to confirm the `[aurora boot]` remote-hook check
-   in `/tmp/aurorad.log`.
+1. Confirm the PC player install (log above), then check the Stop question, Green key, Small subtitles and PC-only language
+   choices with the owner.
+2. Physical checks on the C4 (ask the owner before pressing or launching anything): the rebuilt TV submenu, Liquid Glass
+   surfaces, both clocks, Quick Settings motion, Glass TV settings on, and one real restart plus one wake from standby for
+   Start on Aurora (`Aurora opened on boot over …` / `on wake over …` in `/tmp/aurorad.log`).
+3. The carried open tasks in TASKS.md.
 
 **Emulator (for checks that must not touch the TV).**
 - Start the VM: `"C:\Program Files\Oracle\VirtualBox\VBoxManage.exe" startvm aurora-ose-2.28 --type headless`.
 - SSH: `ssh -p 6622 root@127.0.0.1` (no password). Run `luna-send` there with stdin from `/dev/null`, or it prints nothing.
+- After a VM start the backend is not running: `sh /var/lib/webosbrew/init.d/aurora --boot` over SSH starts it.
 - WebAppMgr DevTools is on port 9998 once a developer app runs. `tools/cdp.js` drives a page (eval, keys, screenshots); run it
-  inside the emulator. `tools/measure-inputs.js` times the Input button.
+  inside the emulator. `tools/measure-inputs.js` times the Input button. Copy files out with `ssh … 'cat file' > file`
+  (the image has no sftp-server, so scp fails).
 - The emulator's VirtualBox image does not play HLS (MP4 only). Use local MP4 fixtures with a mocked catalog for playback checks.
-- Node tests run there on Node v20.12.2 (64 of 64 passed for 2.3.0). The emulator is for checks only, not for deployment.
+- Install there with the real `tv/install.sh`, leaving the ARM `com.aurora.pcplayer` IPK out of `dist/`, and with another app
+  (for example `bareapp`) in front. Node tests run there on Node v20.12.2 (68 of 68 passed for 2.4.0).
+- Desktop Chromium loop: tunnel the emulator's backend (`ssh -p 6622 -L 7777:127.0.0.1:7777 -N root@127.0.0.1`), serve `app/`
+  on `http://127.0.0.1:8765` (`.claude/launch.json`: `aurora-app`) with the emulator's `app-local.js` copied into `app/` for the
+  test only (gitignored; remove it before `build.sh`, which packages `app/`).
 
 ## Where things stand (latest first)
+
+* **2026-12-07: Aurora 2.4.0 deployed to the C4 (web packages and backend).** The TV submenu is rebuilt on the same layout
+  and API (`app/tv-submenu.js`; the player moved unchanged to `app/watched-player.js`). Every Liquid Glass surface uses the
+  dock's glass material. Home and Quick Settings can show a second clock and the temperature. Quick Settings and panels open
+  and close faster, and the overlay drawer slides in over HDMI. Glass TV settings restyles Aurora's settings and the TV's own
+  Settings app (bind mounts, off by default). Aurora comes to the front at a start or wake instead of the last input. The
+  launcher starts with less work. The native PC player's checks are aligned with its Small default; its verified build is
+  queued for install on the C4. A real TV restart (by the owner, about 20:19 UTC) confirmed the boot hook check. Evidence:
+  `docs/verification/2.4.0.md`.
 
 * **2026-12-07: Aurora 2.3.0 deployed to the C4 (web packages and backend).** Covers the TV submenu overhaul (Watched TV layout,
   Watchlist, Continue watching, Refresh, `watched-library.json`), TV submenu playback defaults, the faster input picker and
