@@ -21,8 +21,9 @@ fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [R
 - 2.4.0 was checked in the emulator and desktop Chromium; on the C4 only by file hashes and background actions. The owner
   had the PC player on screen. Physical checks are listed in TASKS.md (open list).
 
-**Git.** Branch `aurora-2.4` holds the 2.4.0 work; see `git log --oneline -12`. Push or open a PR only when the owner asks in
-chat (RULES.md 14).
+**Git.** The 2.4.0 work is on GitHub `main` (fast-forwarded from branch `aurora-2.4`) with tag `v2.4.0`; the release workflow
+published the private release `Aurora 2.4.0` with the PC player build. Run `git status` and `git log --oneline -3` first.
+Push or open a PR only when the owner asks in chat (RULES.md 14).
 
 **Next work, in order.**
 1. Confirm the PC player install (log above), then check the Stop question, Green key, Small subtitles and PC-only language
