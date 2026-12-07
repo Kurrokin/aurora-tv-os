@@ -18,22 +18,24 @@ body {
   --stream-card: 204px;
   --stream-hero-radius: 30px;
 }
+/* Liquid Glass: the launcher's own material (themes.css). The page lies on the blurred wallpaper (--glass-img, baked by
+   main.js) under a neutral scrim; the standalone app, which has no wallpaper, uses neutral graphite. No blue tint. */
 body[data-streaming-theme="glass"] {
-  --stream-bg: #152239;
-  --tv-bg-rgb: 21, 34, 57;
-  --stream-page: radial-gradient(ellipse at 15% -12%, #36748c 0%, transparent 53%),
-    radial-gradient(ellipse at 100% 75%, #47366c 0%, transparent 54%), #111b30;
-  --stream-hero: #14243a;
-  --stream-veil: rgba(21, 35, 57, .76);
-  --stream-panel: linear-gradient(146deg, #425f82f0, #1b2945f5 63%, #2d294bf7);
-  --stream-frost: linear-gradient(150deg, #567fa2bd, #1c2f4ce5 60%, #30274bdd);
-  --stream-header: linear-gradient(100deg, #273e57f1, #202844f1 56%, #303358f4);
-  --stream-muted: #d3e2f6;
-  --stream-accent: #e1f7ff;
-  --stream-accent-ink: #112e46;
-  --stream-line: #d5edff63;
-  --stream-action: #ddeeff24;
-  --stream-focus: #f4faff;
+  --stream-bg: #191c24;
+  --tv-bg-rgb: 22, 24, 32;
+  --stream-page: linear-gradient(rgba(18, 20, 28, .58), rgba(18, 20, 28, .70)), var(--glass-img, none) center / cover no-repeat,
+    radial-gradient(ellipse at 18% -10%, #3b4151 0%, transparent 55%), #191c24;
+  --stream-hero: #1d2029;
+  --stream-veil: rgba(22, 24, 32, .74);
+  --stream-panel: linear-gradient(155deg, rgba(96, 102, 118, .66), rgba(40, 44, 56, .82) 62%, rgba(32, 35, 46, .86));
+  --stream-frost: linear-gradient(155deg, rgba(96, 102, 118, .62), rgba(40, 44, 56, .80) 62%, rgba(32, 35, 46, .84));
+  --stream-header: linear-gradient(100deg, rgba(70, 76, 92, .80), rgba(36, 40, 52, .86));
+  --stream-muted: #d9dde6;
+  --stream-accent: #ffffff;
+  --stream-accent-ink: #10131c;
+  --stream-line: rgba(255, 255, 255, .24);
+  --stream-action: rgba(255, 255, 255, .13);
+  --stream-focus: #ffffff;
   --stream-radius: 32px;
   --stream-hero-radius: 38px;
 }
@@ -565,10 +567,47 @@ body[data-streaming-theme="glass"] #layers .watchedOptions {
   background: var(--stream-frost);
   box-shadow: inset 0 1px #edf8ff5c, 0 16px 50px #05102575;
 }
+body[data-streaming-theme="glass"] #layers .watchedPlayer .pBar,
 body[data-streaming-theme="glass"] #layers .watchedOptions {
-  backdrop-filter: blur(14px) saturate(1.24); -webkit-backdrop-filter: blur(14px) saturate(1.24);
+  border-color: rgba(255, 255, 255, .24);
+  box-shadow: inset 0 1px rgba(255, 255, 255, .30), 0 16px 50px rgba(0, 0, 0, .36);
 }
-body[data-streaming-theme="glass"] .tvRail { backdrop-filter: none; }
+/* The TV submenu in Liquid Glass: scrims over the wallpaper instead of solid page colour, a glass rail, clear buttons
+   with a white focus, and hairline edges, as on the launcher's dock and Quick Settings. */
+body[data-streaming-theme="glass"] .tvBackdropShade {
+  background:
+    linear-gradient(90deg, rgba(18, 20, 28, .80) 18%, rgba(18, 20, 28, .46) 44%, transparent 72%),
+    linear-gradient(0deg, rgba(18, 20, 28, .84) 14%, rgba(18, 20, 28, .40) 40%, transparent 62%);
+}
+body[data-streaming-theme="glass"] #layers .tvShell { background: #191c24; }
+body[data-streaming-theme="glass"] .tvRail {
+  background: linear-gradient(90deg, rgba(255, 255, 255, .10), rgba(255, 255, 255, .04));
+  box-shadow: inset -1px 0 rgba(255, 255, 255, .12);
+  backdrop-filter: none;
+}
+body[data-streaming-theme="glass"] .tvShell.tvRailOpen .tvRail {
+  background: linear-gradient(155deg, rgba(86, 92, 108, .90), rgba(36, 40, 52, .94));
+  box-shadow: inset -1px 0 rgba(255, 255, 255, .22), 18px 0 48px rgba(0, 0, 0, .30);
+}
+body[data-streaming-theme="glass"] #layers .tvRailItem.focus { color: #10131c; background: rgba(255, 255, 255, .94); }
+body[data-streaming-theme="glass"] #layers .tvShell .tvBtn {
+  background: rgba(255, 255, 255, .14);
+  box-shadow: inset 0 1px rgba(255, 255, 255, .22), inset 0 0 0 1px rgba(255, 255, 255, .10);
+}
+body[data-streaming-theme="glass"] #layers .tvShell .tvBtn.tvPrimary { background: rgba(255, 255, 255, .86); color: #10131c; }
+body[data-streaming-theme="glass"] #layers .tvShell .tvBtn.focus { background: #fff; color: #10131c; box-shadow: 0 8px 26px rgba(0, 0, 0, .34); }
+body[data-streaming-theme="glass"] #layers .tvCard,
+body[data-streaming-theme="glass"] .tvWideArt { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16); }
+body[data-streaming-theme="glass"] #layers .tvPill,
+body[data-streaming-theme="glass"] #layers .tvKey,
+body[data-streaming-theme="glass"] #layers .tvSearchField {
+  background: rgba(255, 255, 255, .12); box-shadow: inset 0 1px rgba(255, 255, 255, .18);
+}
+body[data-streaming-theme="glass"] #layers .tvPill.focus,
+body[data-streaming-theme="glass"] #layers .tvKey.focus { background: #fff; color: #10131c; }
+body[data-streaming-theme="glass"] .tvKicker,
+body[data-streaming-theme="glass"] .tvWideKicker { color: rgba(255, 255, 255, .78); }
+body[data-streaming-theme="glass"] .tvProgressFill { background: #fff; }
 body[data-streaming-theme="cinema"] .tvTitleText { font-weight: 840; letter-spacing: -.045em; }
 @media (prefers-reduced-motion: reduce) {
   #layers .streamSurface, #layers .streamSurface .pBar, .tvShell *, .tvBackdropImg, .tvTrack, .tvColumn { transition: none !important; }

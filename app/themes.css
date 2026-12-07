@@ -363,64 +363,88 @@ body.noProfiles #timePill { padding: 0 24px; }
 .inputPicker[data-picker-theme="glass"][data-picker-size="large"] { width: 650px; height: 635px; }
 .inputPicker[data-picker-theme="glass"] .row { min-height: 64px; }
 
-/* Overall Liquid Glass. Compact surfaces get the blur; fullscreen screens use the same tint without
-   compositing a full-screen blur over the video or launcher wallpaper. */
+/* ============================================================ Liquid Glass: one material everywhere (2.4.0)
+   Every Liquid Glass surface is the same material as Quick Settings and the dock: in the launcher, the blurred
+   wallpaper (main.js bakeGlass: --glass-img, lined up by placeGlass) under a neutral tint; over another app or
+   HDMI (the overlay app, or before the wallpaper is baked) a neutral graphite glass. No blue tint, no live blur over
+   video: the TV composites video on its own plane, which a backdrop-filter cannot read. */
 body[data-overall-theme="glass"] {
-  --liquid-edge: rgba(220,238,255,.31);
-  --liquid-surface: linear-gradient(150deg, rgba(75,98,135,.91), rgba(21,30,53,.96) 57%, rgba(30,37,71,.94));
-  --liquid-leaf: linear-gradient(150deg, rgba(204,229,255,.18), rgba(194,205,255,.08));
-  --liquid-depth: inset 0 1px rgba(240,249,255,.28), inset 0 -1px rgba(14,27,53,.26), 0 18px 50px rgba(3,9,28,.36);
-  --liquid-screen: radial-gradient(ellipse at 16% 7%, #294a72 0%, transparent 55%),
-    radial-gradient(ellipse at 92% 94%, #393162 0%, transparent 58%), #101b30;
+  --glass-tint: rgba(36, 40, 52, .40);
+  --liquid-edge: rgba(255, 255, 255, .24);
+  --liquid-plain: linear-gradient(155deg, rgba(96, 102, 118, .66), rgba(40, 44, 56, .80) 62%, rgba(32, 35, 46, .84));
+  --liquid-depth: inset 0 1px rgba(255, 255, 255, .30), inset 0 -1px rgba(0, 0, 0, .16), 0 18px 48px rgba(0, 0, 0, .30);
+  --liquid-leaf: rgba(255, 255, 255, .13);
+  --liquid-leaf-on: rgba(255, 255, 255, .26);
+  --liquid-scrim: rgba(18, 20, 28, .56);
 }
-body[data-overall-theme="glass"] .settings.full,
-body[data-overall-theme="glass"] .settingsCard,
-body[data-overall-theme="glass"] .panel:not(.inputPicker),
+body[data-overall-theme="glass"] #cc,
+body[data-overall-theme="glass"] .panel,
 body[data-overall-theme="glass"] .dialog,
+body[data-overall-theme="glass"] .settingsCard,
 body[data-overall-theme="glass"] .recentsCard,
 body[data-overall-theme="glass"] .shelf,
 body[data-overall-theme="glass"] #menu,
-.inputPicker[data-picker-theme="glass"] {
-  border: 1px solid var(--liquid-edge, rgba(214,237,255,.32));
-  background: var(--liquid-surface, linear-gradient(150deg, rgba(70,105,145,.91), rgba(23,33,55,.95) 65%, rgba(40,47,77,.94)));
-  box-shadow: var(--liquid-depth, inset 0 1px rgba(240,249,255,.28), 0 18px 50px rgba(3,9,28,.4));
+body[data-overall-theme="glass"] .note,
+.inputPicker.liquidMaterial {
+  border: 1px solid var(--liquid-edge, rgba(255, 255, 255, .24));
+  background: var(--liquid-plain, linear-gradient(155deg, rgba(96, 102, 118, .66), rgba(40, 44, 56, .80) 62%, rgba(32, 35, 46, .84)));
+  box-shadow: var(--liquid-depth, inset 0 1px rgba(255, 255, 255, .30), 0 18px 48px rgba(0, 0, 0, .30));
+  backdrop-filter: none; -webkit-backdrop-filter: none;
 }
-body[data-overall-theme="glass"] .panel:not(.inputPicker),
-body[data-overall-theme="glass"] .dialog,
-body[data-overall-theme="glass"] .shelf,
-.inputPicker[data-picker-theme="glass"] { backdrop-filter: blur(12px) saturate(1.32); -webkit-backdrop-filter: blur(12px) saturate(1.32); }
-html.overlay body[data-overall-theme="glass"] #cc {
-  background: var(--liquid-surface) !important;
-  border-color: var(--liquid-edge); box-shadow: var(--liquid-depth);
+/* In the launcher, the same surfaces show the blurred wallpaper behind them, like the dock and Quick Settings. */
+body.bakedGlass[data-overall-theme="glass"] #cc,
+body.bakedGlass[data-overall-theme="glass"] #layers .panel,
+body.bakedGlass[data-overall-theme="glass"] #layers .dialog,
+body.bakedGlass[data-overall-theme="glass"] #layers .settingsCard,
+body.bakedGlass[data-overall-theme="glass"] #layers .recentsCard,
+body.bakedGlass[data-overall-theme="glass"] #layers .shelf,
+body.bakedGlass[data-overall-theme="glass"] #menu,
+body.bakedGlass #layers .inputPicker.liquidMaterial {
+  background-color: transparent;
+  background-image: linear-gradient(var(--glass-tint), var(--glass-tint)), var(--glass-img);
+  background-size: 100% 100%, 1920px 1080px; background-repeat: no-repeat;
 }
-body[data-overall-theme="glass"] #cc,
-body[data-overall-theme="glass"] .settingsCard { border-color: var(--liquid-edge); }
-body[data-overall-theme="glass"].bakedGlass #cc { --glass-tint: rgba(55,75,111,.57); }
+html.overlay body[data-overall-theme="glass"] #cc { background: var(--liquid-plain) !important; }
+/* Fullscreen screens (settings, recents) lie on the blurred wallpaper under a neutral scrim. */
+body[data-overall-theme="glass"] #layers > .full:not(.streamSurface):not(.cinemaMode):not(.plexPlayer) {
+  background: linear-gradient(var(--liquid-scrim), var(--liquid-scrim)), var(--glass-img, none) center / 1920px 1080px no-repeat, #1b1e27;
+}
+html.overlay body[data-overall-theme="glass"] #layers > .full:not(.streamSurface):not(.cinemaMode):not(.plexPlayer) {
+  background: rgba(22, 24, 32, .86);
+}
+body[data-overall-theme="glass"] .backdrop { background: rgba(10, 12, 18, .42); }
+/* Rows, buttons and tiles inside: clear leaves; the focused one turns white, as in Quick Settings. */
 body[data-overall-theme="glass"] .row,
 body[data-overall-theme="glass"] .btn,
 body[data-overall-theme="glass"] .key,
 body[data-overall-theme="glass"] .pillBtn,
 body[data-overall-theme="glass"] .choice,
 body[data-overall-theme="glass"] .ccGrid .tile,
+body[data-overall-theme="glass"] .cbtn,
+body[data-overall-theme="glass"] .slider,
 body[data-overall-theme="glass"] .hdmi,
-.inputPicker[data-picker-theme="glass"] .row {
-  background: var(--liquid-leaf, linear-gradient(155deg, rgba(218,236,255,.19), rgba(197,220,255,.08)));
-  box-shadow: inset 0 1px rgba(234,246,255,.18);
+.inputPicker.liquidMaterial .row {
+  background: var(--liquid-leaf, rgba(255, 255, 255, .13));
+  box-shadow: inset 0 1px rgba(255, 255, 255, .16);
 }
+body[data-overall-theme="glass"] .hdmi { border-color: var(--liquid-edge); }
 body[data-overall-theme="glass"] .ccGrid .tile.on,
-body[data-overall-theme="glass"] .pillBtn.on { background: rgba(101,164,244,.31); }
+body[data-overall-theme="glass"] .pillBtn.on,
+body[data-overall-theme="glass"] .btn.primary { background: var(--liquid-leaf-on); }
 body[data-overall-theme="glass"] .row.focus,
 body[data-overall-theme="glass"] .btn.focus,
 body[data-overall-theme="glass"] .key.focus,
 body[data-overall-theme="glass"] .pillBtn.focus,
 body[data-overall-theme="glass"] .choice.focus,
 body[data-overall-theme="glass"] .ccGrid .tile.focus,
+body[data-overall-theme="glass"] .cbtn.focus,
+body[data-overall-theme="glass"] .slider.focus,
 body[data-overall-theme="glass"] .hdmi.focus,
-.inputPicker[data-picker-theme="glass"] .row.focus {
-  color: #0f2339; background: #e5f3ff; box-shadow: 0 0 0 2px #f3faff, 0 8px 22px #091c354f;
+.inputPicker.liquidMaterial .row.focus {
+  color: #10131c; background: rgba(255, 255, 255, .94); box-shadow: 0 8px 22px rgba(0, 0, 0, .26);
 }
-body[data-overall-theme="glass"] .inputPicker[data-picker-theme="regular"] .row:not(.focus),
-body[data-overall-theme="glass"] .inputPicker[data-picker-theme="aurora"] .row:not(.focus) { background: var(--soft); box-shadow: none; }
+body[data-overall-theme="glass"] .settingsIcon { color: rgba(255, 255, 255, .86); }
+body[data-overall-theme="glass"] .settings .row.focus .settingsIcon { color: #10131c; }
 body[data-overall-theme="glass"] .poster .pPic,
 body[data-overall-theme="glass"] .wall .thumb { border-radius: 24px; border: 1px solid var(--liquid-edge); }
 body[data-overall-theme="glass"] .pSettings { border-radius: 28px; }
@@ -429,15 +453,5 @@ body[data-overall-theme="glass"] .pSettings { border-radius: 28px; }
   body[data-overall-theme="glass"] .view.enter { transition: none; animation: none; }
 }
 
-/* Material changes only. Keep the selected picker and PC catalog geometry. */
+/* The input picker keeps its chosen geometry; its material follows the picker theme above. */
 #tabs .loadingTab { opacity: .38; filter: grayscale(1); cursor: progress; }
-#layers .inputPicker.liquidMaterial {
-  border: 1px solid var(--liquid-edge, rgba(214,237,255,.32));
-  background: var(--liquid-surface, linear-gradient(150deg,rgba(70,105,145,.88),rgba(23,33,55,.94) 65%,rgba(40,47,77,.92)));
-  box-shadow: var(--liquid-depth, inset 0 1px rgba(240,249,255,.28),0 18px 50px rgba(3,9,28,.4));
-  backdrop-filter: blur(12px) saturate(1.32); -webkit-backdrop-filter: blur(12px) saturate(1.32);
-}
-#layers .inputPicker.liquidMaterial .row:not(.focus) {
-  background: var(--liquid-leaf, linear-gradient(155deg,rgba(218,236,255,.19),rgba(197,220,255,.08)));
-  box-shadow: inset 0 1px rgba(234,246,255,.18);
-}
