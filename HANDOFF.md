@@ -1,36 +1,52 @@
 # Handoff: Aurora TV OS
 
-_Last updated 2026-12-07: three new owner tasks recorded, handoff readied for a new session_
+_Last updated 2026-12-07: Aurora 2.3.0 deployed to the C4 (web and backend); native PC player build running_
 
 This file tells whoever picks this up next (a person or an AI session) where things stand.
 **Read [RULES.md](RULES.md) first.** For current status, see [TASKS.md](TASKS.md). For how the parts
 fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [README.md](README.md).
 
-## Start here (new session, 2026-12-07)
+## Start here (next session, 2026-12-07)
 
-**State.**
-- The LG C4 (`10.0.0.6`) runs the 2.2.0 launcher, overlay, Watched app and backend, plus the new remote-hook boot check.
-- The diagnostic native PC player (`com.aurora.pcplayer` 0.10.0) is installed.
-- Home opens Aurora again.
+**State of the LG C4 (`10.0.0.6`).**
+- The 2.3.0 launcher, Quick Settings overlay, Watched app and backend are deployed. Installed hashes match the build.
+  `release.json` reads 2.3.0 and `/watched-library` answers.
+- The native PC player is still the earlier diagnostic build (`com.aurora.pcplayer` 0.10.0). The 2.3.0 Stop question and
+  Green key are not on the TV yet.
+- The 2.3.0 changes were checked only in the webOS emulator (owner's instruction). Physical checks are listed in TASKS.md.
+- Home opens Aurora (`52e8b35`, deployed earlier).
 - The owner usually has HDMI 3 or the PC player on screen. Ask before launching anything or pressing keys (RULES.md 3).
 
-**Git.** The Home fix (`52e8b35`) and the commit that records these tasks are local only; neither was pushed to GitHub.
-Run `git status` and `git log --oneline -3` first, and push only when the owner asks (RULES.md 14).
-Use the `git-sync` agent for any pull or push, and the `documenter` agent for the records pass after each round (RULES.md 13, 14).
-Both agents are harness agents, not files in this repo, so they exist only where Claude Code's agent list includes them.
+**Git.** `9790b43` (2.3.0 code) is on GitHub `main`. The records pass after it is local only; nothing was committed or pushed
+by the records pass. Run `git status` and `git log --oneline -3` first. Push or open a PR only when the owner asks in chat (RULES.md 14).
 
-**Next work.** The owner recorded three tasks on 2026-12-07 and asked that they not be started in that session. Wait for the owner
-to say which to start. Details, code pointers and open questions are at the top of [TASKS.md](TASKS.md):
-1. **TV submenu overhaul:** the launcher TV tab and the standalone Watched app get the same layout and features as the site,
-   plus a refresh button. "The site" is probably `https://watched.cx/tvui`; confirm with the owner.
-2. **Faster input screen:** the HDMI picker should show inputs with less delay. Measure the current delay first.
-3. **TV submenu playback defaults:** highest resolution, English audio when available, and subtitles on at 50% size by default.
+**Next work, in order.**
+1. Native PC player build: GitHub Actions run 47860775765 (`.github/workflows/pc-player.yml`) was running when the records were
+   written; its result is not known. Check it with `gh run view 47860775765`. If it succeeded, download the artifact with
+   `gh run download 47860775765` into a new empty folder, and check that its hashes match the controls and integration patches.
+2. Install that IPK on the C4 only when the PC player is not in front (RULES.md 3 and 4). The deploy must not change what is on screen.
+3. Physical checks on the C4 (ask the owner before pressing or launching anything): the new TV submenu; playback defaults on a
+   live stream; the input picker's button-to-picker time; PC player resume with the real player; the native Stop question and
+   Green key after the install.
+4. Still open from earlier: the 2026-12-05 open tasks in TASKS.md (native build
+   checks, Dolby Vision, physical-TV checks), and one real TV restart to confirm the `[aurora boot]` remote-hook check
+   in `/tmp/aurorad.log`.
 
-**Still open from earlier.**
-- The 2.2.0 batch items at the top of TASKS.md (final native PC player build, Dolby Vision, physical-TV checks).
-- One real TV restart to confirm the `[aurora boot]` remote-hook check in `/tmp/aurorad.log`.
+**Emulator (for checks that must not touch the TV).**
+- Start the VM: `"C:\Program Files\Oracle\VirtualBox\VBoxManage.exe" startvm aurora-ose-2.28 --type headless`.
+- SSH: `ssh -p 6622 root@127.0.0.1` (no password). Run `luna-send` there with stdin from `/dev/null`, or it prints nothing.
+- WebAppMgr DevTools is on port 9998 once a developer app runs. `tools/cdp.js` drives a page (eval, keys, screenshots); run it
+  inside the emulator. `tools/measure-inputs.js` times the Input button.
+- The emulator's VirtualBox image does not play HLS (MP4 only). Use local MP4 fixtures with a mocked catalog for playback checks.
+- Node tests run there on Node v20.12.2 (64 of 64 passed for 2.3.0). The emulator is for checks only, not for deployment.
 
 ## Where things stand (latest first)
+
+* **2026-12-07: Aurora 2.3.0 deployed to the C4 (web packages and backend).** Covers the TV submenu overhaul (Watched TV layout,
+  Watchlist, Continue watching, Refresh, `watched-library.json`), TV submenu playback defaults, the faster input picker and
+  PC player resume (launch parameters). Verified only in the webOS OSE 2.28.0 emulator; 64/64 Node tests passed there.
+  The native PC player with the Stop question and Green key is in build (run 47860775765) and is not installed yet.
+  Evidence: `docs/verification/2.3.0.md`.
 
 * **2026-12-07: Home stopped opening Aurora, now fixed.** lginputhook's own boot script deletes itself when its first
   `start` call fails during a TV start. The hook then stays unloaded and Home goes nowhere, because LG Home is blocked.

@@ -2,40 +2,66 @@
 
 Status: ✅ done and verified on the TV · 🟡 done in code, not deployed or not verified · 🔨 in progress · ⬜ not started · ⏸ deferred at the owner's request · ⛔ declined
 
-## New tasks from the owner — 2026-12-07 (recorded only, not started)
+## Aurora 2.3.0 — 2026-12-07
 
-The owner asked to record these and not to work on them in that session. Each one is for a later session.
+Web packages and backend are deployed to the LG C4. All checks ran only in the webOS OSE 2.28.0 emulator, as the owner asked.
+Evidence: [docs/verification/2.3.0.md](docs/verification/2.3.0.md). The C4 was not used for checks.
 
-- ⬜ **TV submenu overhaul.** Give the TV submenu, in both the launcher's TV tab (**Watched in Aurora**) and the standalone Watched
-  app (`com.aurora.watched`), the same layout and features as the site. Add a **refresh** button.
-  - "The site" is most likely the Watched TV website that **Browser** mode opens: `https://watched.cx/tvui` (`app/main.js:845`).
-    Confirm this with the owner before starting.
-  - Code: `app/watched.js`, `app/streaming.css`, `app/streaming-motion.js`, `watched/` (standalone app), `tv/watched.js`
-    (backend). Keep the existing streaming themes, remote/pointer focus, seeking, Green and Back behaviour.
-  - Open: which site features count as in scope. Account sync and live TV are currently outside the webOS port (README).
-    The refresh button's exact scope (catalog only, or catalog plus the open title) also still needs deciding.
-- ⬜ **Faster input screen.** Make the input screen (the HDMI picker opened by the remote's Input button and
-  **Quick Settings → Inputs**) show the HDMI inputs with less delay.
-  - Code: the `inputs` overlay in `com.aurora.cc` (`tvctl.sh inputs`), `GET /inputs` in `tv/aurorad.js`
-    (EIM HDMI status), and the input picker in `app/`. Related existing item: "Poll the open input picker" (🟡, below).
-  - Measure the current delay on the TV first, from button press to inputs shown. Ask before pressing anything on the TV (RULES.md 3).
-- ⬜ **TV submenu playback defaults.** Always default to the highest available resolution and the English soundtrack when the
-  stream has one. Subtitles should be on by default at 50% size.
-  - Code: `app/watched.js`. Today the player starts with subtitles off (`captionId = ''`) at `captionSize = 100`; the size list
-    already has 50% (`app/watched.js:299`, `:643`). Quality choices come from the advertised HLS renditions.
-    Audio renditions come from `tv/watched-hls.js`.
-  - Open: when English audio is missing, which track wins (stream default, or Japanese for anime)? When several subtitle
-    tracks exist, which one is turned on (English first)? Do the defaults apply only to the TV submenu, not the PC player?
-    (The PC player keeps its own Small subtitle default.)
+- 🟡 **Deployed, verified in the emulator only.** TV submenu overhaul, TV submenu playback defaults, faster input picker and
+  PC player resume. Installed hashes match the build; `release.json` reads 2.3.0; `/watched-library` answers.
+- ✅ Node tests: 64 of 64 passed on the emulator's Node v20.12.2, including the new `test/watched-library.test.js`. Not run on the C4.
+- 🔨 **Native PC player build** (Stop question and Green key): build running (run 47860775765). Its result is not known yet.
+  The native IPK is not installed; the C4 still has the earlier diagnostic native build.
+- ⬜ **Physical checks on the C4** (not done; the owner asked for emulator checks only): the new TV submenu layout, search keyboard,
+  title pages, Watchlist and Refresh; playback defaults with live streams; input picker button-to-picker time; PC player resume
+  with the real player; the native build's install, Stop question and Green key.
+- ⬜ **Live subtitles:** the subtitle hosts returned HTTP 502 for every caption URL during the checks (upstream). Recheck on the TV.
+
+## New tasks from the owner — 2026-12-07
+
+- 🟡 **TV submenu overhaul.** Done in code and deployed. Verified in the webOS emulator; not exercised on the C4.
+  - "The site" is `https://watched.cx/tvui`. The TV submenu follows its layout: a left rail (Home, Search, Movies, Shows, Anime,
+    Watchlist, Refresh, Back) that widens with labels when focused; a spotlight over the focused title's backdrop (kicker, title
+    logo or name, facts, 3-line overview, Play or Resume, More info, Watchlist); titled rows, with rank numbers on Top 10 rows;
+    title pages with season pills, episode cards (stills, runtime, progress, Watched) and More like this; Search with an on-screen
+    a–z/0–9 keyboard and typed keys, results as you type, and "Popular right now" when empty; a Watchlist page; Continue watching on Home.
+  - Refresh reloads the current page past the backend's 5-minute catalog cache and re-syncs the library. Focus stays on Refresh.
+  - BACK: from content goes to the rail, from the rail to Home, from Home closes. A title page returns to the page it came from.
+  - Decided: live TV is not included. On the site it needs a signed-in Watched account (device code), which the webOS port does not have.
+    Streaming themes, remote and pointer focus, seeking, Green and Back in the player are kept.
+  - Library: the watchlist and resume positions are stored by `tv/watched-library.js` and aurorad `GET/POST /watched-library` in
+    `/media/developer/aurora/watched-library.json` (newer copy wins). Both apps also keep a local copy.
+  - Code: `app/watched.js`, `app/streaming.css`, `watched/standalone.js`, `tv/watched.js`, `tv/watched-library.js`.
+- 🟡 **Faster input screen.** Done in code and deployed. Cause: the picker's first read waited for its 1.5 s poll while webOS was still
+  showing the overlay, and the overlay did not use the cached list. Fixed in `app/features.js` (first read immediately),
+  `app/main.js` (overlay shows the last known list) and `tv/aurorad.js` (the Input button starts the EIM read early; the result is
+  reused for 0.8 s). Emulator: inputs shown after 1.6–1.8 s before, 0.12–0.21 s after (0.12 s without the cache).
+  Button-to-picker time on the C4 is not measured.
+- 🟡 **TV submenu playback defaults.** Done in `app/watched.js` and deployed, for the TV submenu player only. The PC player keeps its
+  own Small subtitle default.
+  - Quality: highest resolution first (fixed renditions ranked by height; Auto and unlabelled sources as fallbacks). The existing
+    stall fallback still steps down.
+  - Audio: the English rendition when the stream has one (also an in-band English track); otherwise the stream default.
+  - Subtitles: on by default. English non-forced tracks first (up to three tried quietly), otherwise the first track, at 50% size.
+  - Choices made in the player menu win for that playback.
 
 ## New tasks from the owner — 2026-12-07 (second batch)
 
-- ⬜ **PC player exit confirmation.** When media is playing in the PC player and Back is pressed (for example by mistake),
-  ask whether to exit playback before stopping it. Code: the native PC player (`com.aurora.pcplayer`, built from PlxNative by
-  `native/prepare-pc-player.py`) and the short-Back handling for PC titles in `tv/aurorad.js` / `app/pc-catalog.js`.
-- ⬜ **PC player resume position.** When the owner exits a PC title and opens it again, playback resumes where it stopped.
-- ⬜ **Green hides the PC player's playback menu.** Pressing the remote's Green button hides the PC player's playback controls,
-  the same way Green works in the TV submenu's player (press again to show them).
+- 🔨 **PC player exit confirmation.** Done in code: `native/pc-controls.patch`, applied by `native/prepare-pc-player.py` after
+  `pc-audio.patch`. A BACK that would end a film that is playing (not paused or loading) shows the card "Stop watching?" with
+  "Keep watching" (focused) and "Stop". BACK on the card keeps watching. STOP and a paused film leave at once. Only the ARM TV
+  build asks; the host suites keep the upstream one-press exit.
+  - Build: the Dec 5 run built the IPK but failed `make check` ("ld: library 'SDL2' not found"). `.github/workflows/pc-player.yml`
+    now installs sdl2 and sdl2_ttf with Homebrew, has a 150 min timeout and records a `controlsPatch` hash, which
+    `native/package-release.cjs` checks. Build running (run 47860775765); not installed on the C4.
+- 🟡 **PC player resume position.** Done in code and deployed. Cause: the retail TV replays an app's previous launch parameters when
+  it is relaunched with none, so each return sent `deeplink: Play rk=4134`, which restarted films from Plex's older position.
+  Fix: `tv/aurorad.js` `launch()` and `app/main.js` `tryLaunch` send `{aurora:{resume:true}, _t}` with every PC player launch that
+  names no title. Verified in the emulator with a stand-in app. Not verified with the real player on the C4.
+  The themed PC catalog's short-Back path still sends STOP (immediate exit) by design.
+- 🔨 **Green hides the PC player's playback menu.** Done in `native/pc-controls.patch`. GREEN is scancode 487 on the C4 (its
+  `libSDL2-2.0.so.0.14.0` maps the colour keys to 486–489; the event log recorded 487). It closes an open player section; otherwise
+  it hides the transport when shown and raises it when hidden. It never leaves the film. Build running (run 47860775765); not installed on the C4.
 
 ## Home button stopped opening Aurora — 2026-12-07
 
@@ -88,7 +114,7 @@ This is an in-progress **2.2.0 checkpoint**, not a claim that the whole batch is
 - 🟡 Remove the connecting caption in the native player and loading caption in the themed PC entry.
 - 🟡 Load the launcher first, then prepare PC/TV assets and catalogs, keeping their header actions disabled until preparation settles.
 - 🟡 Add one fixed current-wallpaper copy in `startup-wallpaper/`, replacing it atomically when the selection changes.
-- 🟡 Poll the open input picker and management list; suspend their requests when hidden.
+- 🟡 Poll the open input picker and management list; suspend their requests when hidden. The picker part is extended by "Faster input screen" (2.3.0, above).
 - 🟡 Refresh Quick Settings picture state while the picture panel is open, including when the drawer is closed.
 - 🟡 Launcher updater UI and private GitHub release pipeline are implemented. The user deferred the TV-only credential;
   authenticated on-TV self-update is consequently deferred, not a deployment blocker.

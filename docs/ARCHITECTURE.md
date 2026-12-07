@@ -1,5 +1,49 @@
 # Architecture
 
+## 2.3.0 changes
+
+**TV submenu (`app/watched.js`, `app/streaming.css`, `watched/standalone.js`).** One shell holds the left rail, the spotlight
+and a view stack. Rail items open Home, Search, Movies, Shows, Anime, Watchlist, Refresh and Back. Views push onto the stack, so
+BACK pops one level: content → rail → Home → close. A title page remembers the page it came from and restores its focus.
+Home rows are titled. Up and Down move between rows; Left at a row's start opens the rail. The spotlight follows the focused
+poster (kicker, backdrop, title logo or name, facts, overview; cast and director on title pages). Search uses an on-screen a–z/0–9
+keyboard, plus typed keys, and runs results as you type; an empty query shows "Popular right now". The standalone app
+(`watched/standalone.js`) shows the same views.
+
+**Library sync (`tv/watched-library.js`, aurorad `GET/POST /watched-library`).** The watchlist and resume positions are stored in
+`/media/developer/aurora/watched-library.json`. Each app also keeps a local copy; when they differ, the newer copy wins.
+Refresh reloads the current page past the backend's five-minute catalog cache, then re-syncs the library, and keeps focus on
+Refresh.
+
+**Backend actions (`tv/watched.js`).** Rails return `key` and `kind`, and title logos. New: a `title` action (genre, extent,
+rating, credits, seasons with counts, similar titles), episode overview, still and runtime, and `refresh: true` on catalog
+requests to bypass the cache for that request.
+
+**Playback defaults (`app/watched.js`, TV submenu player only).** Fixed HLS renditions are ranked by height; Auto and unlabelled
+sources are fallbacks, and the stall fallback still steps down. English audio is chosen when the stream has it. Subtitles start on:
+English non-forced tracks first (up to three tried quietly), otherwise the first track, at 50% size. Player menu choices win for
+that playback. The PC player keeps its own Small subtitle default.
+
+**Input picker (`app/features.js`, `app/main.js`, `tv/aurorad.js`).** The picker's first read runs at once instead of after the
+1.5 s poll. The overlay shows the last known list. The Input button (`tvctl.sh inputs`) makes aurorad start the EIM read early,
+and that result is reused for 0.8 s.
+
+**PC player launch parameters (`tv/aurorad.js` `launch()`, `app/main.js` `tryLaunch`).** Every PC player launch that names no
+title sends `{aurora: {resume: true}, _t}`. The retail TV replays an app's previous launch parameters when it is relaunched with
+none, which restarted films from an older `deeplink: Play rk=…` position. A title launch carries only the plex link.
+
+**Native PC player controls (`native/pc-controls.patch`).** Applied by `native/prepare-pc-player.py` after `pc-audio.patch`.
+On the ARM TV build, BACK during playback shows "Stop watching?" (Keep watching is focused; Stop, paused or loading leave at once).
+GREEN (scancode 487 on the C4; its SDL2 maps the colour keys to 486–489) closes an open section, otherwise toggles the transport.
+Build: `.github/workflows/pc-player.yml` installs sdl2 and sdl2_ttf with Homebrew (150 min timeout) and records a `controlsPatch`
+hash; `native/package-release.cjs` checks it. The IPK is not yet installed on the TV.
+
+**Emulator tooling.** webOS OSE 2.28.0 runs in VirtualBox 7.2.22 as VM `aurora-ose-2.28` (headless start with `VBoxManage startvm`).
+SSH goes to host port 6622; WebAppMgr DevTools to host port 9998 once a developer app runs. `tools/cdp.js` drives a page
+(eval, keys, screenshots) and runs inside the emulator; `tools/measure-inputs.js` times the Input button. The real `tv/install.sh`
+installs Aurora there. This image does not play HLS, so playback checks used local MP4 fixtures behind a mocked catalog.
+Evidence: `docs/verification/2.3.0.md`.
+
 ## 2.2 checkpoint changes
 
 PC playback/settings target `com.aurora.pcplayer`. `native/prepare-pc-player.py` transforms the complete pinned upstream source,
@@ -115,6 +159,7 @@ No npm dependencies. Talks to webOS with `luna-send` subprocesses.
 | `POST /pixel-cleaning {start: true, localKey}` | start LG Pixel Cleaning after confirmation |
 | `GET /connection-features`, `POST /connection-features {id, enabled}` | available Quick Settings features and their saved preferences |
 | `GET /inputs`, `POST /inputs {id, kind?, hidden?}` | EIM HDMI status, shortcut icons and picker visibility (`inputs.json`) |
+| `GET/POST /watched-library` | watchlist and resume positions (`watched-library.json`, see 2.3.0); the newer copy wins |
 | `GET/POST /settings` | validated launcher preferences including explicit overall/picker themes, category order, and hidden app tiles (`settings.json`) |
 | `GET /recent`, `POST /recent/close-all` | read the history or close running user apps, leave an active HDMI, and clear the history |
 | `GET /volume`, `POST /volume {volume}` | TV volume |
