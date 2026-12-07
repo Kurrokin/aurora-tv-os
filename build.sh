@@ -51,7 +51,7 @@ mkdir -p "$W/data/usr/palm/applications/$ID" "$W/data/usr/palm/packages/$ID" "$W
 cp -r app/. "$W/data/usr/palm/applications/$ID/"
 sed -e 's/<html lang="en">/<html lang="en" class="overlay">/' \
   -e '/script src="media.js"/d' \
-  -e '/script src="watched.js"/d' -e '/script src="streaming-motion.js"/d' app/index.html \
+  -e '/script src="tv-submenu.js"/d' -e '/script src="watched-player.js"/d' -e '/script src="streaming-motion.js"/d' app/index.html \
   > "$W/data/usr/palm/applications/$ID/overlay.html"
 cat > "$W/data/usr/palm/applications/$ID/appinfo.json" <<JSON
 {
@@ -84,7 +84,7 @@ mkdir -p "$APP" "$W/data/usr/palm/packages/$ID" "$W/control"
 cp watched/icon.png watched/largeIcon.png "$APP/"
 SERVICE="$W/data/usr/palm/services/$ID.service"
 mkdir -p "$SERVICE"
-cp watched/index.html watched/standalone.js app/watched.js app/streaming-motion.js app/captions.js app/style.css app/themes.css app/streaming.css "$APP/"
+cp watched/index.html watched/standalone.js app/tv-submenu.js app/watched-player.js app/streaming-motion.js app/captions.js app/style.css app/themes.css app/streaming.css "$APP/"
 cp watched/service/* tv/watched.js "$SERVICE/"
 cat > "$APP/appinfo.json" <<JSON
 {

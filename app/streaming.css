@@ -319,13 +319,27 @@ body[data-streaming-theme="cinema"] {
 .tvRowsEndShort { height: 160px; }
 .tvSection { position: relative; padding-top: 10px; }
 .tvShell .tvRowTitle { margin: 0; text-align: left; color: rgba(255, 255, 255, .92); font-size: 27px; font-weight: 700; }
+/* Rows and pages slide their content with a composited transform (app/tv-submenu.js slider()). */
 .tvRow {
-  display: flex;
-  gap: 22px;
   margin-left: -18px;
   padding: 18px 80px 24px 18px;
   overflow: hidden;
 }
+.tvTrack {
+  position: relative;
+  display: flex;
+  gap: 22px;
+  width: max-content;
+  min-width: 100%;
+  transform: translate3d(0, 0, 0);
+  transition: transform .3s cubic-bezier(.22, .8, .24, 1);
+}
+.tvColumn {
+  position: relative;
+  transform: translate3d(0, 0, 0);
+  transition: transform .34s cubic-bezier(.22, .8, .24, 1);
+}
+.tvTrack.tvInstant, .tvColumn.tvInstant { transition: none; }
 .tvRowNote { color: var(--stream-muted); font-size: 21px; line-height: 60px; }
 #layers .tvCard {
   position: relative;
@@ -423,7 +437,9 @@ body[data-streaming-theme="cinema"] {
 
 .tvPage { position: absolute; inset: 0; padding: 70px 80px 0 48px; overflow: hidden; }
 .tvBelow { position: relative; }
-.tvPills { display: flex; gap: 14px; margin: 0 0 0 -18px; padding: 14px 80px 14px 18px; overflow: hidden; }
+.tvSection.tvPills { padding-top: 0; }
+.tvPills .tvRow { padding: 14px 80px 14px 18px; }
+.tvPills .tvTrack { gap: 14px; }
 #layers .tvPill {
   flex: none;
   height: 50px;
@@ -555,5 +571,5 @@ body[data-streaming-theme="glass"] #layers .watchedOptions {
 body[data-streaming-theme="glass"] .tvRail { backdrop-filter: none; }
 body[data-streaming-theme="cinema"] .tvTitleText { font-weight: 840; letter-spacing: -.045em; }
 @media (prefers-reduced-motion: reduce) {
-  #layers .streamSurface, #layers .streamSurface .pBar, .tvShell *, .tvBackdropImg { transition: none !important; }
+  #layers .streamSurface, #layers .streamSurface .pBar, .tvShell *, .tvBackdropImg, .tvTrack, .tvColumn { transition: none !important; }
 }
