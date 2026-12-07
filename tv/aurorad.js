@@ -105,7 +105,11 @@ const SETTING_TYPES = { theme: 'string', intro: 'boolean', notifications: 'boole
   plexLibs: 'object', tvLaunchMode: 'string', tvAppId: 'string', plexPlayer: 'string', pcTheme: 'string', pcAppearance: 'string',
   headerHidden: 'object', ccGridShown: 'object', ccGridWidths: 'object', hiddenLauncherApps: 'object', settingsOrder: 'object',
   overallTheme: 'string', inputPickerTheme: 'string', inputPickerSize: 'string', streamingTheme: 'string',
-  ccFeatureButtonsManaged: 'boolean', ccPixelButtonsManaged: 'boolean', picturePresets: 'object' };
+  ccFeatureButtonsManaged: 'boolean', ccPixelButtonsManaged: 'boolean', picturePresets: 'object',
+  clockZone: 'string', clockTemp: 'boolean', ccClockZone: 'string', ccTemp: 'boolean', glassTvSettings: 'boolean',
+  startOnLauncher: 'boolean' };
+// A second clock's time zone: an IANA name such as America/New_York, or '' for none.
+const TIME_ZONE = /^(?:|UTC|[A-Z][A-Za-z_]+(?:\/[A-Z][A-Za-z_+-]+){1,2})$/;
 const PC_THEMES = ['aurora', 'classic', 'native', 'cinema', 'fusion', 'showcase'];
 const OPTIONAL_TABS = ['plex', 'tv', 'apps', 'walls'];
 const LARGE_SHORTCUTS = ['pictureCycle', 'wifi', 'bluetooth', 'sleep', 'dashboard', 'wallpaperCycle', 'pixelCleaningBig'];
@@ -142,6 +146,9 @@ function saveSettings(change) {
   if (!['overall', 'aurora', 'glass', 'cinema'].includes(settings.streamingTheme)) delete settings.streamingTheme;
   if (!['overall', 'regular', 'aurora', 'glass'].includes(settings.inputPickerTheme)) delete settings.inputPickerTheme;
   if (!['small', 'medium', 'large'].includes(settings.inputPickerSize)) delete settings.inputPickerSize;
+  ['clockZone', 'ccClockZone'].forEach(function (key) {
+    if (typeof settings[key] === 'string' && (settings[key].length > 40 || !TIME_ZONE.test(settings[key]))) delete settings[key];
+  });
   if (Array.isArray(settings.settingsOrder))
     settings.settingsOrder = [...new Set(settings.settingsOrder.filter(id => SETTINGS_CATEGORIES.includes(id)))];
   else delete settings.settingsOrder;
