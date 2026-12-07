@@ -87,6 +87,11 @@ The first existing layout is backed up to `/media/developer/aurora/keybinds-befo
 when Aurora bindings are installed. IDs come from LG's own key map on the TV, `/etc/webos-profile/common/profile_keymap.json`, or from
 lginputhook's log (`/tmp/lginput-hook-lginput2.log`, `uinput_code=N`). To give BACK back to webOS, remove "412" from `tv/keybinds.json`.
 
+lginputhook's own boot script deletes itself when its first call fails while the TV is still starting. Without the hook, Home does
+nothing, because LG Home is blocked. Aurora's boot script therefore checks the hook after every TV start: it starts the hook when it is
+missing and restores lginputhook's boot script. `deploy.ps1` runs the same check and reports "The remote button hook is loaded."
+To run it by hand: `sh /var/lib/webosbrew/init.d/aurora --inputhook` over SSH. It does not change what is on screen.
+
 * Pressing Alexa a second time restores your previous brightness. Remote shortcuts show no pop-ups.
 * Brightness changes the picture setting **OLED Pixel Brightness** (`backlight`) in steps of 5. Change the step in `config.json`.
 * Screen-off stays off even when YouTube or another app tries to wake the screen. Press any button to turn the screen back on.

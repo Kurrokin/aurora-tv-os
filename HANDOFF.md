@@ -1,12 +1,19 @@
 # Handoff: Aurora TV OS
 
-_Last updated 2026-12-05 for the requested 2.2.0 checkpoint upload/deployment_
+_Last updated 2026-12-07 for the Home button / lginputhook boot fix_
 
 This file tells whoever picks this up next (a person or an AI session) where things stand.
 **Read [RULES.md](RULES.md) first.** For current status, see [TASKS.md](TASKS.md). For how the parts
 fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [README.md](README.md).
 
 ## Where things stand (latest first)
+
+* **2026-12-07: Home stopped opening Aurora, now fixed.** lginputhook's own boot script deletes itself when its first
+  `start` call fails during a TV start. The hook then stays unloaded and Home goes nowhere, because LG Home is blocked.
+  The hook was restored over SSH and its boot script recreated. HDMI 3 stayed in front, and Home presses reached Aurora afterwards.
+  `init.d/aurora` now runs `ensure_inputhook` after each TV start, and `install.sh` runs it via `--inputhook`; see
+  docs/ARCHITECTURE.md. 61/61 tests passed on the C4. It is deployed, but the boot path still needs one real restart to confirm it.
+  **If Home ever does nothing again:** `sh /var/lib/webosbrew/init.d/aurora --inputhook` over SSH.
 
 * **The user requested an immediate documented checkpoint, GitHub upload and TV deployment before more feature work.**
   Open tasks are listed at the top of TASKS.md. Do not mark the batch complete or describe the diagnostic native build as
