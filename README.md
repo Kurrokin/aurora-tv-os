@@ -217,6 +217,13 @@ stay the same so the install can retain its sign-in. [PlxNative 0.10.1 release](
 If the TV needs to reach its Plex server through the LAN router, deploy with both `-PlexServerAddress` and `-PlexGatewayAddress`.
 Aurora refreshes this saved route as the TV reconnects. Use PlxNative for playback settings and library management.
 
+**Resume (2.3.0, not yet checked on the TV).** Opening the PC player again should resume a film where you stopped. Aurora sends
+the resume setting with each launch that names no title, so the TV does not replay an older launch.
+**Stop question and Green (pending install).** In the Aurora build of the PC player, Back during playback asks **Stop watching?**
+with **Keep watching** (selected) and **Stop**. **Stop** and a paused film leave at once. **Green** closes an open player menu;
+otherwise it shows or hides the playback bar, and it never leaves the film. These are in the native build that is still being
+built and is not installed on the TV yet.
+
 ### Watched and the TV tab
 
 Aurora blocks LG's Live TV app by default. To restore it, set `blockLiveTv` to `false` in `tv/config.json` and
@@ -232,6 +239,22 @@ titles and poster rows with the remote. The catalog and player option lists hide
 Wheel input eases to its destination, and Up and Down move between poster rows. In a shelf, pressing Right past the last poster
 focuses **View all**. The layout respects the system’s reduced-motion preference.
 The webOS port supports on-demand movies and series. Account sync and live TV are outside this release.
+
+**Layout (2.3.0).** The TV submenu follows Watched's TV site. A left rail holds **Home**, **Search**, **Movies**, **Shows**,
+**Anime**, **Watchlist**, **Refresh** and **Back**; it widens with labels when focused. The spotlight at the top shows the
+focused title over its backdrop, with **Play** or **Resume**, **More info** and **Watchlist**. Rows have titles, and Top 10
+rows show rank numbers. Title pages list seasons and episode cards with progress and **More like this**. **Continue watching**
+appears on Home.
+- **Search** has an on-screen a–z and 0–9 keyboard and accepts typed keys. Results appear as you type; with no text it shows **Popular right now**.
+- **Watchlist** keeps titles you save. Watchlist and resume positions are stored on the TV in `/media/developer/aurora/watched-library.json`.
+- **Refresh** reloads the current page past the five-minute catalog cache and syncs the library. Focus stays on **Refresh**.
+- **Back** goes from content to the rail, from the rail to Home, and from Home closes Aurora's Watched view. A title page returns to
+  the page you came from.
+- Live TV is not included: it needs a signed-in Watched account.
+
+**Playback defaults (2.3.0).** In the TV submenu player, the highest resolution starts first, with the English audio when the
+stream has it. Subtitles start on at 50% size, using English first. Choices you make in the player menu stay for that playback.
+The PC player keeps its own defaults.
 
 **Watched in Aurora** opens Aurora Streaming within the launcher. The **TV** label stays in the header.
 The streaming header provides **Home**, **TV**, **Movies**, **Anime** and **Search**. The Watched TV API supplies
