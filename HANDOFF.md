@@ -11,9 +11,10 @@ fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [R
 **State of the LG C4 (`10.0.0.6`).**
 - The 2.4.0 launcher, Quick Settings overlay, Watched app and backend are deployed (20:29 UTC, 2026-12-07). Installed hashes
   match the build; `release.json` reads 2.4.0. Evidence: `docs/verification/2.4.0.md`.
-- The native PC player is still the earlier diagnostic build (`com.aurora.pcplayer` 0.10.0) unless the queued install has
-  run: `/tmp/aurora-pcplayer/install-when-free.sh` installs the verified build once the PC player leaves the screen (checked
-  every 20 s for 6 hours). Read `/tmp/aurora-pcplayer-install.log` first. `/tmp` is cleared by a TV restart; if the log is
+- The native PC player with the Stop question and Green key (run 47904544820) was installed at 20:41 UTC by a queued job
+  that waited until the PC player left the screen. The final build (run 47912754176, test-only source change, the one the
+  release packages) is queued the same way: `/tmp/aurora-pcplayer/install-when-free.sh`, checked every 20 s for 6 hours.
+  Read `/tmp/aurora-pcplayer-install.log` first. `/tmp` is cleared by a TV restart; if the log is
   gone and the version is unchanged, install `dist/com.aurora.pcplayer_0.10.0_arm.ipk` (from the newest successful
   `pc-player.yml` run whose hashes match) with `.\deploy.ps1` while the PC player is not in front.
 - Glass TV settings is off on the C4 (the owner switches it in Quick Settings). Start on Aurora at power-on is on by default.
