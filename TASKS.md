@@ -2,6 +2,59 @@
 
 Status: ✅ done and verified on the TV · 🟡 done in code, not deployed or not verified · 🔨 in progress · ⬜ not started · ⏸ deferred at the owner's request · ⛔ declined
 
+## Open tasks — consolidated 2026-12-07
+
+This is the active open list. It merges the duplicate open items from the older sections below, which remain as history.
+Items marked "Merged" were folded into the entry above them.
+
+### New from the owner
+
+- ⬜ **Rebuild the TV submenu from scratch.** Delete all current TV submenu code except its layout: the left rail, spotlight,
+  titled rows, title pages with episode cards, Search and Watchlist. Start new code on the same API (`https://watched.cx/tvui`
+  and aurorad `/watched-library`). Supersedes the "TV submenu overhaul" code work in 2.3.0. Merged: the C4 layout checks
+  for that overhaul.
+- 🔨 **Liquid Glass consistent across the whole launcher**, especially the input picker and the TV submenu, which look most off
+  in the tinted blue. Merged: "Apply Liquid Glass materials to input and PC surfaces" and "Check the final input/PC Liquid Glass screens".
+- ⬜ **Make the launcher load faster on restart and when the TV turns on, and work better.** Review all Aurora code for
+  improvements. Merged: "Load the launcher first", "Defer catalog preparation", "Measure a real restart and repeated physical
+  Home presses", and "Observe the boot path on a real TV restart".
+
+- ⬜ **Clock options on the home screen.** Add a launcher settings option to show another time zone and the temperature beside the
+  clock on the home screen. Add a matching option in Quick settings.
+- ⬜ **Smoother, faster animations,** starting with the Quick settings open and close (the same pattern applies to other panels).
+- ⬜ **Quick settings option for Liquid Glass TV settings.** Switch all TV settings screens to the Liquid Glass style, including
+  the TV settings screens themselves.
+- ⬜ **Always start on the launcher, never HDMI.** After a restart or when the TV turns on, Aurora must be in front, not an HDMI
+  input. Verify on the C4. Relates to the boot and restart item above.
+
+### Carried open tasks
+
+- 🔨 **Native PC player build, then install on the C4.** Build run 47860775765 result is not known. Install an artifact that
+  matches both patch hashes. Check the Stop question, Green key, Small subtitles, saved PC-only language choices and unchanged
+  Plex account preferences. Merged: the 2.2.0 native build and regression checks, and the 2.3.0 native build.
+- ⬜ **Release packaging:** finish native-source-matched packaging and run the GitHub release workflow after the final native build.
+- ⬜ **PC player on the C4:** PC resume with the real player (2.3.0), and a Dolby Vision Profile 8 title in the final player.
+- ⬜ **Streaming on the C4:** the TV submenu playback defaults with live streams, the resolution choices including both anime
+  audio languages, and pointer and button seeking. Merged: the resolution-choice verification and the 2.3.0 physical checks.
+- ⬜ **Input picker on the C4:** measure button-to-picker time. Merged: the 2.3.0 timing check.
+- ⬜ **Quick Settings picture presets on the C4:** add, rename and remove end to end; external picture-mode refresh; HDMI
+  connection refresh. Merged: two picture-preset items.
+- ⬜ **Current wallpaper on the TV:** confirm the separate current-wallpaper file is replaced correctly and the 7 AM daily
+  schedule is kept. Merged: two wallpaper items.
+- ⬜ **Idle and screensaver on the TV:** idle browsing, paused and active playback, saver dismissal, and screen-off with SSH
+  still reachable. The intermittent SSH hang is still not reproduced. Merged: the 2.2.0 idle item, the restart-idle item
+  and the Round 2 screensaver deploy check.
+- ⬜ **Live subtitles:** recheck on the TV. The subtitle hosts returned HTTP 502 for every caption URL during the checks.
+- ⬜ **Emulator regression:** repeat the emulator tests with the last two backend guards (2.2.0).
+- ⬜ **Verify the completed version** in the emulator and on the TV, check for regressions, upload to GitHub and deploy.
+- ⬜ **Privacy (Round 4):** decide about `ngfts.lge.com`, `homeprv.lge.com` and `rdl.lge.com`; check the consent write and
+  service masks on the TV firmware; then decide on "Switch off everything that tracks me".
+
+### Deferred or declined (not open)
+
+- ⏸ Private GitHub TV credential and authenticated on-TV self-update: deferred at the owner's request.
+- ⛔ Live TV in the TV submenu: declined, since it needs a signed-in Watched account.
+
 ## Aurora 2.3.0 — 2026-12-07
 
 Web packages and backend are deployed to the LG C4. All checks ran only in the webOS OSE 2.28.0 emulator, as the owner asked.
@@ -19,7 +72,7 @@ Evidence: [docs/verification/2.3.0.md](docs/verification/2.3.0.md). The C4 was n
 
 ## New tasks from the owner — 2026-12-07
 
-- 🟡 **TV submenu overhaul.** Done in code and deployed. Verified in the webOS emulator; not exercised on the C4.
+- 🟡 **TV submenu overhaul.** Superseded 2026-12-07: the owner asked for a full rebuild (see Open tasks). Done in code and deployed. Verified in the webOS emulator; not exercised on the C4.
   - "The site" is `https://watched.cx/tvui`. The TV submenu follows its layout: a left rail (Home, Search, Movies, Shows, Anime,
     Watchlist, Refresh, Back) that widens with labels when focused; a spotlight over the focused title's backdrop (kicker, title
     logo or name, facts, 3-line overview, Play or Resume, More info, Watchlist); titled rows, with rank numbers on Top 10 rows;
@@ -110,9 +163,9 @@ This is an in-progress **2.2.0 checkpoint**, not a claim that the whole batch is
 - 🔨 Default PC player subtitles to Small and retain the native Dolby Vision Auto engine. Native checks and TV validation underway.
 - 🟡 Rename the Aurora PC submenu player to **PC player**. Separate native package installed for diagnostics.
 - 🟡 Add, remove and rename Quick Settings picture-mode presets; save the selected mode and backlight independently.
-- 🟡 Apply Liquid Glass materials to input and PC surfaces while preserving their layout rules.
+- 🟡 Apply Liquid Glass materials to input and PC surfaces while preserving their layout rules. Merged into Open tasks (Liquid Glass).
 - 🟡 Remove the connecting caption in the native player and loading caption in the themed PC entry.
-- 🟡 Load the launcher first, then prepare PC/TV assets and catalogs, keeping their header actions disabled until preparation settles.
+- 🟡 Load the launcher first, then prepare PC/TV assets and catalogs, keeping their header actions disabled until preparation settles. Merged into Open tasks (launcher speed).
 - 🟡 Add one fixed current-wallpaper copy in `startup-wallpaper/`, replacing it atomically when the selection changes.
 - 🟡 Poll the open input picker and management list; suspend their requests when hidden. The picker part is extended by "Faster input screen" (2.3.0, above).
 - 🟡 Refresh Quick Settings picture state while the picture panel is open, including when the drawer is closed.
