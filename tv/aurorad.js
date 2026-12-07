@@ -801,6 +801,9 @@ function subscribe(uri, params, onMsg) {
   };
   start();
 }
+/* After Aurora opened at power-on, webOS can still bring the last input up a moment later. Without a key press in
+   between, Aurora comes back in front (twice at most, within six seconds). */
+let powerGuard = null;
 function updateForeground(m) {
   if (m.returnValue === false || typeof m.appId !== 'string') return;
   foregroundSeenAt = performance.now();
@@ -829,6 +832,11 @@ function updateForeground(m) {
     return;
   }
   if (fgApp !== prev) noteRecent(fgApp);
+  if (powerGuard && performance.now() < powerGuard.until && userActivity === powerGuard.activity &&
+      mediaIdle.isInput(fgApp) && powerGuard.tries-- > 0) {
+    log('an input took the screen right after power-on (' + fgApp + '): Aurora again');
+    launch(launcherId(), { home: true }).catch(err => log('Home startup:', err.message));
+  }
 }
 subscribe(FOREGROUND_URI, {}, updateForeground);
 async function readForeground() {
@@ -1670,7 +1678,7 @@ server.listen(cfg.port, '127.0.0.1', function () { log('listening on 127.0.0.1:'
   setInterval(checkSsh, 15000);
   const bootMarker = '/tmp/aurora-opened-on-boot';
   const returningFromStandby = /^(active standby|standby|suspend(?:ed)?|power off)$/i;
-  let wakeTimer;
+  let wakeTimer, foregroundBeforeOff = '';
   let coldPending = process.argv.includes('--boot');
   async function openOnPower(reason, retries) {
     const retry = () => {
@@ -1683,19 +1691,23 @@ server.listen(cfg.port, '127.0.0.1', function () { log('listening on 127.0.0.1:'
     const [power, foreground] = await Promise.all([luna(POWER_URI, {}, 3000), readForeground()]);
     if (tvPower !== 'Active') return;
     if (power.state !== 'Active' || foreground === null) return retry();
-    if (foreground && foreground !== HOME_ID && !isLauncher(foreground)) return;
-    if (reason === 'boot' && fs.existsSync(bootMarker)) return;
     if (foreground === launcherId()) return;
+    // Always start on Aurora (Launcher settings > System > Start on Aurora, on by default): see home.opensOnPower.
+    if (!require('./home').opensOnPower({ foreground, beforeOff: foregroundBeforeOff, isLauncher,
+      isInput: mediaIdle.isInput, startOnLauncher: settings.startOnLauncher })) return;
+    if (reason === 'boot' && fs.existsSync(bootMarker)) return;
     const result = await launch(launcherId(), { home: true });
     if (result.returnValue === true) {
       if (reason === 'boot') fs.closeSync(fs.openSync(bootMarker, 'a'));
-      log('Aurora opened on ' + reason);
+      powerGuard = { until: performance.now() + 6000, activity: userActivity, tries: 2 };
+      log('Aurora opened on ' + reason + ' over ' + (foreground || 'an empty screen'));
     } else retry();
   }
   function updatePower(reply) {
     pixelCleaning.observe(reply);
     if (typeof reply.state !== 'string' || reply.state === tvPower) return;
     const before = tvPower;
+    if (before === 'Active') foregroundBeforeOff = actualForeground || '';
     tvPower = reply.state;
     noteActivity(false);
     clearTimeout(wakeTimer);
@@ -1707,7 +1719,7 @@ server.listen(cfg.port, '127.0.0.1', function () { log('listening on 127.0.0.1:'
     if (!cfg.launchLauncherOnBoot) return;
     const reason = coldPending ? 'boot' : returningFromStandby.test(before) ? 'wake' : '';
     coldPending = false;
-    if (reason) wakeTimer = setTimeout(() => openOnPower(reason, 5).catch(err => log('Home startup:', err.message)), 350);
+    if (reason) wakeTimer = setTimeout(() => openOnPower(reason, 8).catch(err => log('Home startup:', err.message)), 200);
   }
   subscribe(POWER_URI, {}, updatePower);
   // Some firmware releases omit a subscription change during suspend.

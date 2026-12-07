@@ -871,21 +871,23 @@
       if (S.view === 'plex') { showView('home', false, true); openNativePlex(); }
     });
   }
+  // Scripts and stylesheets loaded on first use, once each (in order for scripts).
+  function loadAsset(name) {
+    return new Promise(function (resolve, reject) {
+      if (document.querySelector('[data-asset="' + name + '"]')) return resolve();
+      var css = /\.css$/.test(name), node = document.createElement(css ? 'link' : 'script');
+      if (css) { node.rel = 'stylesheet'; node.href = name; }
+      else { node.async = false; node.src = name; }
+      node.onload = function () { node.dataset.asset = name; resolve(); };
+      node.onerror = function () { node.remove(); reject(new Error('Could not load ' + name)); };
+      document.head.appendChild(node);
+    });
+  }
   var openingWatched = false, watchedAssets = null, watchedReady = false;
   function prepareWatched() {
     if (watchedReady) return Promise.resolve();
     if (watchedAssets) return watchedAssets;
-    watchedAssets = Promise.all(['streaming.css', 'captions.js', 'streaming-motion.js', 'watched-player.js', 'tv-submenu.js'].map(function (name) {
-      return new Promise(function (resolve, reject) {
-        if (document.querySelector('[data-watched-asset="' + name + '"]')) return resolve();
-        var css = name.endsWith('.css'), node = document.createElement(css ? 'link' : 'script');
-        if (css) { node.rel = 'stylesheet'; node.href = name; }
-        else { node.async = false; node.src = name; }
-        node.onload = function () { node.dataset.watchedAsset = name; resolve(); };
-        node.onerror = function () { node.remove(); reject(new Error('Could not load ' + name)); };
-        document.head.appendChild(node);
-      });
-    })).then(function () {
+    watchedAssets = Promise.all(['streaming.css', 'captions.js', 'streaming-motion.js', 'watched-player.js', 'tv-submenu.js'].map(loadAsset)).then(function () {
       watchedReady = true;
     }).then(function () { watchedAssets = null; }, function (error) { watchedAssets = null; throw error; });
     return watchedAssets;
@@ -1036,6 +1038,7 @@
    * on that work and were dropped, which looked choppy on the TV. */
   function pushLayer(L) {
     closeMenu(); hint('');
+    if (L.el.leaveTimer) { clearTimeout(L.el.leaveTimer); L.el.leaveTimer = 0; L.el.classList.remove('leaving'); }
     L.prev = S.focus;
     S.layers.push(L);
     if (L.instant) {                       // no slide (Recently opened straight after coming from another app)
@@ -1073,7 +1076,7 @@
     if (OVERLAY || L.instant || stillMotion.matches || document.hidden || node.classList.contains('pre') ||
         !node.matches('.panel, .backdrop, .settings, .tvShell, .recentsGlass, .recentsClassic, .shelf')) return node.remove();
     node.classList.add('leaving');
-    setTimeout(function () { node.remove(); }, 180);
+    node.leaveTimer = setTimeout(function () { node.leaveTimer = 0; node.classList.remove('leaving'); node.remove(); }, 180);
   }
   function closeLayers() { if (S.layers.length) popLayer(S.layers[0]); }
   function reachable(el) { var L = topLayer(); return L ? L.el.contains(el) : (!S.cc || !!el.closest('#cc')); }
@@ -2155,9 +2158,15 @@
         tab.setAttribute('aria-disabled', 'false'); tab.classList.remove('loadingTab');
       }).catch(function () { setTimeout(load, 5000); });
     }
-    setTimeout(load, 1600);
+    // After the first paint and the first key presses: in an idle moment, so parsing the scripts never delays a key.
+    setTimeout(function () {
+      if (window.requestIdleCallback) window.requestIdleCallback(load, { timeout: 2500 }); else load();
+    }, 1600);
   }
-  deferredHeader('pcTab', function () {
+  // The PC header opens the PC player, so its themed catalog (and the Plex reads behind it) is prepared only when the
+  // previous PC appearance is chosen. The TV header is ready once its scripts load; Watched's Home is read behind it
+  // into the TV submenu's copy (tv-submenu.js prefetch), so a slow Watched never keeps the header disabled.
+  if (prefersThemedPc()) deferredHeader('pcTab', function () {
     return preparePc().then(function () {
       return api('/plex/status', undefined, 5000).then(function (status) {
         if (status.linked) return api('/plex/sections', undefined, 12000);
@@ -2166,8 +2175,8 @@
   });
   deferredHeader('tvTab', function () {
     return prepareWatched().then(function () {
-      return api('/watched/home', { localKey: window.auroraLocalKey }, 24000)
-        .catch(function () { /* Keep offline recovery reachable. */ });
+      var cfg = window.Aurora && window.Aurora.cfg;
+      if ((!cfg || cfg.tvLaunchMode === 'watched') && window.Aurora.tvPrefetch) window.Aurora.tvPrefetch();
     });
   });
   setTimeout(function () {
@@ -2188,7 +2197,7 @@
     openPcSettings: function () { return openNativePlex({ aurora: { settings: true } }); },
     MODES: PICTURE_MODES, MODE_NAMES: MODE_NAMES, picturePresets: picturePresets, selectPicturePreset: selectPicturePreset,
     currentPicturePreset: currentPicturePreset,
-    api: api, store: store, load: load, toast: toast, hint: hint, iconURL: iconURL, makeTile: makeTile, titleOf: titleOf,
+    api: api, store: store, load: load, loadAsset: loadAsset, toast: toast, hint: hint, iconURL: iconURL, makeTile: makeTile, titleOf: titleOf,
     setFocus: setFocus, focusDock: focusDock, activeTab: activeTab, pushLayer: pushLayer, popLayer: popLayer, closeLayers: closeLayers, topLayer: topLayer,
     showMenu: showMenu, showView: showView, openCC: openCC, closeCC: closeCC, tryLaunch: tryLaunch, launch: launch, launchFirst: launchFirst,
     renderDock: renderDock, saveDock: saveDock, setMode: setMode, refreshPicture: refreshPicture, setSleep: setSleep,

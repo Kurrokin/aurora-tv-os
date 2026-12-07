@@ -1208,11 +1208,17 @@
         ['Profiles', onOff(!cfg.profilesOff), function () { save({ profilesOff: !cfg.profilesOff }); applyProfiles(); }],
         cfg.profilesOff ? null : ['Profile', activeProfile().name, profilePanel]
       ]; },
-      privacy: function () { return [['Privacy & ads', '›', function () { if (hooks.privacy) hooks.privacy(); }]]; },
+      privacy: function () { return [['Privacy & ads', '›', function () {
+        // The Privacy screen's script loads on first use (it is not needed to start the launcher).
+        A.loadAsset('privacy-ui.js').then(function () { if (hooks.privacy) hooks.privacy(); }, A.needBackend);
+      }]]; },
       system: function () { return [
+        ['Start on Aurora at power-on', onOff(cfg.startOnLauncher !== false), function () {
+          save({ startOnLauncher: cfg.startOnLauncher === false });
+        }],
         ['TV settings', '›', function () { A.launchFirst(['com.palm.app.settings'], 'Settings'); }],
         ['Update launcher', '›', launcherUpdate],
-        ['Aurora version', '2.3.0', function () { A.toast('Aurora 2.3.0'); }]
+        ['Aurora version', '2.4.0', function () { A.toast('Aurora 2.4.0'); }]
       ]; }
     };
     function category(id) {

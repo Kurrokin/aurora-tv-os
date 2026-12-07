@@ -105,3 +105,17 @@ test('blocks the Live TV app in the background and releases only its own block',
   assert.deepEqual(await h.blockLiveTv(false), { ok: true, blocked: false });
   assert.deepEqual(changes, ['blockSystemApp', 'releaseBlockSystemApp']);
 });
+
+test('Aurora comes to the front at power-on over inputs, Live TV and the app left in front, not over an app a key opened', () => {
+  const opens = (foreground, extra) => home.opensOnPower(Object.assign({ foreground, beforeOff: '',
+    isLauncher: id => id === 'com.aurora.launcher', isInput: id => /^com\.webos\.app\.hdmi/.test(id) }, extra));
+  assert.equal(opens('com.webos.app.hdmi3'), true, 'the last HDMI input gives way');
+  assert.equal(opens('com.webos.app.livetv'), true, 'Live TV gives way');
+  assert.equal(opens(''), true, 'an empty screen');
+  assert.equal(opens('com.webos.app.home'), true, 'LG Home');
+  assert.equal(opens('com.aurora.launcher'), false, 'Aurora is already there');
+  assert.equal(opens('youtube.leanback.v4'), false, 'an app the power-on opened (its remote button) stays');
+  assert.equal(opens('youtube.leanback.v4', { beforeOff: 'youtube.leanback.v4' }), true, 'the app left in front at power-off gives way');
+  assert.equal(opens('com.webos.app.hdmi3', { startOnLauncher: false }), false, 'switched off: inputs stay, as before 2.4.0');
+  assert.equal(opens('', { startOnLauncher: false }), true, 'switched off: an empty screen still gets Aurora');
+});
