@@ -1,5 +1,13 @@
 # Aurora: launcher and remote tweaks for an LG C4 (webOS, rooted)
 
+**Aurora 2.4.0** rebuilds the TV submenu on the same layout and Watched API: rows and pages glide, artwork loads as you reach
+it, and pages you have seen open at once. Every Liquid Glass surface, including the input picker and the TV submenu, now
+uses the same glass as Quick Settings and the dock instead of a blue tint. Home and Quick Settings can show a second clock and
+the temperature (Launcher settings > Home & header and > Quick Settings). Quick Settings and panels open and close faster
+and smoother. **Glass TV settings** (a Quick Settings button) gives Aurora's settings and the TV's own Settings app the
+Liquid Glass look. After a restart or when the TV turns on, Aurora comes to the front instead of the last HDMI input
+(Launcher settings > System > Start on Aurora at power-on). Details: [docs/verification/2.4.0.md](docs/verification/2.4.0.md).
+
 The **2.2.0 checkpoint** adds advertised anime quality choices, editable picture presets, Liquid Glass input/PC surfaces,
 deferred PC/TV loading, a separate current-wallpaper file, picture/input refresh changes, and SSH/idle recovery changes.
 Native PC player integration uses the complete pinned upstream client with a separate app identity and native Settings link.
