@@ -338,7 +338,9 @@
     plex: SVG('<path d="M8 4h4.5l5 8-5 8H8l5-8z"/>'),
     play: SVG('<path d="M8 5l11 7-11 7z"/>'),
     game: SVG('<path d="M7.500 7h9c3 0 4.500 3 5 7.500.3 2.500-.7 4-2.200 4-1.300 0-2.200-1.200-3.300-3H8c-1.100 1.800-2 3-3.300 3-1.500 0-2.500-1.500-2.200-4C3 10 4.500 7 7.500 7z"/><path d="M7.500 9.800v3.400M5.800 11.500h3.400M15.200 11.500h.01M17.800 11.500h.01"/>'),
-    sync: SVG('<path d="M20 12a8 8 0 0 1-14.200 5M4 12a8 8 0 0 1 14.200-5"/><path d="M18.500 3v4.200h-4.200M5.500 21v-4.200h4.200"/>')
+    sync: SVG('<path d="M20 12a8 8 0 0 1-14.200 5M4 12a8 8 0 0 1 14.200-5"/><path d="M18.500 3v4.200h-4.200M5.500 21v-4.200h4.200"/>'),
+    // Glass TV settings: a pane of glass with a highlight and a settings slider
+    glassSettings: SVG('<rect x="3.5" y="4" width="17" height="16" rx="4"/><path d="M7 8.5l3-3M7 12l6.5-6.5"/><path d="M7.5 16.2h9"/><circle cx="13" cy="16.2" r="1.6"/>')
   };
 
   /* ------------------------------------------------------------ wallpaper */
@@ -1123,7 +1125,8 @@
     game: 'Game Optimizer on / off', dashboard: 'Open Game Dashboard', soundbar: 'Soundbar power',
     plexSync: 'Sync PC: scan the libraries for new files',
     pictureCycle: '◀ ▶ changes picture mode · OK opens picture settings',
-    pixelCleaning: 'Pixel Cleaning', pixelCleaningBig: 'Run Pixel Cleaning'
+    pixelCleaning: 'Pixel Cleaning', pixelCleaningBig: 'Run Pixel Cleaning',
+    glassSettings: 'Liquid Glass for the TV settings screens: on / off'
   };
   // the second line under each button says it can be moved (hold OK)
   var CC_MOVABLE = ' · hold OK to move';
@@ -1308,9 +1311,9 @@
   var CC_BUTTONS = [['picture', 'picture'], ['volume', 'volume'], ['input', 'input'], ['settings', 'settings'], ['screensaver', 'spark'],
     ['wallpaper', 'image'], ['eco', 'leaf'], ['aurora', 'aurora'], ['game', 'game'], ['plexSync', 'sync'], ['soundbar', 'soundbar'], ['plex', 'plex'],
     ['walls', 'walls'], ['search', 'search'], ['apps', 'apps'], ['recent', 'recent'], ['cinema', 'cinema'], ['screenOff', 'screenOff'], ['dnd', 'moon'],
-    ['pixelCleaning', 'spark']]
+    ['pixelCleaning', 'spark'], ['glassSettings', 'glassSettings']]
     .concat(CC_FEATURE_IDS.map(function (id) { return [id, id]; }));
-  var CC_DEFAULT = ['picture', 'volume', 'input', 'settings', 'screensaver', 'wallpaper', 'eco', 'aurora', 'game', 'plexSync', 'soundbar', 'pixelCleaning'].concat(CC_FEATURE_IDS);
+  var CC_DEFAULT = ['picture', 'volume', 'input', 'settings', 'screensaver', 'wallpaper', 'eco', 'aurora', 'game', 'plexSync', 'soundbar', 'pixelCleaning', 'glassSettings'].concat(CC_FEATURE_IDS);
   var CC_GRID_DEFAULT = ['pictureCycle', 'wifi', 'bluetooth', 'sleep', 'dashboard', 'wallpaperCycle', 'pixelCleaningBig'];
   function renderCcGrid(shown, widths) {
     shown = Array.isArray(shown) ? shown : CC_GRID_DEFAULT;
@@ -1361,7 +1364,7 @@
     wallpaper: 'Wallpaper', eco: 'Eco', aurora: 'Launcher settings', wifi: 'Wi-Fi', dnd: 'Do Not Disturb', bluetooth: 'Bluetooth',
     sleep: 'Sleep', cinema: 'Cinema', game: 'Game Optimizer', dashboard: 'Dashboard', plexSync: 'Sync PC', soundbar: 'Soundbar power',
     walls: 'Wallpaper gallery', wallpaperCycle: 'Wallpaper', screenOff: 'Screen off', search: 'Search', apps: 'All apps', recent: 'Recently opened', plex: 'PC',
-    pixelCleaning: 'Pixel Cleaning', pixelCleaningBig: 'Pixel Cleaning' };
+    pixelCleaning: 'Pixel Cleaning', pixelCleaningBig: 'Pixel Cleaning', glassSettings: 'Glass TV settings' };
 
   // ccFrom: the app the Settings button opened the control center over (closing it with BACK goes back there)
   var ccFrom = '';
@@ -1516,7 +1519,7 @@
     plex: function () { closeCC(); return openPlex(); }
   };
   // actions provided by the feature files
-  ['cinema', 'wifi', 'dnd', 'sleep', 'profile', 'search', 'volume', 'recent', 'aurora'].forEach(function (name) {
+  ['cinema', 'wifi', 'dnd', 'sleep', 'profile', 'search', 'volume', 'recent', 'aurora', 'glassSettings'].forEach(function (name) {
     ACTIONS[name] = function () { hook(name); };
   });
   ACTIONS.picture = function () { hook('picturePanel'); };
