@@ -29,11 +29,12 @@ Items marked "Merged" were folded into the entry above them. Details of the 2.4.
 
 ### Carried open tasks
 
-- 🔨 **Native PC player on the C4.** Upstream checks now aligned with the Small default and local language notes. Build run
-  47904544820 succeeded and its hashes matched; rebuild 47912754176 and checks 47912760041 started after the last alignment.
-  The install is queued on the C4 (`/tmp/aurora-pcplayer/install-when-free.sh`, log `/tmp/aurora-pcplayer-install.log`)
-  because the PC player was in front. Then check the Stop question, Green key, Small subtitles, saved PC-only language
-  choices and unchanged Plex account preferences.
+- 🟡 **Native PC player on the C4.** Upstream checks aligned with the Small default and local language notes. The verified
+  build from run 47904544820 (Stop question, Green key) was installed on the C4 at 20:41 UTC by a job that waited until
+  the PC player left the screen. The final build (run 47912754176, the one the release packages; test-only source change) is
+  queued the same way (`/tmp/aurora-pcplayer/install-when-free.sh`, log `/tmp/aurora-pcplayer-install.log`). Open: check
+  the Stop question, Green key, Small subtitles, saved PC-only language choices and unchanged Plex account preferences with
+  the owner.
 - 🔨 **Release packaging:** the GitHub release workflow for v2.4.0 with the verified native build.
 - ⬜ **PC player on the C4:** PC resume with the real player (2.3.0), and a Dolby Vision Profile 8 title in the final player.
 - ⬜ **Streaming on the C4:** the TV submenu playback defaults with live streams, the resolution choices including both anime
