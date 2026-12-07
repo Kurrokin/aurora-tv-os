@@ -50,6 +50,7 @@ node --check "$SRC/tv/media.js" || { echo "media.js has a syntax error - nothing
 node --check "$SRC/tv/watched.js" || exit 1
 node --check "$SRC/tv/watched-media.js" || exit 1
 node --check "$SRC/tv/watched-hls.js" || exit 1
+node --check "$SRC/tv/watched-library.js" || exit 1
 node --check "$SRC/tv/privacy.js" || { echo "privacy.js has a syntax error - nothing changed"; exit 1; }
 node --check "$SRC/tv/services.js" || { echo "services.js has a syntax error - nothing changed"; exit 1; }
 node --check "$SRC/tv/connectivity.js" || exit 1
@@ -65,7 +66,7 @@ node --check "$SRC/tv/home.js" || { echo "home.js has a syntax error - nothing c
 node --check "$SRC/tv/idle.js" || { echo "idle.js has a syntax error - nothing changed"; exit 1; }
 node --check "$SRC/tv/wallpapers.js" || { echo "wallpapers.js has a syntax error - nothing changed"; exit 1; }
 cp "$SRC/tv/aurorad.js" "$SRC/tv/media.js" "$SRC/tv/tvctl.sh" "$SRC/tv/hosts-block.txt" "$SRC/tv/plex.js" "$SRC/tv/plex-route.js" "$SRC/tv/home.js" "$BASE/"
-cp "$SRC/tv/idle.js" "$SRC/tv/watched.js" "$SRC/tv/watched-media.js" "$SRC/tv/watched-hls.js" "$SRC/tv/wallpapers.js" "$BASE/"
+cp "$SRC/tv/idle.js" "$SRC/tv/watched.js" "$SRC/tv/watched-media.js" "$SRC/tv/watched-hls.js" "$SRC/tv/watched-library.js" "$SRC/tv/wallpapers.js" "$BASE/"
 cp "$SRC/tv/wallpaper.py" "$BASE/"
 # Privacy: ad & telemetry blocker, privacy switches, background services (ported from Glasshouse, MIT)
 cp "$SRC/tv/privacy.js" "$SRC/tv/services.js" "$SRC/tv/privacyctl.sh" "$BASE/"
@@ -74,7 +75,7 @@ cp "$SRC/tv/picture-presets.js" "$BASE/"
 cp "$SRC/tv/updater.js" "$SRC/tv/updater-worker.js" "$SRC/tv/apply-update.sh" "$SRC/tv/release.json" "$BASE/"
 RECOVERY=/var/lib/webosbrew/aurora-backend
 mkdir -p -m 700 "$RECOVERY"
-for file in aurorad.js idle.js media.js watched.js watched-media.js watched-hls.js wallpapers.js plex.js plex-route.js home.js privacy.js services.js connectivity.js ssh.js pixel-cleaning.js picture-presets.js updater.js updater-worker.js apply-update.sh release.json; do
+for file in aurorad.js idle.js media.js watched.js watched-media.js watched-hls.js watched-library.js wallpapers.js plex.js plex-route.js home.js privacy.js services.js connectivity.js ssh.js pixel-cleaning.js picture-presets.js updater.js updater-worker.js apply-update.sh release.json; do
   cp "$BASE/$file" "$RECOVERY/$file.new"
   mv "$RECOVERY/$file.new" "$RECOVERY/$file"
 done

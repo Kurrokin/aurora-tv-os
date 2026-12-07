@@ -16,6 +16,8 @@ fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [R
 
 **Git.** The Home fix (`52e8b35`) and the commit that records these tasks are local only; neither was pushed to GitHub.
 Run `git status` and `git log --oneline -3` first, and push only when the owner asks (RULES.md 14).
+Use the `git-sync` agent for any pull or push, and the `documenter` agent for the records pass after each round (RULES.md 13, 14).
+Both agents are harness agents, not files in this repo, so they exist only where Claude Code's agent list includes them.
 
 **Next work.** The owner recorded three tasks on 2026-12-07 and asked that they not be started in that session. Wait for the owner
 to say which to start. Details, code pointers and open questions are at the top of [TASKS.md](TASKS.md):

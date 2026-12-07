@@ -128,4 +128,6 @@ edit(file, '    fn fx_names(fx: &[Fx<AppHost>]) -> Vec<String> {',
      '    fn fx_names(fx: &[Fx<AppHost>]) -> Vec<String> {')
 
 subprocess.run(['git', 'apply', '--ignore-space-change', '--whitespace=error', str(pathlib.Path(__file__).with_name('pc-audio.patch').resolve())], cwd=root, check=True)
-print('Prepared isolated PC player with local language settings. Dolby Vision remains upstream Auto. Native layouts and engines preserved.')
+# Aurora's playback controls: a BACK that would end a playing film asks first, and GREEN shows or hides the transport.
+subprocess.run(['git', 'apply', '--ignore-space-change', '--whitespace=error', str(pathlib.Path(__file__).with_name('pc-controls.patch').resolve())], cwd=root, check=True)
+print('Prepared isolated PC player with local language settings, the stop question and the Green key. Dolby Vision remains upstream Auto. Native layouts and engines preserved.')

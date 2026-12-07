@@ -7,7 +7,7 @@ const artifact = path.resolve(process.argv[2]);
 const metadata = JSON.parse(fs.readFileSync(path.join(artifact, 'pc-player-build.json')));
 const hash = file => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 if (metadata.source !== 'f1fdf6bc63ecc8091d2cd359b6ffa39b066948a7' || metadata.patch !== hash('native/prepare-pc-player.py') ||
-    metadata.audioPatch !== hash('native/pc-audio.patch') ||
+    metadata.audioPatch !== hash('native/pc-audio.patch') || metadata.controlsPatch !== hash('native/pc-controls.patch') ||
     !/^com\.aurora\.pcplayer_\d+\.\d+\.\d+_arm\.ipk$/.test(metadata.ipk || '')) throw Error('PC player source does not match this release');
 const ipk = path.join(artifact, 'pc-player/pkg', metadata.ipk);
 if (hash(ipk) !== metadata.sha256) throw Error('PC player artifact checksum mismatch');
