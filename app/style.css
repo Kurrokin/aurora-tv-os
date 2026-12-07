@@ -1,5 +1,8 @@
 :root {
   --ease: cubic-bezier(.2, .8, .2, 1);
+  /* Motion (2.4.0): short, decelerating entrances and quicker, accelerating exits, on transform and opacity only. */
+  --ease-in: cubic-bezier(.2, .9, .25, 1);
+  --ease-out: cubic-bezier(.45, 0, .9, .55);
   --glass: rgba(22, 26, 40, .46);
   --soft: rgba(255, 255, 255, .10);
   --wallpaper-fallback: linear-gradient(180deg, #0b1a3c 0%, #1d3a63 45%, #d9805d 72%, #2a2450 100%);
@@ -104,7 +107,7 @@ body.idle #credit { opacity: .65; }
 .tile .face {
   width: 100%; aspect-ratio: 16 / 9; border-radius: 16px; overflow: hidden; background: #17171d;
   display: flex; align-items: center; justify-content: center;
-  box-shadow: 0 5px 14px rgba(0,0,0,.35); transition: transform .25s var(--ease);
+  box-shadow: 0 5px 14px rgba(0,0,0,.35); transition: transform .18s var(--ease-in);
 }
 .tile .face img { height: 100%; width: auto; max-width: 100%; object-fit: contain; display: block; }
 .tile .face .letter { font-size: 40px; font-weight: 500; opacity: .9; }
@@ -154,9 +157,9 @@ body[data-view="walls"] #notes { top: auto; bottom: 38px; }
   position: absolute; top: 28px; right: 28px; width: 440px; padding: 22px; border-radius: 34px; z-index: 15;
   background: rgba(20, 24, 38, .66); transform: translate3d(0, 0, 0);
   will-change: transform; contain: layout style; backface-visibility: hidden;
-  transition: transform .3s cubic-bezier(.16, .84, .3, 1);
+  transition: transform .22s var(--ease-in);
 }
-#cc.hidden { transform: translate3d(560px, 0, 0); pointer-events: none; transition: transform .26s cubic-bezier(.5, 0, .75, .4); }
+#cc.hidden { transform: translate3d(500px, 0, 0); pointer-events: none; transition: transform .17s var(--ease-out); }
 /* inside the drawer, focus changes at once: an animated focus repainted the drawer every frame while it slid */
 #cc .cbtn, #cc .ccGrid .tile, #cc .slider { transition: none; }
 .ccHead { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
@@ -221,7 +224,7 @@ body[data-view="walls"] #notes { top: auto; bottom: 38px; }
 #menu {
   position: absolute; left: 0; top: 0; min-width: 260px; z-index: 20; padding: 8px; border-radius: 20px;
   background: rgba(22, 24, 34, .95); border: 1px solid rgba(255,255,255,.1); box-shadow: 0 20px 48px rgba(0,0,0,.5);
-  transition: opacity .16s ease, transform .2s var(--ease), visibility .2s;
+  transition: opacity .12s ease, transform .16s var(--ease-in), visibility .16s;
 }
 #menu.hidden { opacity: 0; transform: translateY(10px) scale(.97); visibility: hidden; pointer-events: none; }
 #menu .mtitle { font-size: 15px; opacity: .6; padding: 8px 18px 4px; }

@@ -1056,12 +1056,22 @@
     var i = L ? S.layers.indexOf(L) : S.layers.length - 1;
     if (i < 0) return;
     var gone = S.layers.splice(i), bottom = gone[0];
-    gone.reverse().forEach(function (x) { x.el.remove(); if (x.onClose) x.onClose(); });
+    gone.reverse().forEach(function (x) { leave(x); if (x.onClose) x.onClose(); });
     var t = topLayer();
     if (bottom.prev && bottom.prev.isConnected) setFocus(bottom.prev);
     else if (t) setFocus(t.el.querySelector('.f'));
     else if (S.cc) setFocus($('cc').querySelector('.f'));
     else focusFirstInView();
+  }
+  /* A closed panel, dialog or settings screen fades and slides out (themes.css .leaving) instead of vanishing; it is no
+   * longer a layer, so it takes no focus or pointer while it goes. Players and the overlay app close at once. */
+  var stillMotion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
+  function leave(L) {
+    var node = L.el;
+    if (OVERLAY || L.instant || stillMotion.matches || document.hidden || node.classList.contains('pre') ||
+        !node.matches('.panel, .backdrop, .settings, .tvShell, .recentsGlass, .recentsClassic, .shelf')) return node.remove();
+    node.classList.add('leaving');
+    setTimeout(function () { node.remove(); }, 180);
   }
   function closeLayers() { if (S.layers.length) popLayer(S.layers[0]); }
   function reachable(el) { var L = topLayer(); return L ? L.el.contains(el) : (!S.cc || !!el.closest('#cc')); }
@@ -1143,10 +1153,29 @@
     if (!$('hint').classList.contains('hidden')) hint('');
     ccReturn = S.focus;
     S.cc = true;
-    setFocus($('cc').querySelector('.ccRound .f') || $('cc').querySelector('.f'));    // the first round button (your order)
-    $('cc').classList.remove('hidden');
+    var drawer = $('cc');
+    setFocus(drawer.querySelector('.ccRound .f') || drawer.querySelector('.f'));    // the first round button (your order)
+    if (OVERLAY && !ccDrawn) {
+      // A new overlay window has not drawn the drawer yet: draw it closed, then slide it in once the window shows,
+      // so the slide is seen instead of finishing before webOS presents the window.
+      ccDrawn = true;
+      void drawer.offsetWidth;
+      whenShown(function () {
+        requestAnimationFrame(function () { requestAnimationFrame(function () { if (S.cc) drawer.classList.remove('hidden'); }); });
+      });
+    } else drawer.classList.remove('hidden');
     clearTimeout(ccT);
-    ccT = setTimeout(function () { if (S.cc) { hook('ccOpen'); refreshStatus(); refreshPicture(); refreshConnectionFeatures(); refreshPixelCleaning(); } }, OVERLAY ? 0 : 340);
+    // Status reads write into the drawer: after the slide, so it moves as one finished picture.
+    ccT = setTimeout(function () { if (S.cc) { hook('ccOpen'); refreshStatus(); refreshPicture(); refreshConnectionFeatures(); refreshPixelCleaning(); } }, OVERLAY ? 120 : 240);
+  }
+  var ccDrawn = false;
+  function whenShown(run) {
+    if (!document.hidden) return run();
+    document.addEventListener('visibilitychange', function shown() {
+      if (document.hidden) return;
+      document.removeEventListener('visibilitychange', shown);
+      run();
+    });
   }
   /* Your own order for the control center: hold OK on a tile or a round button, pick Move, then the arrows move it within
    * its group and OK (or BACK) puts it down. The order is kept in the backend's settings (ccOrder) by features.js. */
@@ -1345,7 +1374,7 @@
     if (ccReturn && ccReturn.isConnected) setFocus(ccReturn); else focusFirstInView();
     if (S.picking) hint('OK adds or removes an app  ·  BACK when done');
     // the overlay app (control center over another app) ends once its drawer has slid away: the app below is untouched
-    if (OVERLAY && !keepOverlay) setTimeout(function () { if (!S.cc && S.mode !== 'fireworks' && !topLayer()) endOverlay(); }, 320);
+    if (OVERLAY && !keepOverlay) setTimeout(function () { if (!S.cc && S.mode !== 'fireworks' && !topLayer()) endOverlay(); }, 190);
   }
   function paintPicture() {
     var m = S.pic.pictureMode, b = S.pic.backlight;
