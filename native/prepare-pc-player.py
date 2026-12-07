@@ -105,6 +105,17 @@ edit('rust-modules/screens/src/preferences_tests.rs',
 edit('rust-modules/plex/src/plex/session/prefs_characterisation_tests.rs',
      'assert_eq!(stored_effective::<SubtitleSizePref>(&fresh, &seat), SubtitleSize::Medium,',
      'assert_eq!(stored_effective::<SubtitleSizePref>(&fresh, &seat), SubtitleSize::Small,')
+file = 'rust-modules/src/app/restore_characterisation_tests.rs'
+edit(file, 'const DEFAULTS: Cells = Cells {\n    quality: PlaybackQuality::Original,\n    direct_play: DirectPlayMode::Auto,\n    size: SubtitleSize::Medium,',
+     'const DEFAULTS: Cells = Cells {\n    quality: PlaybackQuality::Original,\n    direct_play: DirectPlayMode::Auto,\n    size: SubtitleSize::Small,')
+edit(file, 'assert_eq!(session::peek().prefs.subtitle_size, SubtitleSize::Medium, "the legacy key chose nothing");',
+     'assert_eq!(session::peek().prefs.subtitle_size, SubtitleSize::Small, "the legacy key chose nothing");')
+edit(file, 'assert_eq!((a.subtitle_size(), a.direct_play_mode()), (SubtitleSize::Medium, DirectPlayMode::Auto),',
+     'assert_eq!((a.subtitle_size(), a.direct_play_mode()), (SubtitleSize::Small, DirectPlayMode::Auto),')
+edit(file, 'assert_eq!(plx_media::route::subtitle_size(), SubtitleSize::Medium, "B reads Medium, not A\'s Large");',
+     'assert_eq!(plx_media::route::subtitle_size(), SubtitleSize::Small, "B reads the default, not A\'s Large");')
+edit(file, 'assert_eq!(plx_media::route::subtitle_size(), SubtitleSize::Medium, "B reads the fallback, not A\'s Large");',
+     'assert_eq!(plx_media::route::subtitle_size(), SubtitleSize::Small, "B reads the fallback, not A\'s Large");')
 # The language pickers save to this television's PC player profile, so they carry no Plex account note.
 edit('rust-modules/screens/src/preferences_text_fit_tests.rs',
      '&Whose::Nobody), plx_os::i18n::msg::settings_audio_account_note(), "{tag} {field:?}");',
