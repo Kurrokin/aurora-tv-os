@@ -81,6 +81,34 @@ for name, numbers in {
             raise SystemExit('Subtitle default assertion context changed: ' + name + ':' + str(number))
         lines[number - 1] = lines[number - 1].replace('SubtitleSize::Medium', 'SubtitleSize::Small')
     file.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+# The same Small default in the upstream suites that read the default size (an empty record, a fresh
+# session, a profile that never picked). Explicit Medium picks keep their meaning.
+edit('rust-modules/media/src/route/prefs_tests.rs',
+     'Cells(Quality::Original, DirectPlayMode::Auto, SubtitleSize::Medium, SubtitlePosition::Low,',
+     'Cells(Quality::Original, DirectPlayMode::Auto, SubtitleSize::Small, SubtitlePosition::Low,')
+edit('rust-modules/media/src/route/prefs_tests.rs',
+     'assert_eq!(subtitle_size(), SubtitleSize::Medium, "and it is u1\'s, not u2\'s");',
+     'assert_eq!(subtitle_size(), SubtitleSize::Small, "and it is u1\'s, not u2\'s");')
+edit('rust-modules/screens/src/preferences/picker_tests.rs',
+     'plx_media::route::SubtitleSize::Medium,\n        "the legacy key says Medium");',
+     'plx_media::route::SubtitleSize::Small,\n        "the legacy key holds the default");')
+edit('rust-modules/screens/src/preferences_tests.rs',
+     '    plx_media::route::restore_subtitle_size(plx_media::route::SubtitleSize::Medium);\n'
+     '    plx_media::route::restore_subtitle_position(plx_media::route::SubtitlePosition::Low);\n'
+     '    let account = Account::new("pref-parent-look"',
+     '    plx_media::route::restore_subtitle_size(plx_media::route::SubtitleSize::Small);\n'
+     '    plx_media::route::restore_subtitle_position(plx_media::route::SubtitlePosition::Low);\n'
+     '    let account = Account::new("pref-parent-look"')
+edit('rust-modules/screens/src/preferences_tests.rs',
+     'assert_eq!(parent.state.values[size_row], plx_os::i18n::msg::settings_playback_subtitle_size_medium());',
+     'assert_eq!(parent.state.values[size_row], plx_os::i18n::msg::settings_playback_subtitle_size_small());')
+edit('rust-modules/plex/src/plex/session/prefs_characterisation_tests.rs',
+     'assert_eq!(stored_effective::<SubtitleSizePref>(&fresh, &seat), SubtitleSize::Medium,',
+     'assert_eq!(stored_effective::<SubtitleSizePref>(&fresh, &seat), SubtitleSize::Small,')
+# The language pickers save to this television's PC player profile, so they carry no Plex account note.
+edit('rust-modules/screens/src/preferences_text_fit_tests.rs',
+     '&Whose::Nobody), plx_os::i18n::msg::settings_audio_account_note(), "{tag} {field:?}");',
+     '&Whose::Nobody), "", "{tag} {field:?}");')
 edit('rust-modules/screens/src/login.rs',
      '_ => self.draw_working(f, p, &env, plx_os::i18n::msg::browse_login_connecting(), focus),',
      '_ => self.draw_working(f, p, &env, "", focus),')
