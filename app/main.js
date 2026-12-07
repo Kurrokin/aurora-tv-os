@@ -2166,11 +2166,14 @@
   // The PC header opens the PC player, so its themed catalog (and the Plex reads behind it) is prepared only when the
   // previous PC appearance is chosen. The TV header is ready once its scripts load; Watched's Home is read behind it
   // into the TV submenu's copy (tv-submenu.js prefetch), so a slow Watched never keeps the header disabled.
-  if (prefersThemedPc()) deferredHeader('pcTab', function () {
-    return preparePc().then(function () {
-      return api('/plex/status', undefined, 5000).then(function (status) {
-        if (status.linked) return api('/plex/sections', undefined, 12000);
-      }).catch(function () { /* PC player can still offer its own sign-in or retry. */ });
+  // (The saved settings are read by features.js, which runs after this file: decide once every script has run.)
+  document.addEventListener('DOMContentLoaded', function () {
+    if (prefersThemedPc()) deferredHeader('pcTab', function () {
+      return preparePc().then(function () {
+        return api('/plex/status', undefined, 5000).then(function (status) {
+          if (status.linked) return api('/plex/sections', undefined, 12000);
+        }).catch(function () { /* PC player can still offer its own sign-in or retry. */ });
+      });
     });
   });
   deferredHeader('tvTab', function () {

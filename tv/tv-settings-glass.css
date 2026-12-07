@@ -1,7 +1,21 @@
 /* Aurora Liquid Glass for the TV's own settings screens, appended to their stylesheet while Quick Settings >
-   Glass TV settings is on (tv/tv-settings-glass.js). Enact Sandstone takes its colours from variables, so the theme
-   sets those; surfaces are matched by component name ("Panels_Panels_panels__…"), never by a build's hash.
-   The material is Aurora's: neutral graphite glass with a white hairline edge and a white focus. */
+   Glass TV settings is on (tv/tv-settings-glass.js). The material is Aurora's: neutral graphite glass with a white
+   hairline edge and a white focus. Only design tokens and component names are used, never a build's class hashes.
+
+   LG webOS 24 (the C4's com.palm.app.settings): its design system takes every colour from :root semantic tokens.
+   The settings window is transparent, so a translucent overlay surface lets the picture behind show through. */
+:root {
+  --semantic-color-background-overlay-default: rgba(58, 62, 74, .84);
+  --semantic-color-background-full-default: rgba(14, 16, 22, .88);
+  --semantic-color-background-popup-default: rgba(242, 244, 248, .94);
+  --semantic-color-surface-default: rgba(255, 255, 255, .15);
+  --semantic-color-surface-default-selected: rgba(255, 255, 255, .28);
+  --semantic-color-surface-default-placeholder: rgba(255, 255, 255, .10);
+  --semantic-color-stroke-overlay-default: rgba(255, 255, 255, .26);
+  --semantic-color-stroke-main: rgba(255, 255, 255, .30);
+}
+/* Enact Sandstone (webOS OSE and other builds) takes its colours from --sand-* variables and names its components;
+   panels are matched by component name ("Panels_Panels_panels__…"). */
 .sandstone-theme, [class*="ThemeDecorator_root"] {
   --sand-focus-bg-color: #ffffff;
   --sand-focus-bg-color-rgb: 255, 255, 255;
