@@ -107,7 +107,7 @@ const SETTING_TYPES = { theme: 'string', intro: 'boolean', notifications: 'boole
   overallTheme: 'string', inputPickerTheme: 'string', inputPickerSize: 'string', streamingTheme: 'string',
   ccFeatureButtonsManaged: 'boolean', ccPixelButtonsManaged: 'boolean', picturePresets: 'object',
   clockZone: 'string', clockTemp: 'boolean', ccClockZone: 'string', ccTemp: 'boolean', glassTvSettings: 'boolean',
-  ccGlassButtonManaged: 'boolean', startOnLauncher: 'boolean' };
+  ccGlassButtonManaged: 'boolean', startOnLauncher: 'boolean', glassTint: 'string', glassTintStrength: 'string' };
 // A second clock's time zone: an IANA name such as America/New_York, or '' for none.
 const TIME_ZONE = /^(?:|UTC|[A-Z][A-Za-z_]+(?:\/[A-Z][A-Za-z_+-]+){1,2})$/;
 const PC_THEMES = ['aurora', 'classic', 'native', 'cinema', 'fusion', 'showcase'];
@@ -146,6 +146,8 @@ function saveSettings(change) {
   if (!['overall', 'aurora', 'glass', 'cinema'].includes(settings.streamingTheme)) delete settings.streamingTheme;
   if (!['overall', 'regular', 'aurora', 'glass'].includes(settings.inputPickerTheme)) delete settings.inputPickerTheme;
   if (!['small', 'medium', 'large'].includes(settings.inputPickerSize)) delete settings.inputPickerSize;
+  if (!Object.hasOwn(require('./tv-settings-glass').TINTS, settings.glassTint)) delete settings.glassTint;
+  if (!['light', 'medium', 'strong'].includes(settings.glassTintStrength)) delete settings.glassTintStrength;
   ['clockZone', 'ccClockZone'].forEach(function (key) {
     if (typeof settings[key] === 'string' && (settings[key].length > 40 || !TIME_ZONE.test(settings[key]))) delete settings[key];
   });
@@ -1260,7 +1262,8 @@ setTimeout(enforceLiveTv, 2000);
    mounts live in memory, so they are put back after each start once the system has settled. */
 let tvSettingsGlass = null;
 try {
-  tvSettingsGlass = require('./tv-settings-glass')({ log, luna, run: function (cmd, args) {
+  tvSettingsGlass = require('./tv-settings-glass')({ log, luna,
+    tint: () => ({ color: settings.glassTint, strength: settings.glassTintStrength }), run: function (cmd, args) {
     return new Promise(function (resolve) { cp.execFile(cmd, args, { timeout: 8000 }, function (err, out) { resolve({ err, stdout: String(out || '') }); }); });
   } });
 } catch (e) { log('glass TV settings unavailable:', e.message); }
@@ -1528,9 +1531,11 @@ const server = http.createServer(async function (req, res) {
         }
         saveSettings({ ...rudyTheme.appearance, overallTheme: 'rudy' });
       } else {
-        const glassBefore = !!settings.glassTvSettings;
+        const glassBefore = !!settings.glassTvSettings, tintBefore = (settings.glassTint || '') + ':' + (settings.glassTintStrength || '');
         saveSettings(b);
-        if (!!settings.glassTvSettings !== glassBefore) applyGlassTvSettings('settings');
+        const tintAfter = (settings.glassTint || '') + ':' + (settings.glassTintStrength || '');
+        if (!!settings.glassTvSettings !== glassBefore || (settings.glassTvSettings && tintAfter !== tintBefore))
+          applyGlassTvSettings('settings');
       }
       return send(res, 200, settingsResponse());
     }

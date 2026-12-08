@@ -796,7 +796,8 @@
     if (id === 'com.aurora.watched' && window.Aurora && window.Aurora.cfg) {
       var appearance = window.Aurora.cfg;
       params = Object.assign({ streamingTheme: appearance.streamingTheme,
-        overallTheme: appearance.overallTheme, rudyBase: appearance.rudyBase, theme: appearance.theme }, params || {});
+        overallTheme: appearance.overallTheme, rudyBase: appearance.rudyBase, theme: appearance.theme,
+        glassTint: appearance.glassTint, glassTintStrength: appearance.glassTintStrength }, params || {});
     }
     // A PC player launch without a title names itself, so the TV cannot replay the last title's Play link
     // (aurorad's launch() does the same for requests that go through it).
@@ -2075,10 +2076,17 @@
     }
     if (p.inputs) {
       paramsAt = Date.now();
-      var pickerOpen = S.layers[0] && S.layers[0].inputPicker;
-      closeOverlays(true);
-      if (!pickerOpen) hook('inputMenu');
-      else if (OVERLAY) endOverlay();
+      // The Input button opens the picker over whatever is on screen (the TV submenu, a playing title, settings) and
+      // closes it again; it no longer closes those screens and drops the viewer on Home.
+      var picker = S.layers.filter(function (L) { return L.inputPicker; })[0];
+      if (picker) {
+        popLayer(picker);
+        if (OVERLAY && !S.layers.length && !S.cc) endOverlay();
+        return;
+      }
+      if (OVERLAY) closeOverlays(true);
+      else { cancelHold(); if (S.mode === 'move') endMove(); closeMenu(); if (S.cc) closeCC(); }
+      hook('inputMenu');
       return;
     }
     if (p.recents) {
@@ -2117,6 +2125,9 @@
     shownAt = Date.now();
     tick();
     if (OVERLAY) return;
+    // The HDMI dots on Home are read at once when Aurora comes back (the TV answers in about 20 ms), not after the
+    // slide-in delay or the next poll.
+    loadInputs();
     playbackActivity();
     if (S.mode !== 'fireworks' && Date.now() - paramsAt > 1500 && !guarded()) closeOverlays();
     // after the page and whatever opened it (recent apps, control center) have finished sliding in: rebuilding the dock
@@ -2141,6 +2152,7 @@
   if (OVERLAY && cachedInputs && Array.isArray(cachedInputs.inputs)) { S.inputs = cachedInputs.inputs; S.logos = cachedInputs.logos || {}; }
   if (!OVERLAY) {
   if (cachedInputs && Array.isArray(cachedInputs.inputs)) { S.inputs = cachedInputs.inputs; S.logos = cachedInputs.logos || {}; renderInputs(); }
+  loadInputs();                           // the dots from the TV straight away, before the rest of the start-up reads
   var cachedDock = load('dock', []);
   S.dock = Array.isArray(cachedDock) ? cachedDock.filter(function (id) { return !!S.apps[id]; }) : [];
   document.body.dataset.view = 'home';
@@ -2190,7 +2202,7 @@
   setInterval(updateWeather, WEATHER_REFRESH_MS);
   setInterval(function () {
     if (!document.hidden && S.view === 'home' && !S.cc && !topLayer() && S.mode === 'nav') loadInputs();
-  }, 5000);
+  }, 2000);
   } else {
     tick();
   }

@@ -8,6 +8,21 @@ This is the active open list. It merges the duplicate open items from the older 
 Items marked "Merged" were folded into the entry above them. Details of the 2.4.0 work: the section below and
 [docs/verification/2.4.0.md](docs/verification/2.4.0.md).
 
+### New from the owner — 2026-12-08, second batch (in 2.4.1, deployed and checked on the C4)
+
+- ✅ **Input button kicked the viewer to Home.** In Aurora the Input button now opens the picker over whatever is on screen
+  (the TV submenu, a playing title, settings) and a second press closes only the picker; before, it closed every screen.
+  Over the TV submenu the picker uses the plain glass instead of the wallpaper glass. C4: picker over the TV submenu, then
+  the submenu still there after the second press.
+- ✅ **Home HDMI shortcuts: dark tint back, faster dots.** The shortcuts are dark again (`rgba(10,10,10,.72)`, glass edge) in the
+  Glass layout; the red/green dots are read from the TV as Home starts and whenever Aurora comes back (the TV answers in
+  about 20 ms), then every 2 s on Home (was: up to 60 s after coming back, then every 5 s). C4: PS5 red, Streamer and PC green.
+- ✅ **Tint colours for Liquid Glass.** Launcher settings > Appearance > Liquid Glass tint (None, Blue, Purple, Pink, Red,
+  Orange, Gold, Green, Teal) and Tint strength (Light, Medium, Strong). It colours the dock, tabs, Quick Settings, panels,
+  dialogs, settings, the input picker, notes, menus, the TV submenu's Liquid Glass theme and Glass TV settings. C4: Blue on
+  Home, Quick Settings and the input picker, then set back to None. Glass TV settings with a tint was not seen on the C4
+  (the owner switched Glass TV settings off during the check); a test covers it.
+
 ### New from the owner — 2026-12-08 (Aurora 2.4.1, deployed and checked on the C4)
 
 Evidence: [docs/verification/2.4.1.md](docs/verification/2.4.1.md). 75/75 Node tests on the C4.

@@ -99,3 +99,26 @@ test('an older mounted Aurora style is replaced by the current one', async t => 
   assert.deepEqual(f.calls.map(c => c[0]), ['umount', 'mount']);
   assert.ok(fs.readFileSync(copy, 'utf8').includes('--sand-focus-bg-color'));
 });
+
+test('the Liquid Glass tint colours the TV settings glass and a new tint replaces the mounted copy', async t => {
+  const f = fixture(t);
+  assert.equal(create.tintRule({ color: 'none' }), '');
+  assert.equal(create.tintRule({ color: 'unknown' }), '');
+  const rule = create.tintRule({ color: 'blue', strength: 'strong' });
+  assert.match(rule, /--aurora-glass: linear-gradient\(rgba\(64, 128, 255, 0\.34\), rgba\(64, 128, 255, 0\.34\)\), linear-gradient\(155deg/);
+  assert.match(create.tintRule({ color: 'teal' }), /rgba\(40, 200, 210, 0\.22\)/, 'medium when no strength is saved');
+  let tint = { color: 'none' };
+  const glass = create({ appsDir: path.dirname(f.app), stageDir: path.join(f.root, 'stage'), glassCss: path.join(f.root, 'glass.css'),
+    mountsFile: path.join(f.root, 'mounts'), run: async (cmd, args) => {
+      const file = path.join(f.root, 'mounts'), lines = fs.readFileSync(file, 'utf8').split('\n').filter(Boolean);
+      if (cmd === 'mount') lines.push('none ' + args[2] + ' squashfs ro 0 0');
+      fs.writeFileSync(file, (cmd === 'umount' ? lines.filter(l => l.split(' ')[1] !== args[0]) : lines).join('\n') + '\n');
+      return {};
+    }, tint: () => tint });
+  await glass.apply();
+  const copy = path.join(f.root, 'stage', 'com.palm.app.settings', 'main.css');
+  assert.doesNotMatch(fs.readFileSync(copy, 'utf8'), /rgba\(255, 95, 170/);
+  tint = { color: 'pink', strength: 'light' };
+  await glass.apply();
+  assert.match(fs.readFileSync(copy, 'utf8'), /rgba\(255, 95, 170, 0\.12\)/);
+});

@@ -12,6 +12,11 @@
     if (typeof settings.streamingTheme === 'string') cfg.streamingTheme = settings.streamingTheme;
     if (typeof settings.rudyBase === 'string') cfg.rudyBase = settings.rudyBase;
     if (typeof settings.theme === 'string') cfg.theme = settings.theme;
+    if (typeof settings.glassTint === 'string') cfg.glassTint = settings.glassTint;
+    if (typeof settings.glassTintStrength === 'string') cfg.glassTintStrength = settings.glassTintStrength;
+    // The Liquid Glass tint (themes.css): themes.css ignores names it does not know.
+    document.body.dataset.glassTint = /^[a-z]{1,12}$/.test(cfg.glassTint || '') ? cfg.glassTint : 'none';
+    document.body.dataset.glassStrength = /^[a-z]{1,12}$/.test(cfg.glassTintStrength || '') ? cfg.glassTintStrength : 'medium';
     try { localStorage.setItem('aurora.streamingAppearance', JSON.stringify(cfg)); } catch (_) {}
     if (window.Aurora.hooks.streamingTheme) window.Aurora.hooks.streamingTheme(cfg);
   }

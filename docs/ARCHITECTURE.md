@@ -23,6 +23,17 @@ an Aurora or Rudy palette with the Glass layout gets it too, and the TV submenu'
 `themes.css` and `streaming.css` is a neutral grey (no navy or blue cast); only state accents (an on switch, the Play button
 of the Aurora streaming theme) keep a colour.
 
+**Liquid Glass tint (`themes.css`, `features.js`, `tv/tv-settings-glass.js`).** Settings `glassTint` (none, blue, purple, pink,
+red, orange, gold, green, teal) and `glassTintStrength` (light .12, medium .22, strong .34 alpha) set `body[data-glass-tint]`
+and `body[data-glass-strength]`, which define `--glass-color`; every glass background starts with a
+`linear-gradient(var(--glass-color), …)` layer (transparent for none), including the TV submenu's glass variables. aurorad
+validates both and remounts Glass TV settings with `tintRule()` when the tint changes. Panels over a full screen other than
+settings (the TV submenu, a player) use the plain material, since the wallpaper is not behind them.
+
+**Input button and HDMI dots (`main.js`).** The `inputs` launch parameter adds the picker on top of the current layers (a
+second press removes only the picker); the overlay app keeps its own behaviour. `loadInputs()` runs at start, on every
+`visibilitychange` to visible and every 2 s on Home.
+
 **Second clock and temperature (`main.js`, `features.js`).** `clockZone`, `clockTemp` (Home time pill: `#tZone`, `#tTemp`) and
 `ccClockZone`, `ccTemp` (Quick Settings clock: `#ccZone`, `#ccTemp`). `CLOCK_ZONES` lists 21 cities; `zoneTime` uses Intl and
 falls back to a table with the EU, US, Israel, Sydney and Auckland summer-time rules. aurorad validates the zone names.

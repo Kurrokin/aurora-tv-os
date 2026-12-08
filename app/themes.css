@@ -188,8 +188,8 @@ body.wallpaperPreview #top .glass, body.wallpaperPreview #dockBar {
 body[data-theme="glass"] #qsBtn, body[data-theme="glass"] #credit { display: none; }
 body[data-theme="glass"] #shade { background: linear-gradient(180deg, rgba(0,0,0,.22), transparent 20%, transparent 62%, rgba(0,0,0,.34)); }
 body[data-theme="glass"]:not([data-view="home"]) #shade { background: rgba(11,11,11,.74); }
-body[data-theme="glass"] .glass { background: linear-gradient(160deg, rgba(166,166,166,.20), rgba(37,37,37,.46)); border-color: rgba(255,255,255,.22); box-shadow: inset 0 1px 0 rgba(255,255,255,.18); }
-body[data-theme="glass"] #cc { background: linear-gradient(160deg, rgba(71,71,71,.76), rgba(23,23,23,.84)); }
+body[data-theme="glass"] .glass { background: linear-gradient(var(--glass-color), var(--glass-color)), linear-gradient(160deg, rgba(166,166,166,.20), rgba(37,37,37,.46)); border-color: rgba(255,255,255,.22); box-shadow: inset 0 1px 0 rgba(255,255,255,.18); }
+body[data-theme="glass"] #cc { background: linear-gradient(var(--glass-color), var(--glass-color)), linear-gradient(160deg, rgba(71,71,71,.76), rgba(23,23,23,.84)); }
 body[data-theme="glass"] #tabs { height: 52px; padding: 5px; }
 body[data-theme="glass"] .tab { padding: 0 22px; line-height: 40px; }
 body[data-theme="glass"] #timePill { height: 52px; padding: 0 18px; line-height: 50px; }
@@ -242,8 +242,8 @@ body[data-theme="glass"] #viewWalls .gridWrap { top: 208px; }
 :root { --glass-img: none; --glass-tint: rgba(26, 26, 26, .46); }
 body[data-theme="glass"] { --glass-tint: rgba(49, 49, 49, .34); }
 body.bakedGlass .glass, body.bakedGlass #cc {
-  background-image: linear-gradient(var(--glass-tint), var(--glass-tint)), var(--glass-img);
-  background-size: 100% 100%, 1920px 1080px; background-repeat: no-repeat;
+  background-image: linear-gradient(var(--glass-color), var(--glass-color)), linear-gradient(var(--glass-tint), var(--glass-tint)), var(--glass-img);
+  background-size: 100% 100%, 100% 100%, 1920px 1080px; background-repeat: no-repeat;
   backdrop-filter: none; -webkit-backdrop-filter: none;
 }
 body.bakedGlass #tabs, body.bakedGlass #dockBar, body.bakedGlass #cc, body.bakedGlass #timePill, body.bakedGlass #qsBtn {
@@ -401,7 +401,7 @@ body[data-settings-glass="on"] .dialog,
 body[data-settings-glass="on"] .settingsCard,
 .inputPicker.liquidMaterial {
   border: 1px solid var(--liquid-edge, rgba(255, 255, 255, .24));
-  background: var(--liquid-plain, linear-gradient(155deg, rgba(102, 102, 102, .66), rgba(44, 44, 44, .80) 62%, rgba(35, 35, 35, .84)));
+  background: linear-gradient(var(--glass-color), var(--glass-color)), var(--liquid-plain, linear-gradient(155deg, rgba(102, 102, 102, .66), rgba(44, 44, 44, .80) 62%, rgba(35, 35, 35, .84)));
   box-shadow: var(--liquid-depth, inset 0 1px rgba(255, 255, 255, .30), 0 18px 48px rgba(0, 0, 0, .30));
   backdrop-filter: none; -webkit-backdrop-filter: none;
 }
@@ -418,18 +418,18 @@ body.bakedGlass[data-settings-glass="on"] #layers .dialog,
 body.bakedGlass[data-settings-glass="on"] #layers .settingsCard,
 body.bakedGlass #layers .inputPicker.liquidMaterial {
   background-color: transparent;
-  background-image: linear-gradient(var(--glass-tint), var(--glass-tint)), var(--glass-img);
-  background-size: 100% 100%, 1920px 1080px; background-repeat: no-repeat;
+  background-image: linear-gradient(var(--glass-color), var(--glass-color)), linear-gradient(var(--glass-tint), var(--glass-tint)), var(--glass-img);
+  background-size: 100% 100%, 100% 100%, 1920px 1080px; background-repeat: no-repeat;
 }
-html.overlay body[data-theme="glass"] #cc { background: var(--liquid-plain) !important; }
+html.overlay body[data-theme="glass"] #cc { background: linear-gradient(var(--glass-color), var(--glass-color)), var(--liquid-plain) !important; }
 /* Fullscreen screens (settings, recents) lie on the blurred wallpaper under a neutral scrim. */
 body[data-theme="glass"] #layers > .full:not(.streamSurface):not(.cinemaMode):not(.plexPlayer),
 body[data-settings-glass="on"] #layers > .settings.full {
-  background: linear-gradient(var(--liquid-scrim), var(--liquid-scrim)), var(--glass-img, none) center / 1920px 1080px no-repeat, #1e1e1e;
+  background: linear-gradient(var(--glass-color), var(--glass-color)), linear-gradient(var(--liquid-scrim), var(--liquid-scrim)), var(--glass-img, none) center / 1920px 1080px no-repeat, #1e1e1e;
 }
 html.overlay body[data-theme="glass"] #layers > .full:not(.streamSurface):not(.cinemaMode):not(.plexPlayer),
 html.overlay body[data-settings-glass="on"] #layers > .settings.full {
-  background: rgba(24, 24, 24, .86);
+  background: linear-gradient(var(--glass-color), var(--glass-color)), rgba(24, 24, 24, .86);
 }
 body[data-theme="glass"] .backdrop,
 body[data-settings-glass="on"] .backdrop { background: rgba(12, 12, 12, .42); }
@@ -442,7 +442,6 @@ body[data-theme="glass"] .choice,
 body[data-theme="glass"] .ccGrid .tile,
 body[data-theme="glass"] .cbtn,
 body[data-theme="glass"] .slider,
-body[data-theme="glass"] .hdmi,
 body[data-settings-glass="on"] #layers .row,
 body[data-settings-glass="on"] #layers .btn,
 body[data-settings-glass="on"] #layers .key,
@@ -452,7 +451,8 @@ body[data-settings-glass="on"] #layers .choice,
   background: var(--liquid-leaf, rgba(255, 255, 255, .13));
   box-shadow: inset 0 1px rgba(255, 255, 255, .16);
 }
-body[data-theme="glass"] .hdmi { border-color: var(--liquid-edge); }
+/* The HDMI shortcuts on Home keep their dark tint over the wallpaper (the owner's choice), with the glass edge. */
+body[data-theme="glass"] .hdmi { border-color: var(--liquid-edge); box-shadow: inset 0 1px rgba(255, 255, 255, .14); }
 body[data-theme="glass"] .ccGrid .tile.on,
 body[data-theme="glass"] .pillBtn.on,
 body[data-theme="glass"] .btn.primary,
@@ -489,3 +489,28 @@ body[data-theme="glass"] .pSettings { border-radius: 28px; }
 
 /* The input picker keeps its chosen geometry; its material follows the picker theme above. */
 #tabs .loadingTab { opacity: .38; filter: grayscale(1); cursor: progress; }
+
+/* ============================================================ Liquid Glass tint (2.4.1, Launcher settings > Appearance)
+   An optional colour laid over every glass surface: the dock, tabs, Quick Settings, panels, dialogs, settings, the input
+   picker, notes, menus and the TV submenu's Liquid Glass theme. None (the default) keeps the neutral glass. The same
+   colours tint Glass TV settings (tv/tv-settings-glass.js TINTS). */
+body { --glass-color: rgba(0, 0, 0, 0); --tint-a: .22; }
+body[data-glass-strength="light"] { --tint-a: .12; }
+body[data-glass-strength="strong"] { --tint-a: .34; }
+body[data-glass-tint="blue"] { --glass-color: rgba(64, 128, 255, var(--tint-a)); }
+body[data-glass-tint="purple"] { --glass-color: rgba(150, 95, 255, var(--tint-a)); }
+body[data-glass-tint="pink"] { --glass-color: rgba(255, 95, 170, var(--tint-a)); }
+body[data-glass-tint="red"] { --glass-color: rgba(255, 72, 72, var(--tint-a)); }
+body[data-glass-tint="orange"] { --glass-color: rgba(255, 150, 50, var(--tint-a)); }
+body[data-glass-tint="gold"] { --glass-color: rgba(255, 205, 60, var(--tint-a)); }
+body[data-glass-tint="green"] { --glass-color: rgba(70, 210, 120, var(--tint-a)); }
+body[data-glass-tint="teal"] { --glass-color: rgba(40, 200, 210, var(--tint-a)); }
+/* Over the TV submenu, a player or another full screen the wallpaper is not what lies behind, so a panel there (the
+   input picker opened with the Input button, a menu) is the plain glass material instead of the wallpaper glass. */
+body.bakedGlass[data-theme="glass"] #layers > .full:not(.settings) ~ .panel:not(.streamSurface),
+body.bakedGlass #layers > .full:not(.settings) ~ .inputPicker.liquidMaterial,
+body.bakedGlass[data-theme="glass"] #layers > .full:not(.settings) ~ .backdrop > .dialog {
+  background: linear-gradient(var(--glass-color), var(--glass-color)),
+    var(--liquid-plain, linear-gradient(155deg, rgba(102, 102, 102, .66), rgba(44, 44, 44, .80) 62%, rgba(35, 35, 35, .84)));
+  background-size: auto;
+}

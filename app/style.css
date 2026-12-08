@@ -87,7 +87,7 @@ body.idle #credit { opacity: .65; }
 #hdmiRow { position: absolute; left: 0; right: 0; bottom: 250px; height: 62px; display: flex; justify-content: center; gap: 16px; }
 .hdmi {
   display: flex; align-items: center; gap: 12px; height: 62px; min-width: 172px; max-width: 260px; padding: 0 22px 0 18px;
-  border-radius: 100px; background: rgba(26,26,26,.72); border: 1px solid rgba(255,255,255,.12);
+  border-radius: 100px; background: rgba(10,10,10,.72); border: 1px solid rgba(255,255,255,.12);
   transition: transform .2s var(--ease), background .15s;
 }
 .hdmi .ico { flex: none; width: 36px; height: 36px; display: flex; align-items: center; justify-content: center; }
