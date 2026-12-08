@@ -3,14 +3,14 @@
   /* Motion (2.4.0): short, decelerating entrances and quicker, accelerating exits, on transform and opacity only. */
   --ease-in: cubic-bezier(.2, .9, .25, 1);
   --ease-out: cubic-bezier(.45, 0, .9, .55);
-  --glass: rgba(22, 26, 40, .46);
+  --glass: rgba(26, 26, 26, .46);
   --soft: rgba(255, 255, 255, .10);
   --wallpaper-fallback: linear-gradient(180deg, #0b1a3c 0%, #1d3a63 45%, #d9805d 72%, #2a2450 100%);
 }
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body {
   width: 1920px; height: 1080px; overflow: hidden;
-  background: #0a1430; color: #fff;
+  background: #141414; color: #fff;
   font-family: "Google Sans", "Product Sans", "LG Smart UI", "Roboto", "Segoe UI", sans-serif;
   -webkit-font-smoothing: antialiased;
   user-select: none; cursor: default;
@@ -28,7 +28,7 @@ html, body { background-color: transparent; }
   background: linear-gradient(180deg, rgba(0,0,0,.30), transparent 24%, transparent 66%, rgba(0,0,0,.45));
 }
 /* Apps / Wallpapers: darken the picture instead of adding another blur layer */
-body:not([data-view="home"]) #shade { background: rgba(6, 8, 18, .78); }
+body:not([data-view="home"]) #shade { background: rgba(9, 9, 9, .78); }
 
 /* ---------- frosted glass: backdrop blur on the three large surfaces only (GPU cost) ---------- */
 .glass { background: var(--glass); border: 1px solid rgba(255,255,255,.12); }
@@ -42,7 +42,7 @@ body:not([data-view="home"]) #shade { background: rgba(6, 8, 18, .78); }
 .tab { padding: 0 26px; border-radius: 100px; font-size: 20px; line-height: 46px; opacity: .82; transition: background .15s, color .15s, opacity .15s; }
 button.tab { border: 0; background: transparent; color: inherit; font-family: inherit; }
 .tab.on { background: rgba(255,255,255,.18); opacity: 1; }
-.tab.focus { background: rgba(255,255,255,.94); color: #10131c; opacity: 1; }
+.tab.focus { background: rgba(255,255,255,.94); color: #131313; opacity: 1; }
 #topRight { position: absolute; right: 56px; top: 0; display: flex; gap: 14px; }
 #timePill { height: 60px; padding: 0 24px; font-size: 20px; line-height: 58px; font-variant-numeric: tabular-nums; }
 /* the second clock and the temperature beside the time (launcher settings: Home & header) */
@@ -81,13 +81,13 @@ body.idle #credit { opacity: .65; }
 #dock .tile { width: 168px; flex: none; }
 #dock .tile .label, #dock .tile .check { display: none; }
 #dockAdd { font-size: 22px; padding: 18px 34px; border-radius: 18px; background: var(--soft); }
-#dockAdd.focus { background: rgba(255,255,255,.94); color: #10131c; }
+#dockAdd.focus { background: rgba(255,255,255,.94); color: #131313; }
 
 /* ---------- HDMI shortcuts (above the app bar) ---------- */
 #hdmiRow { position: absolute; left: 0; right: 0; bottom: 250px; height: 62px; display: flex; justify-content: center; gap: 16px; }
 .hdmi {
   display: flex; align-items: center; gap: 12px; height: 62px; min-width: 172px; max-width: 260px; padding: 0 22px 0 18px;
-  border-radius: 100px; background: rgba(22,26,40,.72); border: 1px solid rgba(255,255,255,.12);
+  border-radius: 100px; background: rgba(26,26,26,.72); border: 1px solid rgba(255,255,255,.12);
   transition: transform .2s var(--ease), background .15s;
 }
 .hdmi .ico { flex: none; width: 36px; height: 36px; display: flex; align-items: center; justify-content: center; }
@@ -99,13 +99,13 @@ body.idle #credit { opacity: .65; }
 .hdmi .dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: #55d68a; margin-left: 6px; vertical-align: 1px; }
 .hdmi .dot.off { background: #f36b74; }
 .hiddenAppsButton { align-self: center; }
-.hdmi.focus { background: rgba(255,255,255,.94); color: #10131c; transform: scale(1.07); }
+.hdmi.focus { background: rgba(255,255,255,.94); color: #131313; transform: scale(1.07); }
 .hdmi.focus .ico svg { filter: invert(1); }
 
 /* ---------- app tiles (16:9) ---------- */
 .tile { position: relative; }
 .tile .face {
-  width: 100%; aspect-ratio: 16 / 9; border-radius: 16px; overflow: hidden; background: #17171d;
+  width: 100%; aspect-ratio: 16 / 9; border-radius: 16px; overflow: hidden; background: #181818;
   display: flex; align-items: center; justify-content: center;
   box-shadow: 0 5px 14px rgba(0,0,0,.35); transition: transform .18s var(--ease-in);
 }
@@ -136,13 +136,13 @@ body.idle #credit { opacity: .65; }
 .wallHeader .btn { height: 43px; line-height: 41px; padding: 0 19px; font-size: 18px; font-family: inherit;
   color: inherit; border: 1px solid rgba(255,255,255,.15); }
 .wallHeader .btn.on { background: #4269ab; }
-.wallHeader .btn.focus { background: #edf6ff; color: #132844; }
-.wallStatus { position: absolute; top: 176px; left: 120px; color: #c9def7; font-size: 16px; }
+.wallHeader .btn.focus { background: #f4f4f4; color: #252525; }
+.wallStatus { position: absolute; top: 176px; left: 120px; color: #dbdbdb; font-size: 16px; }
 body[data-view="walls"] #notes { top: auto; bottom: 38px; }
 .wall { position: relative; min-width: 0; }
 .wallFavorite { position: absolute; top: 10px; left: 10px; display: grid; place-items: center;
-  width: 30px; height: 30px; border-radius: 50%; color: #ffdf80; background: #182033e8; font-size: 19px; }
-.wall .thumb { aspect-ratio: 5 / 3; border-radius: 18px; overflow: hidden; background: #17171d; transition: transform .25s var(--ease); }
+  width: 30px; height: 30px; border-radius: 50%; color: #ffdf80; background: #202020e8; font-size: 19px; }
+.wall .thumb { aspect-ratio: 5 / 3; border-radius: 18px; overflow: hidden; background: #181818; transition: transform .25s var(--ease); }
 .wall .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .wall.focus .thumb { transform: scale(1.06); box-shadow: 0 0 0 4px #fff, 0 12px 28px rgba(0,0,0,.5); }
 .empty { grid-column: 1 / -1; font-size: 22px; opacity: .7; }
@@ -155,7 +155,7 @@ body[data-view="walls"] #notes { top: auto; bottom: 38px; }
 #cc {
   max-height: 1024px; overflow-y: auto; overflow-x: hidden;
   position: absolute; top: 28px; right: 28px; width: 440px; padding: 22px; border-radius: 34px; z-index: 15;
-  background: rgba(20, 24, 38, .66); transform: translate3d(0, 0, 0);
+  background: rgba(24, 24, 24, .66); transform: translate3d(0, 0, 0);
   will-change: transform; contain: layout style; backface-visibility: hidden;
   transition: transform .22s var(--ease-in);
 }
@@ -203,12 +203,12 @@ body[data-view="walls"] #notes { top: auto; bottom: 38px; }
 .ccGrid .tile > div:last-child { min-width: 0; }
 .tLabel { font-size: 18px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tSub { font-size: 13px; opacity: .68; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.ccGrid .tile.focus { background: rgba(255,255,255,.94); color: #10131c; transform: scale(1.03); }
+.ccGrid .tile.focus { background: rgba(255,255,255,.94); color: #131313; transform: scale(1.03); }
 .ccGrid .tile.focus svg { filter: invert(1); }
 .ccGrid .tile.focus .tIcon { background: rgba(0,0,0,.10); }
 .ccGrid .tile.on.focus .tIcon { background: #3d8bff; }
 .ccGrid .tile.on.focus .tIcon svg { filter: none; }
-.ccGrid .tile[data-act="dashboard"] { background: rgba(132,137,151,.25); }
+.ccGrid .tile[data-act="dashboard"] { background: rgba(137,137,137,.25); }
 .ccGrid .tile[data-act="dashboard"].on { background: #2863b7; }
 .ccGrid .tile[data-act="dashboard"].focus { color: white; outline: 2px solid white; }
 .ccGrid .tile[data-act="dashboard"].focus svg { filter: none; }
@@ -216,7 +216,7 @@ body[data-view="walls"] #notes { top: auto; bottom: 38px; }
 .slider .track { flex: 1; height: 12px; border-radius: 8px; background: rgba(255,255,255,.2); overflow: hidden; }
 .slider .fill { width: 100%; height: 100%; background: #fff; transform-origin: 0 50%; transform: scaleX(0); transition: transform .15s ease; }
 .slider .val { width: 40px; text-align: right; font-size: 18px; font-variant-numeric: tabular-nums; }
-.slider.focus { background: rgba(255,255,255,.94); color: #10131c; transform: scale(1.03); }
+.slider.focus { background: rgba(255,255,255,.94); color: #131313; transform: scale(1.03); }
 .slider.focus svg { filter: invert(1); }
 .slider.focus .track { background: rgba(0,0,0,.16); }
 .slider.focus .fill { background: #2f7cf0; }
@@ -226,7 +226,7 @@ body[data-view="walls"] #notes { top: auto; bottom: 38px; }
 /* ---------- long-press menu ---------- */
 #menu {
   position: absolute; left: 0; top: 0; min-width: 260px; z-index: 20; padding: 8px; border-radius: 20px;
-  background: rgba(22, 24, 34, .95); border: 1px solid rgba(255,255,255,.1); box-shadow: 0 20px 48px rgba(0,0,0,.5);
+  background: rgba(25, 25, 25, .95); border: 1px solid rgba(255,255,255,.1); box-shadow: 0 20px 48px rgba(0,0,0,.5);
   transition: opacity .12s ease, transform .16s var(--ease-in), visibility .16s;
 }
 #menu.hidden { opacity: 0; transform: translateY(10px) scale(.97); visibility: hidden; pointer-events: none; }
@@ -239,7 +239,7 @@ body[data-view="walls"] #notes { top: auto; bottom: 38px; }
 /* ---------- hint / toast ---------- */
 #hint, #toast {
   position: absolute; left: 50%; transform: translateX(-50%); padding: 11px 24px; border-radius: 40px; z-index: 30;
-  background: rgba(20,22,32,.92); font-size: 18px; transition: opacity .25s, transform .3s var(--ease); white-space: nowrap;
+  background: rgba(23,23,23,.92); font-size: 18px; transition: opacity .25s, transform .3s var(--ease); white-space: nowrap;
 }
 #hint { bottom: 330px; }
 body[data-view="apps"] #hint { bottom: 36px; }

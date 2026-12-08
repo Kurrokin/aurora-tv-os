@@ -5,7 +5,7 @@ const { pipeline } = require('node:stream/promises');
 const audioRenditions = require('./watched-hls');
 
 const HOSTS = new Set(['docker.surf', 'manifest.casa']);
-const HLS_HOSTS = new Set(['m.voltality.xyz', 'm.brightside.rest']);
+const HLS_HOSTS = { has: audioRenditions.boxHost };
 const ROUTE = '/watched-media/';
 const TTL = 12 * 60 * 60 * 1000;
 

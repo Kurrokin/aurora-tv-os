@@ -1218,7 +1218,7 @@
         }],
         ['TV settings', '›', function () { A.launchFirst(['com.palm.app.settings'], 'Settings'); }],
         ['Update launcher', '›', launcherUpdate],
-        ['Aurora version', '2.4.0', function () { A.toast('Aurora 2.4.0'); }]
+        ['Aurora version', '2.4.1', function () { A.toast('Aurora 2.4.1'); }]
       ]; }
     };
     function category(id) {

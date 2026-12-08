@@ -1,19 +1,19 @@
 /* Aurora Streaming is shared by the TV tab and the standalone webOS package. */
 body {
-  --stream-bg: #080e1c;
-  --tv-bg-rgb: 8, 14, 28;
-  --stream-page: radial-gradient(ellipse at 91% 4%, #153054 0%, transparent 53%), #080e1c;
-  --stream-hero: #0a1528;
-  --stream-veil: rgba(10, 21, 40, .82);
-  --stream-panel: linear-gradient(145deg, #1b2f48, #101a2c 72%);
-  --stream-header: rgba(8, 14, 28, .95);
-  --stream-text: #f5f9ff;
-  --stream-muted: #b5c5dd;
+  --stream-bg: #0e0e0e;
+  --tv-bg-rgb: 14, 14, 14;
+  --stream-page: radial-gradient(ellipse at 91% 4%, #2c2c2c 0%, transparent 53%), #0e0e0e;
+  --stream-hero: #141414;
+  --stream-veil: rgba(20, 20, 20, .82);
+  --stream-panel: linear-gradient(145deg, #2c2c2c, #191919 72%);
+  --stream-header: rgba(14, 14, 14, .95);
+  --stream-text: #f8f8f8;
+  --stream-muted: #c3c3c3;
   --stream-accent: #92eaff;
-  --stream-accent-ink: #0b2541;
-  --stream-line: #a9d9ff3b;
-  --stream-action: #d1e8ff17;
-  --stream-focus: #ecfaff;
+  --stream-accent-ink: #202020;
+  --stream-line: #ffffff33;
+  --stream-action: #e4e4e417;
+  --stream-focus: #f6f6f6;
   --stream-radius: 24px;
   --stream-card: 204px;
   --stream-hero-radius: 30px;
@@ -21,18 +21,18 @@ body {
 /* Liquid Glass: the launcher's own material (themes.css). The page lies on the blurred wallpaper (--glass-img, baked by
    main.js) under a neutral scrim; the standalone app, which has no wallpaper, uses neutral graphite. No blue tint. */
 body[data-streaming-theme="glass"] {
-  --stream-bg: #191c24;
-  --tv-bg-rgb: 22, 24, 32;
-  --stream-page: linear-gradient(rgba(18, 20, 28, .58), rgba(18, 20, 28, .70)), var(--glass-img, none) center / cover no-repeat,
-    radial-gradient(ellipse at 18% -10%, #3b4151 0%, transparent 55%), #191c24;
-  --stream-hero: #1d2029;
-  --stream-veil: rgba(22, 24, 32, .74);
-  --stream-panel: linear-gradient(155deg, rgba(96, 102, 118, .66), rgba(40, 44, 56, .82) 62%, rgba(32, 35, 46, .86));
-  --stream-frost: linear-gradient(155deg, rgba(96, 102, 118, .62), rgba(40, 44, 56, .80) 62%, rgba(32, 35, 46, .84));
-  --stream-header: linear-gradient(100deg, rgba(70, 76, 92, .80), rgba(36, 40, 52, .86));
-  --stream-muted: #d9dde6;
+  --stream-bg: #1c1c1c;
+  --tv-bg-rgb: 24, 24, 24;
+  --stream-page: linear-gradient(rgba(20, 20, 20, .58), rgba(20, 20, 20, .70)), var(--glass-img, none) center / cover no-repeat,
+    radial-gradient(ellipse at 18% -10%, #414141 0%, transparent 55%), #1c1c1c;
+  --stream-hero: #202020;
+  --stream-veil: rgba(24, 24, 24, .74);
+  --stream-panel: linear-gradient(155deg, rgba(102, 102, 102, .66), rgba(44, 44, 44, .82) 62%, rgba(35, 35, 35, .86));
+  --stream-frost: linear-gradient(155deg, rgba(102, 102, 102, .62), rgba(44, 44, 44, .80) 62%, rgba(35, 35, 35, .84));
+  --stream-header: linear-gradient(100deg, rgba(76, 76, 76, .80), rgba(40, 40, 40, .86));
+  --stream-muted: #dddddd;
   --stream-accent: #ffffff;
-  --stream-accent-ink: #10131c;
+  --stream-accent-ink: #131313;
   --stream-line: rgba(255, 255, 255, .24);
   --stream-action: rgba(255, 255, 255, .13);
   --stream-focus: #ffffff;
@@ -58,7 +58,7 @@ body[data-streaming-theme="cinema"] {
   --stream-hero-radius: 18px;
 }
 
-.streamingApp, #layers .watchedPlayer { background-color: #080b13; }
+.streamingApp, #layers .watchedPlayer { background-color: #0b0b0b; }
 #layers .streamSurface .streamCategory[aria-current="page"] { border-color: var(--stream-accent); color: var(--stream-accent); }
 #layers .streamSurface .streamCategory[aria-current="page"].focus { color: var(--stream-accent-ink); }
 #layers .watchedPage {
@@ -458,6 +458,9 @@ body[data-streaming-theme="cinema"] {
 }
 #layers .tvPill.tvPillOn { box-shadow: inset 0 0 0 3px var(--stream-text); }
 #layers .tvPill.focus { color: var(--stream-accent-ink); background: var(--stream-focus); transform: scale(1.05); }
+/* Episode ranges of a long season, under the season pills: smaller, so both rows stay beside the spotlight. */
+.tvRanges .tvRow { padding-top: 2px; }
+#layers .tvRangePill { height: 40px; padding: 0 20px; border-radius: 20px; font-size: 17px; line-height: 40px; font-variant-numeric: tabular-nums; }
 
 .tvPlain { padding: 64px 80px 0 48px; }
 .tvShell .tvPageTitle { margin: 0 0 22px; font-size: 46px; font-weight: 800; letter-spacing: -.02em; }
@@ -565,7 +568,7 @@ body[data-streaming-theme="cinema"] {
 body[data-streaming-theme="glass"] #layers .watchedPlayer .pBar,
 body[data-streaming-theme="glass"] #layers .watchedOptions {
   background: var(--stream-frost);
-  box-shadow: inset 0 1px #edf8ff5c, 0 16px 50px #05102575;
+  box-shadow: inset 0 1px #f6f6f65c, 0 16px 50px #0f0f0f75;
 }
 body[data-streaming-theme="glass"] #layers .watchedPlayer .pBar,
 body[data-streaming-theme="glass"] #layers .watchedOptions {
@@ -576,26 +579,26 @@ body[data-streaming-theme="glass"] #layers .watchedOptions {
    with a white focus, and hairline edges, as on the launcher's dock and Quick Settings. */
 body[data-streaming-theme="glass"] .tvBackdropShade {
   background:
-    linear-gradient(90deg, rgba(18, 20, 28, .80) 18%, rgba(18, 20, 28, .46) 44%, transparent 72%),
-    linear-gradient(0deg, rgba(18, 20, 28, .84) 14%, rgba(18, 20, 28, .40) 40%, transparent 62%);
+    linear-gradient(90deg, rgba(20, 20, 20, .80) 18%, rgba(20, 20, 20, .46) 44%, transparent 72%),
+    linear-gradient(0deg, rgba(20, 20, 20, .84) 14%, rgba(20, 20, 20, .40) 40%, transparent 62%);
 }
-body[data-streaming-theme="glass"] #layers .tvShell { background: #191c24; }
+body[data-streaming-theme="glass"] #layers .tvShell { background: #1c1c1c; }
 body[data-streaming-theme="glass"] .tvRail {
   background: linear-gradient(90deg, rgba(255, 255, 255, .10), rgba(255, 255, 255, .04));
   box-shadow: inset -1px 0 rgba(255, 255, 255, .12);
   backdrop-filter: none;
 }
 body[data-streaming-theme="glass"] .tvShell.tvRailOpen .tvRail {
-  background: linear-gradient(155deg, rgba(86, 92, 108, .90), rgba(36, 40, 52, .94));
+  background: linear-gradient(155deg, rgba(92, 92, 92, .90), rgba(40, 40, 40, .94));
   box-shadow: inset -1px 0 rgba(255, 255, 255, .22), 18px 0 48px rgba(0, 0, 0, .30);
 }
-body[data-streaming-theme="glass"] #layers .tvRailItem.focus { color: #10131c; background: rgba(255, 255, 255, .94); }
+body[data-streaming-theme="glass"] #layers .tvRailItem.focus { color: #131313; background: rgba(255, 255, 255, .94); }
 body[data-streaming-theme="glass"] #layers .tvShell .tvBtn {
   background: rgba(255, 255, 255, .14);
   box-shadow: inset 0 1px rgba(255, 255, 255, .22), inset 0 0 0 1px rgba(255, 255, 255, .10);
 }
-body[data-streaming-theme="glass"] #layers .tvShell .tvBtn.tvPrimary { background: rgba(255, 255, 255, .86); color: #10131c; }
-body[data-streaming-theme="glass"] #layers .tvShell .tvBtn.focus { background: #fff; color: #10131c; box-shadow: 0 8px 26px rgba(0, 0, 0, .34); }
+body[data-streaming-theme="glass"] #layers .tvShell .tvBtn.tvPrimary { background: rgba(255, 255, 255, .86); color: #131313; }
+body[data-streaming-theme="glass"] #layers .tvShell .tvBtn.focus { background: #fff; color: #131313; box-shadow: 0 8px 26px rgba(0, 0, 0, .34); }
 body[data-streaming-theme="glass"] #layers .tvCard,
 body[data-streaming-theme="glass"] .tvWideArt { box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .16); }
 body[data-streaming-theme="glass"] #layers .tvPill,
@@ -604,7 +607,7 @@ body[data-streaming-theme="glass"] #layers .tvSearchField {
   background: rgba(255, 255, 255, .12); box-shadow: inset 0 1px rgba(255, 255, 255, .18);
 }
 body[data-streaming-theme="glass"] #layers .tvPill.focus,
-body[data-streaming-theme="glass"] #layers .tvKey.focus { background: #fff; color: #10131c; }
+body[data-streaming-theme="glass"] #layers .tvKey.focus { background: #fff; color: #131313; }
 body[data-streaming-theme="glass"] .tvKicker,
 body[data-streaming-theme="glass"] .tvWideKicker { color: rgba(255, 255, 255, .78); }
 body[data-streaming-theme="glass"] .tvProgressFill { background: #fff; }

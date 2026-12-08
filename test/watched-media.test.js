@@ -191,3 +191,11 @@ test('large HLS playlists preserve the playback capability for later audio chang
   const invalid=child.replace(/\/[^/]+\.m3u8$/,'/'+forbidden+'.m3u8');
   assert.equal((await fetch(origin+invalid)).status,404);
 });
+
+test('the regional box hosts are relayed, look-alike hosts are not', () => {
+  const { boxHost } = require('../tv/watched-hls');
+  for (const host of ['m.voltality.xyz', 'eu.voltality.xyz', 'east.voltality.xyz', 'iris.voltality.xyz', 'm.brightside.rest'])
+    assert.equal(boxHost(host), true, host);
+  for (const host of ['voltality.xyz.example.org', 'm.brightside.rest.example.org', 'a.b.voltality.xyz', 'evilvoltality.xyz', ''])
+    assert.equal(boxHost(host), false, host);
+});

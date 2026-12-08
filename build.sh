@@ -85,7 +85,7 @@ cp watched/icon.png watched/largeIcon.png "$APP/"
 SERVICE="$W/data/usr/palm/services/$ID.service"
 mkdir -p "$SERVICE"
 cp watched/index.html watched/standalone.js app/tv-submenu.js app/watched-player.js app/streaming-motion.js app/captions.js app/style.css app/themes.css app/streaming.css "$APP/"
-cp watched/service/* tv/watched.js "$SERVICE/"
+cp watched/service/* tv/watched.js tv/watched-hls.js "$SERVICE/"
 cat > "$APP/appinfo.json" <<JSON
 {
   "id": "$ID",
