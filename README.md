@@ -1,6 +1,8 @@
 # Aurora: launcher and remote tweaks for an LG C4 (webOS, rooted)
 
-**Aurora 2.4.1** fixes the TV submenu's streams (Watched's new regional provider hosts, a provider whose segments fail is
+**Aurora 2.4.1** also lets the Input button open the picker over whatever Aurora shows (no more jump to Home), brings
+back the dark HDMI shortcuts on Home with faster status dots, and adds **Liquid Glass tint** colours (Launcher settings >
+Appearance). It fixes the TV submenu's streams (Watched's new regional provider hosts, a provider whose segments fail is
 skipped, a server at its stream limit no longer stops playback) and shows newly released episodes (long seasons in pages of 40,
 anime episodes that aired before TMDB lists them, and "New episode" in Continue watching). Liquid Glass now follows the Glass
 Home layout too, every surface colour is neutral grey instead of navy, captions are timed by Aurora itself, and Glass TV

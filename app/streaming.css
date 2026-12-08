@@ -23,13 +23,13 @@ body {
 body[data-streaming-theme="glass"] {
   --stream-bg: #1c1c1c;
   --tv-bg-rgb: 24, 24, 24;
-  --stream-page: linear-gradient(rgba(20, 20, 20, .58), rgba(20, 20, 20, .70)), var(--glass-img, none) center / cover no-repeat,
+  --stream-page: linear-gradient(var(--glass-color), var(--glass-color)), linear-gradient(rgba(20, 20, 20, .58), rgba(20, 20, 20, .70)), var(--glass-img, none) center / cover no-repeat,
     radial-gradient(ellipse at 18% -10%, #414141 0%, transparent 55%), #1c1c1c;
   --stream-hero: #202020;
   --stream-veil: rgba(24, 24, 24, .74);
-  --stream-panel: linear-gradient(155deg, rgba(102, 102, 102, .66), rgba(44, 44, 44, .82) 62%, rgba(35, 35, 35, .86));
-  --stream-frost: linear-gradient(155deg, rgba(102, 102, 102, .62), rgba(44, 44, 44, .80) 62%, rgba(35, 35, 35, .84));
-  --stream-header: linear-gradient(100deg, rgba(76, 76, 76, .80), rgba(40, 40, 40, .86));
+  --stream-panel: linear-gradient(var(--glass-color), var(--glass-color)), linear-gradient(155deg, rgba(102, 102, 102, .66), rgba(44, 44, 44, .82) 62%, rgba(35, 35, 35, .86));
+  --stream-frost: linear-gradient(var(--glass-color), var(--glass-color)), linear-gradient(155deg, rgba(102, 102, 102, .62), rgba(44, 44, 44, .80) 62%, rgba(35, 35, 35, .84));
+  --stream-header: linear-gradient(var(--glass-color), var(--glass-color)), linear-gradient(100deg, rgba(76, 76, 76, .80), rgba(40, 40, 40, .86));
   --stream-muted: #dddddd;
   --stream-accent: #ffffff;
   --stream-accent-ink: #131313;

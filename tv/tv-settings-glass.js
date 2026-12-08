@@ -7,6 +7,21 @@
 'use strict';
 
 const APPS = ['com.palm.app.settings', 'com.webos.app.tvsettings', 'com.webos.app.picturesettings', 'com.webos.app.soundsettings'];
+// Launcher settings > Appearance > Liquid Glass tint: the same colours as themes.css body[data-glass-tint].
+const TINTS = { none: null, blue: [64, 128, 255], purple: [150, 95, 255], pink: [255, 95, 170], red: [255, 72, 72],
+  orange: [255, 150, 50], gold: [255, 205, 60], green: [70, 210, 120], teal: [40, 200, 210] };
+const STRENGTHS = { light: 0.12, medium: 0.22, strong: 0.34 };
+// The tint as a CSS layer over the TV settings glass, or '' for none.
+function tintRule(tint) {
+  const rgb = tint && TINTS[tint.color];
+  if (!rgb) return '';
+  const color = 'rgba(' + rgb.join(', ') + ', ' + (STRENGTHS[tint.strength] || STRENGTHS.medium) + ')';
+  const layer = 'linear-gradient(' + color + ', ' + color + ')';
+  return ':root {\n' +
+    '  --aurora-glass: ' + layer + ', linear-gradient(155deg, rgba(118, 118, 118, .58), rgba(48, 48, 48, .72) 58%, rgba(30, 30, 30, .80));\n' +
+    '  --aurora-glass-full: ' + layer + ', linear-gradient(155deg, rgba(70, 70, 70, .82), rgba(22, 22, 22, .90) 60%, rgba(12, 12, 12, .94));\n' +
+    '}\n';
+}
 
 function create(opts) {
   const fs = opts.fs || require('fs');
@@ -90,7 +105,7 @@ function create(opts) {
         // While a copy is mounted the path reads that copy: the TV's own sheet is the part before the mark.
         const current = fs.readFileSync(sheet, 'utf8'), at = current.indexOf('\n' + MARK + '\n');
         const original = at >= 0 ? current.slice(0, at) : current;
-        const wanted = original + '\n' + MARK + '\n' + rules + '\n' + derived(original);
+        const wanted = original + '\n' + MARK + '\n' + rules + '\n' + derived(original) + tintRule(opts.tint && opts.tint());
         const copy = path.join(stageDir, app.id, path.relative(app.dir, sheet));
         if (mounted(sheet)) {
           let staged = '';
@@ -138,3 +153,5 @@ function create(opts) {
 
 module.exports = create;
 create.APPS = APPS;
+create.TINTS = TINTS;
+create.tintRule = tintRule;
