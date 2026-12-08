@@ -8,6 +8,22 @@ This is the active open list. It merges the duplicate open items from the older 
 Items marked "Merged" were folded into the entry above them. Details of the 2.4.0 work: the section below and
 [docs/verification/2.4.0.md](docs/verification/2.4.0.md).
 
+### New from the owner — 2026-12-08, third batch (in 2.4.1, deployed; checked on the C4 where noted)
+
+- 🟡 **Liquid Glass tint "Classic" and None.** Classic is the look before the tints (`glass-tint: rgba(40,40,40,.40)` for
+  HDMI, the earlier dock tint elsewhere). None gives the dock, tabs and clock the same tint as Quick Settings. Not compared
+  side by side with an earlier screenshot.
+- 🟡 **Quick Settings blackish see-through.** Over HDMI 3 and other apps the overlay now blurs a 480×270 capture of the
+  screen taken just before it opens (`/glass-shot.jpg`, about 30 ms), so it reads as glass. A protected app captures
+  black; the overlay then keeps graphite glass. C4: Quick Settings over HDMI 3 shows the picture blurred behind it.
+- 🟡 **HDMI shortcuts Liquid Glass option.** Launcher settings > Home & header > HDMI shortcuts: Dark or Liquid Glass
+  (the dock's material, lined up with the wallpaper). C4: setting saved; not captured in Liquid Glass on the C4.
+- 🟡 **TV settings Liquid Glass "big square box".** A full-height container of LG's settings app (left as LG paints it)
+  was painted as glass, which made one large box. Those containers are now skipped. C4: the Picture panel shows glass
+  panels over the screen with no big square; the General and Advanced pages were captured in the earlier round.
+- 🟡 **Launcher settings look.** Shared rows and panels follow the tint; the Appearance page was captured on the C4 and
+  looked consistent. Not every page was re-checked after the change.
+
 ### New from the owner — 2026-12-08, second batch (in 2.4.1, deployed and checked on the C4)
 
 - ✅ **Input button kicked the viewer to Home.** In Aurora the Input button now opens the picker over whatever is on screen

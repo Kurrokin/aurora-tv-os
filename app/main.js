@@ -360,10 +360,32 @@
       placeGlass();
     } catch (e) { document.body.classList.remove('bakedGlass'); }   // a wallpaper without CORS: live blur stays
   }
+  /* Over another app or HDMI (the overlay app) there is no wallpaper: aurorad captures the screen just before the overlay
+     opens, and that picture is blurred into the glass instead. Without a picture (a protected app captures black, or the
+     overlay was opened another way) the graphite glass stays. */
+  function overlayGlass() {
+    if (!OVERLAY) return;
+    document.body.classList.remove('bakedGlass'); glassURL = '';
+    var img = new Image(), asked = Date.now();
+    img.crossOrigin = 'anonymous';
+    img.onload = function () {
+      if (Date.now() - asked > 4000) return;
+      try {                                         // a black picture keeps the graphite glass
+        var c = document.createElement('canvas'); c.width = 16; c.height = 9;
+        var g = c.getContext('2d'); g.drawImage(img, 0, 0, 16, 9);
+        var d = g.getImageData(0, 0, 16, 9).data, sum = 0;
+        for (var i = 0; i < d.length; i += 4) sum += d[i] + d[i + 1] + d[i + 2];
+        if (sum / (d.length / 4) < 6) return;
+      } catch (e) { return; }
+      bakeGlass(img);
+    };
+    img.src = API + '/glass-shot.jpg?t=' + asked;
+  }
   // Liquid Glass pop-ups that show the blurred wallpaper (themes.css, "one material everywhere").
   var GLASS_SURFACES = '#layers .glassbg, #layers .panel, #layers .dialog, #layers .settingsCard, #layers .recentsCard, #layers .shelf';
   // Lines each surface's piece of the blurred wallpaper up with what is behind it (positions at rest, not mid-animation)
-  function glassAt(el, x, y) { if (el) el.style.backgroundPosition = '0 0, ' + (-Math.round(x)) + 'px ' + (-Math.round(y)) + 'px'; }
+  // Three layers: the tint colour, the glass tint and the blurred picture (themes.css); only the picture is moved.
+  function glassAt(el, x, y) { if (el) el.style.backgroundPosition = '0 0, 0 0, ' + (-Math.round(x)) + 'px ' + (-Math.round(y)) + 'px'; }
   function placeGlass() {
     if (!glassURL) return;
     ['tabs', 'dockBar', 'timePill', 'qsBtn'].forEach(function (id) {
@@ -374,6 +396,9 @@
     glassAt(cc, 1920 - 28 - cc.offsetWidth, 28);
     var menu = $('menu');
     if (menu && !menu.classList.contains('hidden')) glassAt(menu, menu.offsetLeft, menu.offsetTop);
+    all('#hdmiRow .hdmi').forEach(function (el) {     // Liquid Glass HDMI shortcuts (Home & header setting)
+      var r = el.getBoundingClientRect(); if (r.width) glassAt(el, r.left, r.top);
+    });
     // pop-up cards may still be on their way in: line up with where they come to rest, not where they are now
     all(GLASS_SURFACES).forEach(function (el) {
       var r = el.getBoundingClientRect(), x = r.left, y = r.top;
@@ -747,6 +772,7 @@
       txt.appendChild(name); txt.appendChild(port); c.appendChild(ico); c.appendChild(txt); row.appendChild(c);
     });
     if (had) { if (inputChip(had)) setFocus(inputChip(had)); else focusDock(); }
+    if (glassURL && !OVERLAY) placeGlass();
   }
   var INPUT_STATES = { on: 'On', idle: 'Connected · display idle', off: 'Off', 'no-signal': 'No signal',
     unplugged: 'Unplugged', unknown: 'Status unavailable' };
@@ -2071,7 +2097,7 @@
     if (p.controlCenter) {                 // toggle, so the same remote button closes it again
       paramsAt = Date.now();
       if (S.cc) { var back = ccFrom; closeCC(); if (back) launch(back); }
-      else { closeOverlays(true); openCC(); ccFrom = p.returnTo || ''; }
+      else { closeOverlays(true); overlayGlass(); openCC(); ccFrom = p.returnTo || ''; }
       return;
     }
     if (p.inputs) {
@@ -2084,7 +2110,7 @@
         if (OVERLAY && !S.layers.length && !S.cc) endOverlay();
         return;
       }
-      if (OVERLAY) closeOverlays(true);
+      if (OVERLAY) { closeOverlays(true); overlayGlass(); }
       else { cancelHold(); if (S.mode === 'move') endMove(); closeMenu(); if (S.cc) closeCC(); }
       hook('inputMenu');
       return;
@@ -2100,7 +2126,7 @@
     if (p.view === 'plex' || p.open === 'openPlex') { paramsAt = Date.now(); closeOverlays(true); return openPlex(p.resumePc === true); }
     if (p.view && VIEW_IDS[p.view]) { paramsAt = Date.now(); closeOverlays(); showView(p.view); return; }
     if (p.open && HOOKS[p.open]) { paramsAt = Date.now(); closeOverlays(); hook(p.open); return; }   // from the overlay
-    if (OVERLAY) { if (!S.cc) openCC(); return; }
+    if (OVERLAY) { if (!S.cc) { overlayGlass(); openCC(); } return; }
     // the Home button, and anything else that opens Aurora: its Home tab (not webOS's own long-BACK relaunch, see above)
     if (p.home) return goHome();
     if (relaunch && !guarded()) goHome();

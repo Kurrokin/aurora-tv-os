@@ -28,7 +28,19 @@ red, orange, gold, green, teal) and `glassTintStrength` (light .12, medium .22, 
 and `body[data-glass-strength]`, which define `--glass-color`; every glass background starts with a
 `linear-gradient(var(--glass-color), …)` layer (transparent for none), including the TV submenu's glass variables. aurorad
 validates both and remounts Glass TV settings with `tintRule()` when the tint changes. Panels over a full screen other than
-settings (the TV submenu, a player) use the plain material, since the wallpaper is not behind them.
+settings (the TV submenu, a player) use the plain material, since the wallpaper is not behind them. `classic` restores the
+glass as it was before the tints; `none` gives the dock the Quick Settings tint.
+
+Full-height containers of the TV's own settings app (base rule `height: 100%`) are left as LG paints them; painting them as
+glass made one large box (`derived()` in `tv/tv-settings-glass.js`).
+
+**Overlay glass (`main.js` `overlayGlass`, `tv/aurorad.js` `captureGlass`).** Quick Settings and the input picker opened over HDMI or
+another app have no wallpaper behind them. aurorad captures the screen at 480×270 JPEG just before the overlay opens
+(`/tmp/aurora-glass-shot.jpg`, served only for 8 s to the local pages as `/glass-shot.jpg`); the overlay blurs it into the
+glass with `bakeGlass`. A black capture (a protected app) keeps the graphite glass.
+
+**Home HDMI shortcuts style (`hdmiStyle`).** Dark (default) or Liquid Glass: `body[data-hdmi-style="glass"]` gives the
+shortcuts the dock's material, and `placeGlass()` lines each one up with the wallpaper.
 
 **Input button and HDMI dots (`main.js`).** The `inputs` launch parameter adds the picker on top of the current layers (a
 second press removes only the picker); the overlay app keeps its own behaviour. `loadInputs()` runs at start, on every

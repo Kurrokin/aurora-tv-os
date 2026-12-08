@@ -8,7 +8,7 @@
 
 const APPS = ['com.palm.app.settings', 'com.webos.app.tvsettings', 'com.webos.app.picturesettings', 'com.webos.app.soundsettings'];
 // Launcher settings > Appearance > Liquid Glass tint: the same colours as themes.css body[data-glass-tint].
-const TINTS = { none: null, blue: [64, 128, 255], purple: [150, 95, 255], pink: [255, 95, 170], red: [255, 72, 72],
+const TINTS = { none: null, classic: null, blue: [64, 128, 255], purple: [150, 95, 255], pink: [255, 95, 170], red: [255, 72, 72],
   orange: [255, 150, 50], gold: [255, 205, 60], green: [70, 210, 120], teal: [40, 200, 210] };
 const STRENGTHS = { light: 0.12, medium: 0.22, strong: 0.34 };
 // The tint as a CSS layer over the TV settings glass, or '' for none.
@@ -67,7 +67,19 @@ function create(opts) {
   function derived(css) {
     const found = { overlay: new Set(), full: new Set() };
     const re = /([^{}]+)\{([^{}]*)\}/g;
+    // A full-height container (on the C4 the settings app's whole-screen Panel, which LG leaves see-through) keeps LG's
+    // own paint: painted as glass it became one big box over the screen (2026-12-08).
+    const base = new Map();
     let m;
+    while ((m = re.exec(css))) {
+      const alone = /^\s*\.([\w-]+)\s*$/.exec(m[1]);
+      if (alone) base.set(alone[1], (base.get(alone[1]) || '') + ';' + m[2]);
+    }
+    const container = part => {
+      const last = part.split(/[\s>+~]+/).filter(Boolean).pop() || '';
+      return (last.match(/\.[\w-]+/g) || []).some(c => /(?:^|;)\s*height\s*:\s*100%/.test(base.get(c.slice(1)) || ''));
+    };
+    re.lastIndex = 0;
     while ((m = re.exec(css))) {
       const body = m[2];
       const kind = /background(?:-color)?\s*:[^;]*--semantic-color-background-overlay-default/.test(body) ? 'overlay' :
@@ -75,7 +87,7 @@ function create(opts) {
       if (!kind) continue;
       const selector = m[1].trim();
       if (!selector || selector[0] === '@' || selector.length > 4000 || /high-?contrast/i.test(selector)) continue;
-      selector.split(',').map(part => part.trim()).filter(Boolean).forEach(part => found[kind].add(part));
+      selector.split(',').map(part => part.trim()).filter(part => part && !container(part)).forEach(part => found[kind].add(part));
     }
     let text = '';
     if (found.overlay.size) text += [...found.overlay].slice(0, 400).join(',\n') + ' {\n  background-color: transparent !important;\n' +

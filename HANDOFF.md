@@ -49,6 +49,12 @@ fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [R
 
 ## Where things stand (latest first)
 
+* **2026-12-08 (latest): third batch in 2.4.1.** Liquid Glass tint gained Classic (the earlier look) and None now matches Quick
+  Settings; Quick Settings and the input picker over other apps blur a capture of the screen (`/glass-shot.jpg`); a Liquid Glass
+  option for the Home HDMI shortcuts (Home & header); TV settings no longer paint LG's full-height containers as one big
+  glass box. The C4 was checked with captures; see `docs/verification/2.4.1.md`, "Third batch". Documentation was updated
+  and pushed to GitHub `aurora-2.4` (not merged to `main`).
+
 * **2026-12-08: Aurora 2.4.1 deployed to the C4 and checked on the C4 only** (the owner's rule for this round: no emulator).
   Fixes the TV submenu's streams (regional Watched box hosts, segment probe that skips Kitsune while its segments answer 502,
   Phoenix's 429 stream limit no longer stops playback, player leaves a failing server after three opens), newly released
