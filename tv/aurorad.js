@@ -107,7 +107,8 @@ const SETTING_TYPES = { theme: 'string', intro: 'boolean', notifications: 'boole
   overallTheme: 'string', inputPickerTheme: 'string', inputPickerSize: 'string', streamingTheme: 'string',
   ccFeatureButtonsManaged: 'boolean', ccPixelButtonsManaged: 'boolean', picturePresets: 'object',
   clockZone: 'string', clockTemp: 'boolean', ccClockZone: 'string', ccTemp: 'boolean', glassTvSettings: 'boolean',
-  ccGlassButtonManaged: 'boolean', startOnLauncher: 'boolean', glassTint: 'string', glassTintStrength: 'string' };
+  ccGlassButtonManaged: 'boolean', startOnLauncher: 'boolean', glassTint: 'string', glassTintStrength: 'string',
+  hdmiStyle: 'string' };
 // A second clock's time zone: an IANA name such as America/New_York, or '' for none.
 const TIME_ZONE = /^(?:|UTC|[A-Z][A-Za-z_]+(?:\/[A-Z][A-Za-z_+-]+){1,2})$/;
 const PC_THEMES = ['aurora', 'classic', 'native', 'cinema', 'fusion', 'showcase'];
@@ -148,6 +149,7 @@ function saveSettings(change) {
   if (!['small', 'medium', 'large'].includes(settings.inputPickerSize)) delete settings.inputPickerSize;
   if (!Object.hasOwn(require('./tv-settings-glass').TINTS, settings.glassTint)) delete settings.glassTint;
   if (!['light', 'medium', 'strong'].includes(settings.glassTintStrength)) delete settings.glassTintStrength;
+  if (!['dark', 'glass'].includes(settings.hdmiStyle)) delete settings.hdmiStyle;
   ['clockZone', 'ccClockZone'].forEach(function (key) {
     if (typeof settings[key] === 'string' && (settings[key].length > 40 || !TIME_ZONE.test(settings[key]))) delete settings[key];
   });
@@ -1311,9 +1313,11 @@ const COMMANDS = {
   'screensaver-start': startScreensaver,
   'launcher': openHome,
   'recents': function () { return openRecents(false); },
-  'inputs': function () {
+  'inputs': async function () {
     readInputStatus(0).catch(function () {});
-    return launch(isLauncher(fgApp) ? launcherId() : CC_APP, { inputs: true });
+    if (isLauncher(fgApp)) return launch(launcherId(), { inputs: true });
+    await captureGlass();
+    return launch(CC_APP, { inputs: true });
   },
   // For a remote button: Aurora's control center when Aurora is in front, otherwise the TV settings
   // Settings button (139): Aurora's control center from anywhere (over HDMI or an app too); BACK goes back there
@@ -1322,6 +1326,7 @@ const COMMANDS = {
   // the launcher shows it instead, and BACK goes back to the app.
   'control-center': async function () {
     if (isLauncher(fgApp)) return launch(launcherId(), { controlCenter: true });
+    await captureGlass();
     const r = await launch(CC_APP, { controlCenter: true });
     if (r.returnValue !== false) return r;
     log('control center overlay did not open:', r.errorText, '- using the launcher');
@@ -1337,6 +1342,19 @@ const COMMANDS = {
   'back': function () { return { ok: true, taken: backTaken() }; },
   'wallpaper-next': function () { return wallpapers.pick({ direction: 1 }); }
 };
+
+/* Glass over other apps and HDMI: the overlay app (Quick Settings, the input picker) has no wallpaper behind it, so the
+   screen is captured just before it opens (480x270 JPEG, about 30 ms on the C4) and the overlay blurs that picture into
+   its glass, as the launcher does with the wallpaper. The picture stays in /tmp and is served only to the local pages,
+   for a few seconds. A protected app can capture as black; the overlay then keeps its graphite glass. */
+const GLASS_SHOT = '/tmp/aurora-glass-shot.jpg';
+let glassShotAt = 0;
+async function captureGlass() {
+  glassShotAt = 0;
+  const r = await luna('luna://com.webos.service.capture/executeOneShot',
+    { path: GLASS_SHOT, method: 'DISPLAY', width: 480, height: 270, format: 'JPEG' }, 600);
+  if (r && r.returnValue === true) glassShotAt = Date.now();
+}
 
 /* ---------------------------------------------------------- http */
 const ICON_ROOTS = ['/usr/palm/', '/media/cryptofs/', '/media/developer/', '/mnt/otycabi/', '/mnt/otncabi/', '/media/system/',
@@ -1583,6 +1601,9 @@ const server = http.createServer(async function (req, res) {
     if (u.pathname.indexOf('/media/') === 0) {
       const out = await media(u.pathname, Object.fromEntries(u.searchParams));
       return send(res, out[0], out[1]);
+    }
+    if (u.pathname === '/glass-shot.jpg') {
+      return glassShotAt && Date.now() - glassShotAt < 8000 ? sendFile(res, GLASS_SHOT) : send(res, 404, { error: 'no picture' });
     }
     if (u.pathname === '/wallpaper.jpg') {
       const file = wallpapers.file(u.searchParams.get('id'));

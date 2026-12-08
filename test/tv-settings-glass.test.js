@@ -81,11 +81,13 @@ test('webOS 24 panels are found by the colour token they use, and high-contrast 
     '.enact-a11y-high-contrast .B6f.neutral.highContrast{background-color:var(--semantic-color-background-overlay-default)}' +
     '.eXi.neutral .Ys4,.eXi.neutral .izk:before{background-color:var(--semantic-color-background-overlay-default);box-shadow:none}' +
     '@media (min-width:1px){.Full{background:var(--semantic-color-background-full-default)}}' +
-    '.Text{color:var(--semantic-color-background-overlay-default)}';
+    '.Text{color:var(--semantic-color-background-overlay-default)}' +
+    '.Panel{border-radius:1rem;height:100%;max-width:100%}.Panel.neutral{background-color:var(--semantic-color-background-overlay-default)}';
   const text = f.glass.derived(css);
   assert.match(text, /\.B6f\.neutral,\n\.eXi\.neutral \.Ys4,\n\.eXi\.neutral \.izk:before \{\n  background-color: transparent !important;\n  background-image: var\(--aurora-glass\)/);
   assert.match(text, /\.Full \{\n  background-color: transparent !important;\n  background-image: var\(--aurora-glass-full\)/);
   assert.doesNotMatch(text, /highContrast|\.Text|:root/);
+  assert.doesNotMatch(text, /\.Panel/, 'a full-height container is left as LG paints it');
 });
 
 test('an older mounted Aurora style is replaced by the current one', async t => {

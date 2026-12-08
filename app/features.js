@@ -47,12 +47,14 @@
   var PICKER_THEMES = { overall: 'Match overall theme', regular: 'Regular', aurora: 'Aurora', glass: 'Liquid Glass' };
   var PICKER_SIZES = { small: 'Small', medium: 'Medium', large: 'Large' };
   // Liquid Glass tint (themes.css body[data-glass-tint], and Glass TV settings through aurorad).
-  var GLASS_TINTS = { none: 'None', blue: 'Blue', purple: 'Purple', pink: 'Pink', red: 'Red', orange: 'Orange', gold: 'Gold',
+  var GLASS_TINTS = { none: 'None', classic: 'Classic', blue: 'Blue', purple: 'Purple', pink: 'Pink', red: 'Red', orange: 'Orange', gold: 'Gold',
     green: 'Green', teal: 'Teal' };
   var TINT_STRENGTHS = { light: 'Light', medium: 'Medium', strong: 'Strong' };
   function applyTint() {
     document.body.dataset.glassTint = GLASS_TINTS[cfg.glassTint] ? cfg.glassTint : 'none';
     document.body.dataset.glassStrength = TINT_STRENGTHS[cfg.glassTintStrength] ? cfg.glassTintStrength : 'medium';
+    document.body.dataset.hdmiStyle = cfg.hdmiStyle === 'glass' ? 'glass' : 'dark';
+    if (A.placeGlass) A.placeGlass();
   }
   function overallBase() {
     return (cfg.overallTheme === 'rudy' ? cfg.rudyBase : cfg.overallTheme) === 'glass' ? 'glass' : 'aurora';
@@ -1133,9 +1135,9 @@
         ['Liquid Glass tint', GLASS_TINTS[cfg.glassTint] || 'None', function () {
           settingChoices('Liquid Glass tint', GLASS_TINTS, GLASS_TINTS[cfg.glassTint] ? cfg.glassTint : 'none', function (id) {
             save({ glassTint: id }); applyTint(); draw('Liquid Glass tint');
-          }, null, 'A colour over the glass of the dock, Quick Settings, panels, settings, the input picker, the TV submenu and Glass TV settings.');
+          }, null, 'Classic is the glass as it was before the tints. None gives the dock the same tint as Quick Settings; a colour lies over every glass surface, the TV submenu and Glass TV settings.');
         }, function () { resetOption('Liquid Glass tint', function () { save({ glassTint: 'none', glassTintStrength: 'medium' }); applyTint(); draw('Liquid Glass tint'); }); }],
-        GLASS_TINTS[cfg.glassTint] && cfg.glassTint !== 'none' ? ['Tint strength', TINT_STRENGTHS[cfg.glassTintStrength] || 'Medium', function () {
+        GLASS_TINTS[cfg.glassTint] && ['none', 'classic'].indexOf(cfg.glassTint) < 0 ? ['Tint strength', TINT_STRENGTHS[cfg.glassTintStrength] || 'Medium', function () {
           settingChoices('Tint strength', TINT_STRENGTHS, TINT_STRENGTHS[cfg.glassTintStrength] ? cfg.glassTintStrength : 'medium', function (id) {
             save({ glassTintStrength: id }); applyTint(); draw('Tint strength');
           });
@@ -1157,6 +1159,11 @@
           zoneChoices('Second clock', 'clockZone', function () { draw('Second clock'); });
         }],
         ['Temperature beside the clock', onOff(cfg.clockTemp), function () { save({ clockTemp: !cfg.clockTemp }); A.paintClock(); }],
+        ['HDMI shortcuts', cfg.hdmiStyle === 'glass' ? 'Liquid Glass' : 'Dark', function () {
+          settingChoices('HDMI shortcuts', { dark: 'Dark', glass: 'Liquid Glass' }, cfg.hdmiStyle === 'glass' ? 'glass' : 'dark', function (id) {
+            save({ hdmiStyle: id }); applyTint(); draw('HDMI shortcuts');
+          });
+        }],
         ['“hello” greeting at start', onOff(cfg.intro), function () { save({ intro: !cfg.intro }); }]
       ]; },
       quick: function (draw) { return [

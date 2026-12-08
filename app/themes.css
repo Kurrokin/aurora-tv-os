@@ -334,7 +334,8 @@ body[data-theme="glass"] .tab.on { background: rgba(255,255,255,.2); }
 /* ============================================================ overlay app (com.aurora.cc), over the app below */
 html.overlay, html.overlay body, html.overlay #bg { background: transparent !important; }
 html.overlay body > :not(#cc):not(#layers):not(#menu):not(#toast):not(#hint):not(#fw) { display: none !important; }
-html.overlay #cc { background: rgba(22, 22, 22, .94) !important; background-image: none !important; box-shadow: 0 18px 44px rgba(0,0,0,.45); }
+html.overlay body:not(.bakedGlass) #cc { background: rgba(22, 22, 22, .94) !important; background-image: none !important; }
+html.overlay #cc { box-shadow: 0 18px 44px rgba(0,0,0,.45); }
 html.overlay #cc { backdrop-filter: none; -webkit-backdrop-filter: none; }
 html.overlay .recentsCard { background: rgba(22,22,22,.94); }
 
@@ -421,7 +422,7 @@ body.bakedGlass #layers .inputPicker.liquidMaterial {
   background-image: linear-gradient(var(--glass-color), var(--glass-color)), linear-gradient(var(--glass-tint), var(--glass-tint)), var(--glass-img);
   background-size: 100% 100%, 100% 100%, 1920px 1080px; background-repeat: no-repeat;
 }
-html.overlay body[data-theme="glass"] #cc { background: linear-gradient(var(--glass-color), var(--glass-color)), var(--liquid-plain) !important; }
+html.overlay body[data-theme="glass"]:not(.bakedGlass) #cc { background: linear-gradient(var(--glass-color), var(--glass-color)), var(--liquid-plain) !important; }
 /* Fullscreen screens (settings, recents) lie on the blurred wallpaper under a neutral scrim. */
 body[data-theme="glass"] #layers > .full:not(.streamSurface):not(.cinemaMode):not(.plexPlayer),
 body[data-settings-glass="on"] #layers > .settings.full {
@@ -514,3 +515,24 @@ body.bakedGlass[data-theme="glass"] #layers > .full:not(.settings) ~ .backdrop >
     var(--liquid-plain, linear-gradient(155deg, rgba(102, 102, 102, .66), rgba(44, 44, 44, .80) 62%, rgba(35, 35, 35, .84)));
   background-size: auto;
 }
+
+/* Classic and None (2.4.1). Classic is the glass as it was before the tints: the dock, tabs and clock with their own lighter
+   tint over the wallpaper. None and the colours give the dock, tabs, clock and Liquid Glass HDMI shortcuts the same tint
+   as Quick Settings, so every bar reads as one material. */
+body.bakedGlass[data-theme="glass"]:not([data-glass-tint="classic"]) .glass,
+body.bakedGlass[data-theme="glass"]:not([data-glass-tint="classic"]) .hdmi { --glass-tint: rgba(53, 53, 53, .50); }
+body.bakedGlass[data-theme="glass"][data-glass-tint="classic"] .hdmi { --glass-tint: rgba(40, 40, 40, .40); }
+
+/* HDMI shortcuts on Home in Liquid Glass (Launcher settings > Home & header > HDMI shortcuts): the dock's material
+   instead of the dark tint; placeGlass() lines each one up with the wallpaper behind it. */
+body[data-hdmi-style="glass"] .hdmi {
+  background: linear-gradient(var(--glass-color), var(--glass-color)), linear-gradient(160deg, rgba(166, 166, 166, .20), rgba(37, 37, 37, .46));
+  border-color: rgba(255, 255, 255, .22); box-shadow: inset 0 1px rgba(255, 255, 255, .18);
+}
+body.bakedGlass[data-hdmi-style="glass"] .hdmi {
+  background-color: transparent;
+  background-image: linear-gradient(var(--glass-color), var(--glass-color)), linear-gradient(var(--glass-tint), var(--glass-tint)), var(--glass-img);
+  background-size: 100% 100%, 100% 100%, 1920px 1080px; background-repeat: no-repeat;
+}
+body[data-hdmi-style="glass"] .hdmi.focus,
+body.bakedGlass[data-hdmi-style="glass"] .hdmi.focus { background: rgba(255, 255, 255, .94); color: #131313; }
