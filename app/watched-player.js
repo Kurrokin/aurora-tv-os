@@ -65,7 +65,7 @@
     var lastPosition = 0, lastPaint = 0, lastPointer = 0, opened = 0, attempted = new Set();
     // TV submenu defaults: the highest resolution, English audio when the stream has it, and subtitles on at 50%.
     var speed = 1, fit = 'Fit', captionId = '', captionSize = 50, autoNext = false;
-    var audioPreference = '', activeRendition = null, triedServers = new Set();
+    var audioPreference = '', activeRendition = null, triedServers = new Set(), failedOpens = {};
     var audioChosen = false, captionChosen = false, startAt = context.resumeAt > 0 ? context.resumeAt : 0;
     var lastSaved = 0, finished = false;
     box.appendChild(video);
@@ -222,14 +222,24 @@
       if (autoplay) start(); else video.load();
       startTimer = setTimeout(nextSource, 20000);
     }
+    function serverOf(item) { return (item && (item.server || stream.server)) || ''; }
     function nextSource() {
       clearTimeout(startTimer); clearBuffer();
       if (closed || failed || resolving) return;
-      if (loading && activeRendition) {
+      // A server whose streams fail to open three times in a row (its segments fail) is left with its other
+      // qualities, so the next server is tried in seconds instead of after every quality of this one.
+      var giveUp = false;
+      if (loading) {
+        var id = serverOf(source);
+        failedOpens[id] = (failedOpens[id] || 0) + 1;
+        giveUp = failedOpens[id] >= 3;
+        if (giveUp) fallback = fallback.filter(function (item) { return serverOf(item) !== id; });
+      }
+      if (!giveUp && loading && activeRendition) {
         audioPreference = '';
         return openSource(source, seekTo, !autoplay);
       }
-      if (loading && usingSeekUrl) return openSource(source, seekTo, !autoplay, true);
+      if (!giveUp && loading && usingSeekUrl) return openSource(source, seekTo, !autoplay, true);
       fallback = fallback.filter(function (item) { return !attempted.has(item.url); });
       if (fallback.length) return openSource(fallback.shift(), seekTo, !autoplay);
       if (previous) {
@@ -510,6 +520,7 @@
       if (position >= 5) library.record(context.item, target, position, video.duration, context.episodeTitle);
     }
     video.oncanplay = function () {
+      if (loading) failedOpens[serverOf(source)] = 0;
       clearTimeout(startTimer); loading = false; previous = null; status.textContent = ''; paint();
     };
     video.onplaying = function () {

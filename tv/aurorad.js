@@ -1701,7 +1701,25 @@ server.listen(cfg.port, '127.0.0.1', function () { log('listening on 127.0.0.1:'
       if (reason === 'boot') fs.closeSync(fs.openSync(bootMarker, 'a'));
       powerGuard = { until: performance.now() + 6000, activity: userActivity, tries: 2 };
       log('Aurora opened on ' + reason + ' over ' + (foreground || 'an empty screen'));
+      confirmFront(userActivity, 4);
     } else retry();
+  }
+  /* At a cold start webOS can accept the launch and still keep the last input in front: on the C4 (2026-12-08) the log
+     read "Aurora opened on boot over com.webos.app.hdmi3" and HDMI 3 stayed, so the foreground never changed and the
+     power guard above had nothing to answer. Look again shortly after and open Aurora once more, unless a key was
+     pressed in between (the viewer chose what is on screen). */
+  function confirmFront(activity, left) {
+    setTimeout(async () => {
+      if (tvPower !== 'Active' || userActivity !== activity) return;
+      const foreground = await readForeground().catch(() => null);
+      if (foreground === null || isLauncher(foreground) || userActivity !== activity) return;
+      if (!require('./home').opensOnPower({ foreground, beforeOff: foregroundBeforeOff, isLauncher,
+        isInput: mediaIdle.isInput, startOnLauncher: settings.startOnLauncher })) return;
+      log('Aurora is not in front after power-on (' + foreground + '): opening it again');
+      const again = await launch(launcherId(), { home: true }).catch(err => ({ errorText: err.message }));
+      if (again.returnValue === true) powerGuard = { until: performance.now() + 6000, activity, tries: 2 };
+      if (left > 1) confirmFront(activity, left - 1);
+    }, 2000);
   }
   function updatePower(reply) {
     pixelCleaning.observe(reply);

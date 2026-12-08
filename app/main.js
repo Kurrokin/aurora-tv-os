@@ -796,7 +796,7 @@
     if (id === 'com.aurora.watched' && window.Aurora && window.Aurora.cfg) {
       var appearance = window.Aurora.cfg;
       params = Object.assign({ streamingTheme: appearance.streamingTheme,
-        overallTheme: appearance.overallTheme, rudyBase: appearance.rudyBase }, params || {});
+        overallTheme: appearance.overallTheme, rudyBase: appearance.rudyBase, theme: appearance.theme }, params || {});
     }
     // A PC player launch without a title names itself, so the TV cannot replay the last title's Play link
     // (aurorad's launch() does the same for requests that go through it).

@@ -11,6 +11,7 @@
     if (typeof settings.overallTheme === 'string') cfg.overallTheme = settings.overallTheme;
     if (typeof settings.streamingTheme === 'string') cfg.streamingTheme = settings.streamingTheme;
     if (typeof settings.rudyBase === 'string') cfg.rudyBase = settings.rudyBase;
+    if (typeof settings.theme === 'string') cfg.theme = settings.theme;
     try { localStorage.setItem('aurora.streamingAppearance', JSON.stringify(cfg)); } catch (_) {}
     if (window.Aurora.hooks.streamingTheme) window.Aurora.hooks.streamingTheme(cfg);
   }

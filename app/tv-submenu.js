@@ -10,10 +10,12 @@
   var A = window.Aurora, el = A.el;
 
   /* ------------------------------------------------------------ theme */
+  // Match overall theme: Liquid Glass with the Liquid Glass theme or the Glass Home layout (the launcher's own glass).
   A.hooks.streamingTheme = function (settings) {
     var theme = settings && settings.streamingTheme;
     var base = settings && (settings.overallTheme === 'rudy' ? settings.rudyBase : settings.overallTheme);
-    if (['aurora', 'glass', 'cinema'].indexOf(theme) < 0) theme = base === 'glass' ? 'glass' : 'aurora';
+    var glassHome = settings && (settings.theme === undefined || settings.theme === 'glass');
+    if (['aurora', 'glass', 'cinema'].indexOf(theme) < 0) theme = base === 'glass' || glassHome ? 'glass' : 'aurora';
     document.body.dataset.streamingTheme = theme;
   };
   A.hooks.streamingTheme(A.cfg);
@@ -63,20 +65,51 @@
         return request('title', { id: item.id, type: item.type, refresh: !!force });
       }, force);
     },
-    // Every page of a season (at most 20), or the pages up to a given episode when only that one is needed.
-    season: function (id, season, until) {
-      var key = 'season:' + id + ':' + season, whole = known(key);
-      if (whole) return Promise.resolve(whole);
-      function read(page, list) {
-        return request('episodes', { id: id, season: season, page: page }).then(function (result) {
-          list = list.concat(result.episodes || []);
-          var reached = until && list.some(function (ep) { return ep.number > until; });
-          if (result.more && page < 20 && !reached) return read(page + 1, list);
-          if (!result.more || page >= 20) memo[key] = { at: Date.now(), value: list, pending: null };
-          return list;
+    /* One page of a season's episodes. Watched lists 40 a page, oldest first, so a long season (a daily show, a long
+       anime) runs to dozens of pages and its newest episodes are on the last one. A copy is kept for 2 minutes, so an
+       episode released since shows up when the page is opened again; Refresh reads it at once. */
+    episodes: function (id, season, page, force) {
+      return remember('episodes:' + id + ':' + season + ':' + page, 2 * 60000, function () {
+        return request('episodes', { id: id, season: season, page: page });
+      }, force).then(function (result) {
+        var list = result.episodes || [];
+        return { list: list, page: page, per: list.length, total: result.total || 0,
+          pages: Math.max(page, result.pages || (result.more ? page + 1 : page)) };
+      });
+    },
+    // The page that holds an episode: a guess from the page size, then a step or two either way.
+    locate: function (id, season, number, force) {
+      return catalog.episodes(id, season, 1, force).then(function (first) {
+        var per = first.per || 40, pages = first.pages, total = first.total;
+        function look(at, tries) {
+          var list = at.list, index = list.findIndex(function (ep) { return ep.number === number; });
+          var found = { list: list, page: at.page, pages: Math.max(pages, at.pages), per: per, total: total, index: index };
+          if (index >= 0 || !list.length || tries > 4) return found;
+          var step = number < list[0].number ? -1 : number > list[list.length - 1].number ? 1 : 0, next = at.page + step;
+          if (!step || next < 1 || next > found.pages) return found;
+          return catalog.episodes(id, season, next, force).then(function (more) { return look(more, tries + 1); });
+        }
+        var guess = Math.min(pages, Math.max(1, Math.ceil(number / per)));
+        return guess === 1 ? look(first, 0) : catalog.episodes(id, season, guess, force).then(function (at) { return look(at, 0); });
+      });
+    },
+    // The episode after one (on its page, the next page or the next season with episodes), or null.
+    after: function (id, season, number, force) {
+      return catalog.locate(id, season, number, force).then(function (at) {
+        if (at.index >= 0 && at.list[at.index + 1]) return { season: season, episode: at.list[at.index + 1].number, title: at.list[at.index + 1].title };
+        if (at.index >= 0 && at.page < at.pages) return catalog.episodes(id, season, at.page + 1, force).then(function (next) {
+          return next.list[0] ? { season: season, episode: next.list[0].number, title: next.list[0].title } : null;
         });
-      }
-      return until ? read(1, []) : remember(key, 10 * 60000, function () { return read(1, []); });
+        if (at.index < 0) return null;
+        return catalog.title({ id: id, type: 'tv' }).then(function (details) {
+          var later = (details.seasons || []).filter(function (s) { return s.number > season && s.count !== 0; })
+            .sort(function (a, b) { return a.number - b.number; })[0];
+          if (!later) return null;
+          return catalog.episodes(id, later.number, 1, force).then(function (next) {
+            return next.list[0] ? { season: later.number, episode: next.list[0].number, title: next.list[0].title } : null;
+          });
+        });
+      });
     },
     search: function (query) {
       return remember('search:' + query.toLowerCase(), 2 * 60000, function () { return request('search', { query: query }); });
@@ -158,7 +191,7 @@
         else p = summary(item);
         state.progress.unshift(p);
         p.position = Math.round(position); p.duration = Math.round(duration); p.updated = Date.now();
-        delete p.upNext; delete p.done;
+        delete p.upNext; delete p.done; delete p.released;
         if (target.type === 'tv') {
           p.season = target.season; p.episode = target.episode;
           if (episodeTitle) p.episodeTitle = episodeTitle; else delete p.episodeTitle;
@@ -174,7 +207,7 @@
         if (!p) return;
         if (target.type === 'tv' && next) {
           p.season = next.season; p.episode = next.episode; p.episodeTitle = next.title;
-          p.position = 0; p.duration = 0; p.upNext = true; p.updated = Date.now();
+          p.position = 0; p.duration = 0; p.upNext = true; p.updated = Date.now(); delete p.released;
         } else p.done = true;
         commit(true);
       },
@@ -183,6 +216,26 @@
           if (p.done && !p.upNext) return false;
           return p.upNext || resumable(p);
         }).slice(0, 20);
+      },
+      // Shows whose last watched episode is finished (watched in the last 180 days): the ones a newly released
+      // episode can bring back to Continue watching.
+      caughtUp: function () {
+        var since = Date.now() - 180 * 86400000;
+        return state.progress.filter(function (p) {
+          return p.type === 'tv' && !p.upNext && p.season >= 0 && p.episode >= 1 && (p.updated || 0) > since &&
+            (p.done || (p.duration > 0 && p.position >= p.duration * 0.95));
+        }).slice(0, 15);
+      },
+      // A newly released episode: the show moves to the front of Continue watching as "New episode".
+      release: function (show, next) {
+        var p = entry(show);
+        if (!p || p.upNext) return;
+        state.progress.splice(state.progress.indexOf(p), 1);
+        state.progress.unshift(p);
+        p.season = next.season; p.episode = next.episode; p.episodeTitle = next.title || '';
+        p.position = 0; p.duration = 0; p.upNext = true; p.released = true; p.updated = Date.now();
+        delete p.done;
+        commit(true);
       }
     };
   })();
@@ -516,7 +569,7 @@
       return library.continuing().map(function (p) {
         var episodic = p.type === 'tv', note = p.episodeTitle ? ' · ' + p.episodeTitle : '';
         var card = wideCard({ title: p.title, image: p.backdrop || p.poster, kicker: episodic ? code(p.season, p.episode) : 'Movie',
-          sub: p.upNext ? 'Up next' + note : minutes(p.duration - p.position) + ' left' + note,
+          sub: p.upNext ? (p.released ? 'New episode' : 'Up next') + note : minutes(p.duration - p.position) + ' left' + note,
           progress: p.upNext ? 0 : p.position / p.duration, run: function () { shell.play(p); } });
         card.item = p;
         return card;
@@ -612,7 +665,8 @@
     var page = { el: el('div', 'tvView tvTitle'), rowOffset: 28 }, revision = 0, seasonToken = 0;
     var viewport = el('div', 'tvPage'), column = el('div', 'tvColumn'), below = el('div', 'tvBelow');
     var end = el('div', 'tvRowsEnd tvRowsEndShort');
-    var details = null, season = null, episodes = [], pills = null, episodeRow = null, similarRow = null;
+    var details = null, season = null, episodes = [], pills = null, ranges = null, episodeRow = null, similarRow = null;
+    var shownPage = 0;
     var spot = spotlight(shell, page, { play: start, label: function () { return playLabel(item, firstSeason()); } });
     spot.el.classList.add('tvHeroTall');
     column.appendChild(spot.el); column.appendChild(below); viewport.appendChild(column); page.el.appendChild(viewport);
@@ -623,7 +677,7 @@
     page.rows = [buttonRow(spot.buttons())];
     spot.show(item, kindOf(item));
     function firstSeason() {
-      var list = details && details.seasons || [], real = list.filter(function (s) { return s.number > 0; });
+      var list = details && details.seasons || [], real = list.filter(function (s) { return s.number > 0 && s.count !== 0; });
       return (real[0] || list[0] || { number: 1 }).number;
     }
     function start() {
@@ -635,6 +689,7 @@
     function layoutRows() {
       page.rows = [buttonRow(spot.buttons())];
       if (pills) page.rows.push(pills);
+      if (ranges) page.rows.push(ranges);
       if (episodeRow) page.rows.push(episodeRow);
       if (similarRow) page.rows.push(similarRow);
     }
@@ -644,7 +699,8 @@
         var mark = library.episode(item, season, ep.number);
         var watched = mark && mark.duration > 0 && mark.position >= mark.duration * 0.95;
         var card = wideCard({ title: ep.title, image: ep.still || item.backdrop, kicker: 'Episode ' + ep.number,
-          sub: [ep.runtime ? ep.runtime + 'm' : '', library.resumable(mark) ? minutes(mark.duration - mark.position) + ' left' : watched ? 'Watched' : '']
+          sub: [ep.aired && !mark ? 'New' : '', ep.runtime ? ep.runtime + 'm' : '',
+            library.resumable(mark) ? minutes(mark.duration - mark.position) + ' left' : watched ? 'Watched' : '']
             .filter(Boolean).join(' · '),
           progress: mark && mark.duration ? mark.position / mark.duration : 0,
           run: function () { shell.play(item, { season: season, episode: ep.number }); } });
@@ -668,26 +724,83 @@
       if (built.cards.length) fresh.slide.reveal(built.cards[built.focusAt], 72);
       return fresh;
     }
-    function loadSeason(number, focusRow) {
-      var token = ++seasonToken;
-      season = number; episodes = [];
-      if (pills) pills.nodes.forEach(function (node) { node.classList.toggle('tvPillOn', Number(node.dataset.season) === number); });
-      showEpisodes('Loading episodes…');
-      catalog.season(item.id, number).then(function (list) {
-        if (token !== seasonToken || !shell.open()) return;
-        episodes = list;
-        var row = showEpisodes(list.length ? '' : 'No episodes are listed for this season.');
-        if (focusRow && row.nodes.length) A.setFocus(row.nodes[row.last]);
-      }).catch(function () {
-        if (token !== seasonToken || !shell.open()) return;
-        var row = showEpisodes('');
-        var retry = pill('Try again', 'refresh', function () { loadSeason(number, true); });
-        row.track.appendChild(retry); row.nodes.push(retry);
-        if (focusRow) A.setFocus(retry);
+    /* A long season is read one page (40 episodes) at a time: range pills under the season pills choose the page,
+       and the season opens on the page with the episode in progress (otherwise the first page). */
+    function showRanges(at) {
+      var count = at ? at.pages : 0;
+      if (count <= 1) { if (ranges) { ranges.el.remove(); ranges = null; layoutRows(); } return; }
+      var per = at.per || 40, nodes = [];
+      for (var i = 1; i <= count; i++) {
+        var from = (i - 1) * per + 1, to = i === count && at.total ? Math.max(from, at.total) : i * per;
+        var node = control('tvPill tvRangePill', 'Episodes ' + from + ' to ' + to, choosePage.bind(null, i));
+        node.textContent = from + '–' + to;
+        node.dataset.page = i;
+        nodes.push(node);
+      }
+      var fresh = makeRow('', nodes, { top: true });
+      fresh.el.classList.add('tvPills', 'tvRanges');
+      if (ranges) below.replaceChild(fresh.el, ranges.el);
+      else below.insertBefore(fresh.el, episodeRow ? episodeRow.el : similarRow ? similarRow.el : end);
+      ranges = fresh;
+      markRange(at.page);
+      layoutRows();
+    }
+    function markRange(number) {
+      shownPage = number;
+      if (!ranges) return;
+      ranges.nodes.forEach(function (node, index) {
+        var on = Number(node.dataset.page) === number;
+        node.classList.toggle('tvPillOn', on);
+        if (on) { ranges.last = index; ranges.slide.reveal(node, 72); }
       });
     }
-    function render() {
-      below.textContent = ''; pills = null; episodeRow = null; similarRow = null;
+    function showPage(token, at, focusRow) {
+      if (token !== seasonToken || !shell.open()) return;
+      episodes = at.list;
+      markRange(at.page);
+      var row = showEpisodes(at.list.length ? '' : 'No episodes are listed for this season.');
+      if (focusRow && row.nodes.length) A.setFocus(row.nodes[row.last]);
+    }
+    function failed(token, retryRun, focusRow) {
+      if (token !== seasonToken || !shell.open()) return;
+      var row = showEpisodes('');
+      var retry = pill('Try again', 'refresh', retryRun);
+      row.track.appendChild(retry); row.nodes.push(retry);
+      if (focusRow) A.setFocus(retry);
+    }
+    function choosePage(number) {
+      if (number === shownPage && episodes.length) return;
+      var token = ++seasonToken;
+      episodes = [];
+      markRange(number);
+      showEpisodes('Loading episodes…');
+      catalog.episodes(item.id, season, number).then(function (at) { showPage(token, at, false); },
+        function () { failed(token, function () { choosePage(number); }, true); });
+    }
+    function loadSeason(number, focusRow, force, keepPage) {
+      var token = ++seasonToken;
+      season = number; episodes = []; shownPage = 0;
+      if (pills) pills.nodes.forEach(function (node) { node.classList.toggle('tvPillOn', Number(node.dataset.season) === number); });
+      showEpisodes('Loading episodes…');
+      var p = library.progress(item), want = p && p.season === number ? p.episode : 0;
+      var read = keepPage > 1 ? catalog.episodes(item.id, number, 1, force).then(function (first) {
+        return catalog.episodes(item.id, number, Math.min(keepPage, first.pages), force).then(function (at) {
+          return Object.assign(at, { pages: Math.max(first.pages, at.pages), per: first.per, total: first.total });
+        });
+      }) : want ? catalog.locate(item.id, number, want, force) : catalog.episodes(item.id, number, 1, force);
+      read.then(function (at) {
+        if (token !== seasonToken || !shell.open()) return;
+        showRanges(at);
+        showPage(token, at, focusRow);
+      }, function () {
+        if (token !== seasonToken) return;
+        showRanges(null);
+        failed(token, function () { loadSeason(number, true, true); }, focusRow);
+      });
+    }
+    function render(force) {
+      var keepSeason = season, keepPage = shownPage;
+      below.textContent = ''; pills = null; ranges = null; episodeRow = null; similarRow = null;
       below.appendChild(end);
       spot.show(Object.assign({}, item, details.title, { anime: item.anime }), kindOf(item), details);
       if (item.type === 'tv') {
@@ -695,7 +808,7 @@
         if (seasons.length > 1) {
           // Season pills sit just under the spotlight, which stays in view while they have the focus.
           pills = makeRow('', seasons.map(function (s) {
-            var node = control('tvPill', s.name || 'Season ' + s.number, function () { if (s.number !== season) loadSeason(s.number, false); });
+            var node = control('tvPill', s.name || 'Season ' + s.number, function () { if (s.number !== season) loadSeason(s.number, false, false); });
             node.textContent = s.name || 'Season ' + s.number;
             node.dataset.season = s.number;
             return node;
@@ -703,10 +816,12 @@
           pills.el.classList.add('tvPills');
           below.insertBefore(pills.el, end);
         }
-        var p = library.progress(item);
-        var opening = p && seasons.some(function (s) { return s.number === p.season; }) ? p.season : firstSeason();
+        var p = library.progress(item), has = function (n) { return seasons.some(function (s) { return s.number === n; }); };
+        // Refresh keeps the season and episode page on screen; otherwise the season in progress, or the first.
+        var kept = force && keepSeason !== null && has(keepSeason);
+        var opening = kept ? keepSeason : p && has(p.season) ? p.season : firstSeason();
         if (pills) pills.last = Math.max(0, seasons.findIndex(function (s) { return s.number === opening; }));
-        if (seasons.length) loadSeason(opening, false);
+        if (seasons.length) loadSeason(opening, false, force, kept ? keepPage : 0);
       }
       if (details.similar && details.similar.length) {
         similarRow = makeRow('More like this', details.similar.map(function (other) {
@@ -736,7 +851,7 @@
         if (token !== revision || !shell.open()) return;
         var onButtons = page.rows[0].nodes.indexOf(A.S.focus) >= 0;
         details = result;
-        render();
+        render(force);
         if (onButtons) A.setFocus(spot.play);
       }).catch(function (err) {
         if (token !== revision || !shell.open() || details) return;
@@ -916,19 +1031,51 @@
     }
     var saved = library.progress(item);
     var season = episode ? episode.season : saved ? saved.season : 1, number = episode ? episode.episode : saved ? saved.episode : 1;
-    // The season's list gives Next episode and the following episode's position.
-    catalog.season(item.id, season, number).catch(function () { return []; }).then(function (list) {
-      var index = list.findIndex(function (ep) { return ep.number === number; });
-      if (index < 0) { list = [{ number: number, title: '' }]; index = 0; }
-      (function begin(at) {
-        var ep = list[at], mark = library.episode(item, season, ep.number), following = list[at + 1];
-        A.watchedPlay(item.title + ' · ' + code(season, ep.number) + (ep.title ? ' · ' + ep.title : ''),
-          { type: 'tv', id: item.id, season: season, episode: ep.number },
-          following ? function () { begin(at + 1); } : null,
-          { item: item, episodeTitle: ep.title, resumeAt: library.resumable(mark) ? mark.position : 0, onClose: closed,
-            next: following ? { season: season, episode: following.number, title: following.title } : null });
-      })(index);
+    function tag(s) { return function (ep) { return { season: s, number: ep.number, title: ep.title }; }; }
+    // The page that holds the episode gives Next episode and the following episode's position.
+    catalog.locate(item.id, season, number).catch(function () { return null; }).then(function (at) {
+      var found = !!at && at.index >= 0;
+      var list = found ? at.list.slice(at.index).map(tag(season)) : [{ season: season, number: number, title: '' }];
+      // At the last known episode, the next one: later on its page, the next page or the next season.
+      function extend() {
+        var last = list[list.length - 1];
+        return catalog.after(item.id, last.season, last.number).then(function (next) {
+          if (!next) return;
+          return catalog.locate(item.id, next.season, next.episode).then(function (where) {
+            if (where.index >= 0) list = list.concat(where.list.slice(where.index).map(tag(next.season)));
+            else list.push({ season: next.season, number: next.episode, title: next.title });
+          });
+        }).catch(function () {});
+      }
+      (function begin(i) {
+        (i >= list.length - 1 ? extend() : Promise.resolve()).then(function () {
+          if (!shell.open()) return;
+          var ep = list[i], mark = library.episode(item, ep.season, ep.number), following = list[i + 1];
+          A.watchedPlay(item.title + ' · ' + code(ep.season, ep.number) + (ep.title ? ' · ' + ep.title : ''),
+            { type: 'tv', id: item.id, season: ep.season, episode: ep.number },
+            following ? function () { begin(i + 1); } : null,
+            { item: item, episodeTitle: ep.title, resumeAt: library.resumable(mark) ? mark.position : 0, onClose: closed,
+              next: following ? { season: following.season, episode: following.number, title: following.title } : null });
+        });
+      })(0);
     });
+  }
+
+  /* Newly released episodes: a show the viewer has caught up with comes back to Continue watching with the next
+     episode once Watched lists it. Checked when the submenu opens (at most every 20 minutes) and on Refresh, one
+     show at a time in the background. */
+  var releasesChecked = 0;
+  function checkReleases(force, changed) {
+    if (!force && Date.now() - releasesChecked < 20 * 60000) return;
+    releasesChecked = Date.now();
+    var found = 0;
+    library.caughtUp().reduce(function (chain, p) {
+      return chain.then(function () {
+        return catalog.after(p.id, p.season, p.episode, true).then(function (next) {
+          if (next) { library.release(p, next); found++; }
+        }, function () {});
+      });
+    }, Promise.resolve()).then(function () { if (found && changed) changed(); });
   }
 
   /* ------------------------------------------------------------ the shell: rail, backdrop and the page stack */
@@ -1010,9 +1157,14 @@
       if (!fromRail || !page.loading) enter(page);
     }
     function refresh() {
-      library.sync();
+      library.sync().then(function () { checkReleases(true, releasesChanged); });
       var page = current();
       if (page && page.reload) page.reload(true);
+    }
+    // A newly released episode joined Continue watching: redraw it unless the player is on top.
+    function releasesChanged() {
+      var page = !closed && A.topLayer() === layer && current();
+      if (page && page.update) page.update(true);
     }
 
     var shell = {
@@ -1097,7 +1249,7 @@
     } });
     shell.layer = layer;
     openSection('home', false);
-    library.sync();
+    library.sync().then(function () { checkReleases(false, releasesChanged); });
   }
 
   A.hooks.watched = function () { open(); };

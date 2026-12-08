@@ -46,6 +46,29 @@ function create(opts) {
     });
     return [...found];
   }
+  /* Rules for the surfaces the TV's own stylesheet paints with its overlay or full-screen colour (webOS 24 panels,
+     menus and pages are build-hashed classes, so they are found by the colour token they use, never by name).
+     High-contrast variants keep their solid colours. */
+  function derived(css) {
+    const found = { overlay: new Set(), full: new Set() };
+    const re = /([^{}]+)\{([^{}]*)\}/g;
+    let m;
+    while ((m = re.exec(css))) {
+      const body = m[2];
+      const kind = /background(?:-color)?\s*:[^;]*--semantic-color-background-overlay-default/.test(body) ? 'overlay' :
+        /background(?:-color)?\s*:[^;]*--semantic-color-background-full-default/.test(body) ? 'full' : '';
+      if (!kind) continue;
+      const selector = m[1].trim();
+      if (!selector || selector[0] === '@' || selector.length > 4000 || /high-?contrast/i.test(selector)) continue;
+      selector.split(',').map(part => part.trim()).filter(Boolean).forEach(part => found[kind].add(part));
+    }
+    let text = '';
+    if (found.overlay.size) text += [...found.overlay].slice(0, 400).join(',\n') + ' {\n  background-color: transparent !important;\n' +
+      '  background-image: var(--aurora-glass) !important;\n  box-shadow: var(--aurora-glass-depth) !important;\n}\n';
+    if (found.full.size) text += [...found.full].slice(0, 400).join(',\n') + ' {\n  background-color: transparent !important;\n' +
+      '  background-image: var(--aurora-glass-full) !important;\n}\n';
+    return text;
+  }
   function installed() {
     return APPS.map(id => ({ id, dir: path.join(appsDir, id) })).filter(app => fs.existsSync(path.join(app.dir, 'appinfo.json')));
   }
@@ -64,12 +87,21 @@ function create(opts) {
       if (!sheets.length) { result.skipped.push(app.id); continue; }
       let changed = false;
       for (const sheet of sheets) {
-        if (mounted(sheet)) continue;
-        const original = fs.readFileSync(sheet, 'utf8');
-        if (original.includes(MARK)) continue;
+        // While a copy is mounted the path reads that copy: the TV's own sheet is the part before the mark.
+        const current = fs.readFileSync(sheet, 'utf8'), at = current.indexOf('\n' + MARK + '\n');
+        const original = at >= 0 ? current.slice(0, at) : current;
+        const wanted = original + '\n' + MARK + '\n' + rules + '\n' + derived(original);
         const copy = path.join(stageDir, app.id, path.relative(app.dir, sheet));
+        if (mounted(sheet)) {
+          let staged = '';
+          try { staged = fs.readFileSync(copy, 'utf8'); } catch (_) { /* not staged by Aurora */ }
+          if (current === wanted || staged === wanted) continue;
+          // An earlier Aurora style is mounted: put the TV's own sheet back first, then mount the new copy.
+          const off = await run('umount', [sheet]);
+          if (off.err || mounted(sheet)) { result.ok = false; log('glass TV settings: could not replace', sheet); continue; }
+        } else if (at >= 0) continue;
         fs.mkdirSync(path.dirname(copy), { recursive: true });
-        fs.writeFileSync(copy + '.tmp', original + '\n' + MARK + '\n' + rules);
+        fs.writeFileSync(copy + '.tmp', wanted);
         fs.renameSync(copy + '.tmp', copy);
         const r = await run('mount', ['--bind', copy, sheet]);
         if (r.err || !mounted(sheet)) { result.ok = false; log('glass TV settings: could not mount', sheet); continue; }
@@ -101,7 +133,7 @@ function create(opts) {
       glass: stylesheets(app.dir).some(mounted) }));
   }
 
-  return { apply, remove, status, stylesheets };
+  return { apply, remove, status, stylesheets, derived };
 }
 
 module.exports = create;

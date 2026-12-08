@@ -73,3 +73,29 @@ test('a settings app that is not a web app is skipped', async t => {
   assert.deepEqual(result, { ok: true, styled: [], skipped: ['com.palm.app.settings'] });
   assert.equal(f.calls.length, 0);
 });
+
+test('webOS 24 panels are found by the colour token they use, and high-contrast variants keep their colours', t => {
+  const f = fixture(t);
+  const css = ':root{--semantic-color-background-overlay-default:#393a40}' +
+    '.B6f.neutral{background-color:color(from var(--semantic-color-background-overlay-default) srgb r g b/.9)}' +
+    '.enact-a11y-high-contrast .B6f.neutral.highContrast{background-color:var(--semantic-color-background-overlay-default)}' +
+    '.eXi.neutral .Ys4,.eXi.neutral .izk:before{background-color:var(--semantic-color-background-overlay-default);box-shadow:none}' +
+    '@media (min-width:1px){.Full{background:var(--semantic-color-background-full-default)}}' +
+    '.Text{color:var(--semantic-color-background-overlay-default)}';
+  const text = f.glass.derived(css);
+  assert.match(text, /\.B6f\.neutral,\n\.eXi\.neutral \.Ys4,\n\.eXi\.neutral \.izk:before \{\n  background-color: transparent !important;\n  background-image: var\(--aurora-glass\)/);
+  assert.match(text, /\.Full \{\n  background-color: transparent !important;\n  background-image: var\(--aurora-glass-full\)/);
+  assert.doesNotMatch(text, /highContrast|\.Text|:root/);
+});
+
+test('an older mounted Aurora style is replaced by the current one', async t => {
+  const f = fixture(t);
+  await f.glass.apply();
+  const copy = path.join(f.root, 'stage', 'com.palm.app.settings', 'main.css');
+  fs.writeFileSync(copy, '.original{color:red}\n/* aurora-liquid-glass */\n.old{}');
+  f.calls.length = 0;
+  const result = await f.glass.apply();
+  assert.deepEqual(result.styled, ['com.palm.app.settings']);
+  assert.deepEqual(f.calls.map(c => c[0]), ['umount', 'mount']);
+  assert.ok(fs.readFileSync(copy, 'utf8').includes('--sand-focus-bg-color'));
+});

@@ -8,47 +8,73 @@ This is the active open list. It merges the duplicate open items from the older 
 Items marked "Merged" were folded into the entry above them. Details of the 2.4.0 work: the section below and
 [docs/verification/2.4.0.md](docs/verification/2.4.0.md).
 
+### New from the owner — 2026-12-08 (Aurora 2.4.1, deployed and checked on the C4)
+
+Evidence: [docs/verification/2.4.1.md](docs/verification/2.4.1.md). 75/75 Node tests on the C4.
+
+- ✅ **TV submenu does not show newly released episodes.** Long seasons open by pages of 40 with range pills, episode
+  copies last 2 minutes (Refresh reads at once), anime episodes AniList reports as aired are added before TMDB lists them
+  ("New"), Continue watching brings a caught-up show back with "New episode", Next episode crosses pages and seasons.
+  C4: Overgeared's page shows Episode 11 "New" after Episode 10.
+- ✅ **TV submenu does not open streams.** Watched's new regional box hosts are accepted, a box provider whose segments fail
+  is skipped (Kitsune answered 502 for every segment), a server at its stream limit (Phoenix 429) no longer stops playback,
+  the player leaves a failing server after three opens. C4: Clayface (Vega) and Overgeared S1E10 (Phoenix, English audio,
+  ±10 s seeking) played.
+- ✅ **Theme still has a bluish tint.** The C4's theme is Rudy without a base (Aurora palette, Glass layout): Liquid Glass now
+  follows the Glass layout too, and every surface colour is neutral grey. C4 captures: Home, input picker and Quick Settings
+  over HDMI 3. The TV submenu keeps the owner's Midnight Cinema choice.
+- ✅ **TV settings do not show as Liquid Glass.** aurorad derives glass rules for the C4 settings app's own panels from its
+  stylesheet. C4: Settings > Picture opened as translucent glass panels over HDMI 3. (LG's Flutter Quick Settings panel
+  cannot be restyled.)
+- 🟡 **Finish everything and check everything on the TV.** Done on the C4: the items above, current wallpaper copy, live
+  subtitle downloads, idle screensaver, PC player final build installed. Also fixed: Aurora did not stay in front after
+  today's cold start (aurorad now checks again); captions never showed on the C4 (now timed by Aurora). Open: the items
+  listed under "Not verified" in docs/verification/2.4.1.md.
+
 ### New from the owner
 
-- 🟡 **Rebuild the TV submenu from scratch.** Done in 2.4.0 and deployed: new `app/tv-submenu.js` on the same layout and API;
-  the player moved unchanged to `app/watched-player.js`. Checked in desktop Chromium and the emulator. Open: the C4 check
-  of the new submenu (layout, search keyboard, title pages, Watchlist, Refresh) with the remote.
-- 🟡 **Liquid Glass consistent across the whole launcher**, especially the input picker and the TV submenu. Done in 2.4.0 and
-  deployed: one glass material, no blue tint. Open: look at the input picker, Quick Settings and the TV submenu on the C4.
+- ✅ **Rebuild the TV submenu from scratch.** Done in 2.4.0; fixed and extended in 2.4.1. C4 (2026-12-08): Home rows and
+  spotlight, Search typed with keys, a title page with episodes, Featured → Play and episode playback. Watchlist and Refresh
+  were not pressed on the C4.
+- ✅ **Liquid Glass consistent across the whole launcher**, especially the input picker and the TV submenu. 2.4.1: follows the
+  Glass layout too; neutral surfaces. C4 captures of Home, the input picker and Quick Settings (see the 2.4.1 item above).
 - 🟡 **Make the launcher load faster on restart and when the TV turns on, and work better; review the code.** Done in 2.4.0 and
-  deployed (startup and boot changes, review fixes; see 2.4.0). Open: measure a real restart and repeated Home presses on the C4.
+  deployed (startup and boot changes, review fixes; see 2.4.0). C4 cold start on 2026-12-08: up about 07:49:40 UTC, aurorad
+  listening 07:50:35, Aurora launched 07:50:38 (but HDMI 3 stayed; fixed in 2.4.1). Open: repeated Home presses timed.
 - 🟡 **Clock options on the home screen** (another time zone and the temperature) with a matching Quick Settings option. Done in
-  2.4.0 and deployed. Open: look at both clocks on the C4.
+  2.4.0 and deployed. C4: Quick Settings shows the date and temperature; the second clock is off in the owner's settings, so
+  it was not seen.
 - 🟡 **Smoother, faster animations,** starting with Quick Settings open and close. Done in 2.4.0 and deployed. Open: judge the
   smoothness on the C4, in the launcher and in the overlay over HDMI.
-- 🟡 **Quick Settings option for Liquid Glass TV settings.** Done in 2.4.0 and deployed (off until switched on). The TV's own
-  Settings app is restyled through its design tokens; the mount was verified on the C4 in the background. Open: switch it on
-  and look at Aurora's settings and the TV's Settings app on the C4. The C4's Quick Settings app is Flutter and cannot be restyled.
-- 🟡 **Always start on the launcher, never HDMI.** Done in 2.4.0 and deployed. Open: one real restart and one wake from
-  standby on the C4 (`Aurora opened on boot over …` in `/tmp/aurorad.log`).
+- ✅ **Quick Settings option for Liquid Glass TV settings.** On on the C4; 2.4.1 paints the settings app's real panels as
+  glass (C4 capture of Settings > Picture). The C4's Quick Settings app is Flutter and cannot be restyled.
+- 🟡 **Always start on the launcher, never HDMI.** The C4's cold start on 2026-12-08 logged `Aurora opened on boot over
+  com.webos.app.hdmi3` but HDMI 3 stayed in front; 2.4.1 looks again and reopens Aurora (`Aurora is not in front after
+  power-on`). Open: one real restart and one wake from standby on the C4.
 
 ### Carried open tasks
 
-- 🟡 **Native PC player on the C4.** Upstream checks aligned with the Small default and local language notes. The verified
-  build from run 47904544820 (Stop question, Green key) was installed on the C4 at 20:41 UTC by a job that waited until
-  the PC player left the screen. The final build (run 47912754176, the one the release packages; test-only source change) is
-  queued the same way (`/tmp/aurora-pcplayer/install-when-free.sh`, log `/tmp/aurora-pcplayer-install.log`). Open: check
-  the Stop question, Green key, Small subtitles, saved PC-only language choices and unchanged Plex account preferences with
-  the owner.
+- 🟡 **Native PC player on the C4.** The final build (run 47912754176, the one the v2.4.0 release packages) is installed:
+  the C4's `plxnative` SHA-256 `8b3b38c2…` matches it. Open: check the Stop question, Green key, Small subtitles, saved
+  PC-only language choices and unchanged Plex account preferences with the owner.
 - ✅ **Release packaging:** the release workflow published v2.4.0 (run 47915636361) with the three web packages, the update
   archive and manifest, and the verified PC player build with its source bundle and provenance (run 47912754176).
 - ⬜ **PC player on the C4:** PC resume with the real player (2.3.0), and a Dolby Vision Profile 8 title in the final player.
-- ⬜ **Streaming on the C4:** the TV submenu playback defaults with live streams, the resolution choices including both anime
-  audio languages, and pointer and button seeking. Merged: the resolution-choice verification and the 2.3.0 physical checks.
-- ⬜ **Input picker on the C4:** measure button-to-picker time. Merged: the 2.3.0 timing check.
-- ⬜ **Quick Settings picture presets on the C4:** add, rename and remove end to end; external picture-mode refresh; HDMI
-  connection refresh. Merged: two picture-preset items.
-- ⬜ **Current wallpaper on the TV:** confirm the separate current-wallpaper file is replaced correctly and the 7 AM daily
-  schedule is kept. Merged: two wallpaper items.
-- ⬜ **Idle and screensaver on the TV:** idle browsing, paused and active playback, saver dismissal, and screen-off with SSH
-  still reachable. The intermittent SSH hang is still not reproduced. Merged: the 2.2.0 idle item, the restart-idle item
+- 🟡 **Streaming on the C4:** 2026-12-08: a Vega movie and a Phoenix episode played at 1080p, English audio was chosen
+  (`en*` of `en`, `ja`), and both ten-second buttons seeked while playing. Open: pointer seeking, the quality menu, and both
+  anime audio languages through Kitsune (its segments answered 502 all day).
+- ✅ **Input picker on the C4:** the Input button's request showed the picker with inputs within 1.15–1.24 s (five warm runs,
+  measured through DevTools, which adds a few hundred milliseconds).
+- 🟡 **Quick Settings picture presets on the C4:** a preset added, renamed and removed through aurorad was stored and the owner's
+  presets (renamed earlier in Quick Settings: "Darker", "Dark", "Tv", "Game mode") were restored. Open: external picture-mode
+  refresh and HDMI connection refresh.
+- ✅ **Current wallpaper on the TV:** `startup-wallpaper/current.jpg` matches today's selected daily image (same SHA-256), which
+  was applied on 2026-12-08.
+- 🟡 **Idle and screensaver on the TV:** 2026-12-08: the saver started after 15 s idle in Aurora and a key press closed it.
+  Open: paused and active playback, and screen-off with SSH still reachable. The intermittent SSH hang is still not reproduced. Merged: the 2.2.0 idle item, the restart-idle item
   and the Round 2 screensaver deploy check.
-- ⬜ **Live subtitles:** recheck on the TV. The subtitle hosts returned HTTP 502 for every caption URL during the checks.
+- 🟡 **Live subtitles:** English WebVTT downloads with HTTP 200 on the C4 (backend and launcher page); captions are now timed by
+  Aurora, checked inside the C4's launcher. Open: captions over a playing stream (Phoenix was at its stream limit).
 - ✅ **Emulator regression** with the last backend guards: 68/68 Node tests and the 2.4.0 emulator checks passed.
 - ✅ **Boot path on a real TV restart (remote hook):** after the owner's restart at about 20:19 UTC on 2026-12-07,
   `[aurora boot] Started the remote button hook.` was logged at 20:20:15 and Home presses were accepted.

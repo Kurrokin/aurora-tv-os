@@ -10,14 +10,14 @@
 
 .panel {
   top: 28px; right: 28px; width: 440px; min-height: 780px; max-height: 1024px; overflow: hidden; padding: 28px 22px;
-  border-radius: 34px; background: rgb(24,28,44); border: 1px solid rgba(255,255,255,.12);
+  border-radius: 34px; background: rgb(29,29,29); border: 1px solid rgba(255,255,255,.12);
   box-shadow: 0 24px 60px rgba(0,0,0,.45);
 }
 .rows { display: flex; flex-direction: column; gap: 10px; }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 60px; padding: 0 20px; border-radius: 18px; background: var(--soft); font-size: 20px; }
 .rLabel { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rValue { flex: none; font-size: 16px; opacity: .7; }
-.row.focus, .btn.focus, .key.focus, .choice.focus, .pillBtn.focus { background: rgba(255,255,255,.95); color: #10131c; }
+.row.focus, .btn.focus, .key.focus, .choice.focus, .pillBtn.focus { background: rgba(255,255,255,.95); color: #131313; }
 
 .buttons { display: flex; flex-wrap: wrap; gap: 14px; margin-top: 22px; justify-content: flex-end; }
 .buttons.center { justify-content: center; }
@@ -26,14 +26,14 @@
 .btn.primary.focus { background: #fff; }
 
 .backdrop { inset: 0; background: rgba(0,0,0,.62); display: flex; align-items: center; justify-content: center; }
-.dialog { width: 1100px; padding: 34px; border-radius: 34px; background: rgba(28,32,50,.99); border: 1px solid rgba(255,255,255,.12); }
+.dialog { width: 1100px; padding: 34px; border-radius: 34px; background: rgba(33,33,33,.99); border: 1px solid rgba(255,255,255,.12); }
 .dialog.small { width: 640px; }
 
 /* ---------- profiles ---------- */
 .avatar { display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; font-weight: 600; }
 #pillAvatar { width: 38px; height: 38px; font-size: 19px; line-height: 1; }
 #timePill { display: flex; align-items: center; gap: 14px; padding: 0 11px 0 24px; }
-#timePill.focus { background: rgba(255,255,255,.94); color: #10131c; }
+#timePill.focus { background: rgba(255,255,255,.94); color: #131313; }
 #timePill.focus #pillAvatar { color: #fff; }
 .cbtn.avatar { font-size: 24px; }
 .cbtn.avatar.focus { box-shadow: 0 0 0 4px #fff; }
@@ -63,11 +63,11 @@
 .wcol .n { height: 68px; line-height: 68px; font-size: 32px; opacity: .45; border-radius: 18px; }
 .wcol .n.now { font-size: 56px; opacity: 1; }
 .wcol .n.far { opacity: .18; }
-.wcol.active .n.now { background: rgba(255,255,255,.94); color: #10131c; }
+.wcol.active .n.now { background: rgba(255,255,255,.94); color: #131313; }
 .colon { font-size: 52px; opacity: .7; }
 .wleft { margin-top: 26px; text-align: center; font-size: 20px; opacity: .8; }
 .woff { margin: 22px auto 0; width: 300px; height: 56px; line-height: 56px; text-align: center; border-radius: 100px; background: var(--soft); font-size: 19px; }
-.woff.active { background: rgba(255,255,255,.94); color: #10131c; }
+.woff.active { background: rgba(255,255,255,.94); color: #131313; }
 .ccRound .cbtn.on { background: #3d8bff; }
 .ccRound .cbtn.on.focus { background: #fff; }
 .ccGrid .tile.cinema.on { background: linear-gradient(160deg, #6d4bd8, #2e2f75); }
@@ -77,7 +77,7 @@
 #notes { position: absolute; left: 40px; top: 118px; z-index: 25; pointer-events: none; }
 .note {
   position: relative; overflow: hidden; display: flex; align-items: center; gap: 20px; width: 560px; min-height: 108px; padding: 20px 26px;
-  border-radius: 34px; background: linear-gradient(150deg, rgba(70,80,116,.78), rgba(24,28,46,.86));
+  border-radius: 34px; background: linear-gradient(150deg, rgba(81,81,81,.78), rgba(29,29,29,.86));
   border: 1px solid rgba(255,255,255,.24); box-shadow: inset 0 1px 0 rgba(255,255,255,.18), 0 18px 44px rgba(0,0,0,.4);
   backdrop-filter: blur(18px) saturate(1.4); -webkit-backdrop-filter: blur(18px) saturate(1.4);
 }
@@ -101,7 +101,7 @@
 .switch.on::after { transform: translateX(28px); }
 
 /* ---------- full screens ---------- */
-.full { inset: 0; background: rgba(7,9,20,.965); padding: 76px 120px; overflow: hidden; background-size: cover; background-position: center; }
+.full { inset: 0; background: rgba(10,10,10,.965); padding: 76px 120px; overflow: hidden; background-size: cover; background-position: center; }
 .full h2 { font-size: 34px; font-weight: 400; text-align: center; }
 .hscroll { position: relative; display: flex; gap: 26px; overflow: hidden; padding: 18px 30px 14px; scroll-behavior: auto; }
 .recents { display: flex; flex-direction: column; justify-content: center; }
@@ -117,7 +117,7 @@
 
 /* ---------- movie cards + details ---------- */
 .mcard { flex: none; width: 300px; }
-.mpic { width: 300px; height: 169px; border-radius: 18px; overflow: hidden; background: #1c2032; transition: transform .22s var(--ease); }
+.mpic { width: 300px; height: 169px; border-radius: 18px; overflow: hidden; background: #212121; transition: transform .22s var(--ease); }
 .mpic img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .mname { margin-top: 14px; font-size: 17px; opacity: .85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .mcard.focus .mpic { transform: scale(1.07); box-shadow: 0 0 0 4px #fff, 0 14px 30px rgba(0,0,0,.55); }
@@ -141,7 +141,7 @@
 
 .shelf {
   left: 64px; right: 64px; bottom: 360px; padding: 22px 20px 12px; border-radius: 36px;
-  background: rgba(18,22,36,.93); border: 1px solid rgba(255,255,255,.12);
+  background: rgba(22,22,22,.93); border: 1px solid rgba(255,255,255,.12);
 }
 .shelf h3 { position: absolute; left: 36px; top: 32px; font-size: 20px; }
 .shelf .strip { min-height: 232px; }
@@ -177,7 +177,7 @@ body.wallpaperPreview #top .glass, body.wallpaperPreview #dockBar {
 
 #intro {
   position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center;
-  background: rgba(8,12,30,.45); backdrop-filter: blur(42px); -webkit-backdrop-filter: blur(42px);
+  background: rgba(13,13,13,.45); backdrop-filter: blur(42px); -webkit-backdrop-filter: blur(42px);
   transition: opacity .8s ease, backdrop-filter .8s ease;
 }
 #intro span { font-size: 170px; font-weight: 200; letter-spacing: 4px; animation: hello 1.3s var(--ease) both; }
@@ -187,9 +187,9 @@ body.wallpaperPreview #top .glass, body.wallpaperPreview #dockBar {
 /* ============================================================ Glass theme */
 body[data-theme="glass"] #qsBtn, body[data-theme="glass"] #credit { display: none; }
 body[data-theme="glass"] #shade { background: linear-gradient(180deg, rgba(0,0,0,.22), transparent 20%, transparent 62%, rgba(0,0,0,.34)); }
-body[data-theme="glass"]:not([data-view="home"]) #shade { background: rgba(8,10,22,.74); }
-body[data-theme="glass"] .glass { background: linear-gradient(160deg, rgba(150,165,210,.20), rgba(30,36,62,.46)); border-color: rgba(255,255,255,.22); box-shadow: inset 0 1px 0 rgba(255,255,255,.18); }
-body[data-theme="glass"] #cc { background: linear-gradient(160deg, rgba(60,70,104,.76), rgba(18,22,38,.84)); }
+body[data-theme="glass"]:not([data-view="home"]) #shade { background: rgba(11,11,11,.74); }
+body[data-theme="glass"] .glass { background: linear-gradient(160deg, rgba(166,166,166,.20), rgba(37,37,37,.46)); border-color: rgba(255,255,255,.22); box-shadow: inset 0 1px 0 rgba(255,255,255,.18); }
+body[data-theme="glass"] #cc { background: linear-gradient(160deg, rgba(71,71,71,.76), rgba(23,23,23,.84)); }
 body[data-theme="glass"] #tabs { height: 52px; padding: 5px; }
 body[data-theme="glass"] .tab { padding: 0 22px; line-height: 40px; }
 body[data-theme="glass"] #timePill { height: 52px; padding: 0 18px; line-height: 50px; }
@@ -239,8 +239,8 @@ body[data-theme="glass"] #viewWalls .gridWrap { top: 208px; }
 .tab.focus { transform: scale(1.04); }
 
 /* ============================================================ baked "liquid glass" (main.js bakeGlass): no live blur */
-:root { --glass-img: none; --glass-tint: rgba(22, 26, 40, .46); }
-body[data-theme="glass"] { --glass-tint: rgba(40, 48, 80, .34); }
+:root { --glass-img: none; --glass-tint: rgba(26, 26, 26, .46); }
+body[data-theme="glass"] { --glass-tint: rgba(49, 49, 49, .34); }
 body.bakedGlass .glass, body.bakedGlass #cc {
   background-image: linear-gradient(var(--glass-tint), var(--glass-tint)), var(--glass-img);
   background-size: 100% 100%, 1920px 1080px; background-repeat: no-repeat;
@@ -249,8 +249,8 @@ body.bakedGlass .glass, body.bakedGlass #cc {
 body.bakedGlass #tabs, body.bakedGlass #dockBar, body.bakedGlass #cc, body.bakedGlass #timePill, body.bakedGlass #qsBtn {
   backdrop-filter: none; -webkit-backdrop-filter: none;
 }
-body.bakedGlass #cc { --glass-tint: rgba(20, 24, 40, .52); }
-body.bakedGlass[data-theme="glass"] #cc { --glass-tint: rgba(44, 52, 84, .50); }
+body.bakedGlass #cc { --glass-tint: rgba(25, 25, 25, .52); }
+body.bakedGlass[data-theme="glass"] #cc { --glass-tint: rgba(53, 53, 53, .50); }
 body.bakedGlass[data-theme="glass"] .glass { box-shadow: inset 0 1px 0 rgba(255,255,255,.22), 0 18px 44px rgba(0,0,0,.28); }
 
 /* ============================================================ tabs in the Glass theme (TV and Plex live there) */
@@ -258,7 +258,7 @@ body[data-theme="glass"] #tabs { border-radius: 100px; }
 body[data-theme="glass"] .tab.on { background: rgba(255,255,255,.2); }
 
 /* ============================================================ recent apps */
-.recentsGlass.full { background: radial-gradient(ellipse at 50% 60%, rgba(6,8,18,.35), rgba(6,8,18,.7)); padding: 0; justify-content: flex-end; align-items: center; }
+.recentsGlass.full { background: radial-gradient(ellipse at 50% 60%, rgba(9,9,9,.35), rgba(9,9,9,.7)); padding: 0; justify-content: flex-end; align-items: center; }
 .recentsCard {
   margin-bottom: 70px; max-width: 1760px; padding: 30px 36px 18px; border-radius: 46px; border: 1px solid rgba(255,255,255,.22);
   transition: opacity .18s ease, transform .26s var(--ease-in);
@@ -282,7 +282,7 @@ body[data-theme="glass"] .tab.on { background: rgba(255,255,255,.2); }
 /* ============================================================ streaming cards and player */
 .grid.posters { grid-template-columns: repeat(8, 1fr); gap: 34px 26px; padding: 22px 26px 40px; }
 .poster { min-width: 0; }
-.poster .pPic { position: relative; aspect-ratio: 2 / 3; border-radius: 18px; overflow: hidden; background: #1c2032; transition: transform .2s var(--ease); display: flex; align-items: center; justify-content: center; }
+.poster .pPic { position: relative; aspect-ratio: 2 / 3; border-radius: 18px; overflow: hidden; background: #212121; transition: transform .2s var(--ease); display: flex; align-items: center; justify-content: center; }
 .poster .pPic img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .poster .pPic .letter { font-size: 48px; opacity: .6; }
 .poster.focus .pPic { transform: scale(1.07); box-shadow: 0 0 0 4px #fff, 0 16px 34px rgba(0,0,0,.55); }
@@ -325,7 +325,7 @@ body[data-theme="glass"] .tab.on { background: rgba(255,255,255,.2); }
 .panel.tall { height: 1024px; }
 .panelWrap { top: 84px; bottom: 60px; left: 22px; right: 22px; }
 .panel.tall .help { position: absolute; left: 22px; right: 22px; bottom: 18px; margin: 0; }
-.cbtn.appBtn { overflow: hidden; font-size: 22px; font-weight: 600; background: #17171d; }
+.cbtn.appBtn { overflow: hidden; font-size: 22px; font-weight: 600; background: #181818; }
 .cbtn.appBtn img { width: 100%; height: 100%; object-fit: cover; }
 .cbtn.appBtn.focus { box-shadow: 0 0 0 4px #fff; }
 .settings .rows { gap: 7px; margin-top: 30px; }
@@ -334,9 +334,9 @@ body[data-theme="glass"] .tab.on { background: rgba(255,255,255,.2); }
 /* ============================================================ overlay app (com.aurora.cc), over the app below */
 html.overlay, html.overlay body, html.overlay #bg { background: transparent !important; }
 html.overlay body > :not(#cc):not(#layers):not(#menu):not(#toast):not(#hint):not(#fw) { display: none !important; }
-html.overlay #cc { background: rgba(18, 22, 36, .94) !important; background-image: none !important; box-shadow: 0 18px 44px rgba(0,0,0,.45); }
+html.overlay #cc { background: rgba(22, 22, 22, .94) !important; background-image: none !important; box-shadow: 0 18px 44px rgba(0,0,0,.45); }
 html.overlay #cc { backdrop-filter: none; -webkit-backdrop-filter: none; }
-html.overlay .recentsCard { background: rgba(18,22,36,.94); }
+html.overlay .recentsCard { background: rgba(22,22,22,.94); }
 
 /* ============================================================ profiles off (launcher settings): just the time, no profile circle */
 body.noProfiles #pillAvatar, body.noProfiles #ccAvatar { display: none; }
@@ -348,8 +348,8 @@ body.noProfiles #timePill { padding: 0 24px; }
 .settings .settingsCard h2 { text-align: left; font-size: 44px; }
 .settings .settingsCard .rows { width: auto; margin: 32px 0 0; gap: 14px; }
 .settings .settingsCard .row { min-height: 72px; }
-.settingsIcon { width: 28px; min-width: 28px; display: inline-flex; color: #9ab4ff; }
-.settings .row.focus .settingsIcon { color: #28446a; }
+.settingsIcon { width: 28px; min-width: 28px; display: inline-flex; color: rgba(255, 255, 255, .86); }
+.settings .row.focus .settingsIcon { color: #404040; }
 .settingsIcon svg { width: 28px; height: 28px; }
 .settingsIcon + .rLabel { margin-right: auto; }
 .settingsCategory .settingsCard { width: 1100px; }
@@ -362,7 +362,7 @@ body.noProfiles #timePill { padding: 0 24px; }
 .inputPicker.panel { width: 465px; height: 480px; min-height: 360px; }
 .inputPicker .gridWrap.panelWrap { inset: 86px 22px 22px; padding: 5px 3px; }
 .inputPicker.tall .help { position: static; margin: 18px 0; }
-.inputPicker[data-picker-theme="regular"] { border-radius: 16px; background: #202128; }
+.inputPicker[data-picker-theme="regular"] { border-radius: 16px; background: #212121; }
 .inputPicker[data-picker-theme="regular"] .row { border-radius: 9px; }
 .inputPicker[data-picker-theme="glass"] { width: 510px; height: 460px; border-radius: 38px; }
 .inputPicker[data-picker-theme="glass"][data-picker-size="small"] { width: 430px; height: 415px; }
@@ -374,43 +374,45 @@ body.noProfiles #timePill { padding: 0 24px; }
    wallpaper (main.js bakeGlass: --glass-img, lined up by placeGlass) under a neutral tint; over another app or
    HDMI (the overlay app, or before the wallpaper is baked) a neutral graphite glass. No blue tint, no live blur over
    video: the TV composites video on its own plane, which a backdrop-filter cannot read.
+   It applies with the Liquid Glass theme and with the Glass Home layout (data-theme="glass"), so the launcher's
+   glass dock and tabs, its panels, settings, input picker and TV submenu are one material.
    body[data-settings-glass="on"] (Quick Settings > Glass TV settings) gives Aurora's settings screens, panels and
    dialogs the same material in any theme. */
-body[data-overall-theme="glass"],
+body[data-theme="glass"],
 body[data-settings-glass="on"] {
-  --glass-tint: rgba(36, 40, 52, .40);
+  --glass-tint: rgba(40, 40, 40, .40);
   --liquid-edge: rgba(255, 255, 255, .24);
-  --liquid-plain: linear-gradient(155deg, rgba(96, 102, 118, .66), rgba(40, 44, 56, .80) 62%, rgba(32, 35, 46, .84));
+  --liquid-plain: linear-gradient(155deg, rgba(102, 102, 102, .66), rgba(44, 44, 44, .80) 62%, rgba(35, 35, 35, .84));
   --liquid-depth: inset 0 1px rgba(255, 255, 255, .30), inset 0 -1px rgba(0, 0, 0, .16), 0 18px 48px rgba(0, 0, 0, .30);
   --liquid-leaf: rgba(255, 255, 255, .13);
   --liquid-leaf-on: rgba(255, 255, 255, .26);
-  --liquid-scrim: rgba(18, 20, 28, .56);
+  --liquid-scrim: rgba(20, 20, 20, .56);
 }
-body[data-overall-theme="glass"] #cc,
-body[data-overall-theme="glass"] .panel,
-body[data-overall-theme="glass"] .dialog,
-body[data-overall-theme="glass"] .settingsCard,
-body[data-overall-theme="glass"] .recentsCard,
-body[data-overall-theme="glass"] .shelf,
-body[data-overall-theme="glass"] #menu,
-body[data-overall-theme="glass"] .note,
+body[data-theme="glass"] #cc,
+body[data-theme="glass"] .panel,
+body[data-theme="glass"] .dialog,
+body[data-theme="glass"] .settingsCard,
+body[data-theme="glass"] .recentsCard,
+body[data-theme="glass"] .shelf,
+body[data-theme="glass"] #menu,
+body[data-theme="glass"] .note,
 body[data-settings-glass="on"] .panel,
 body[data-settings-glass="on"] .dialog,
 body[data-settings-glass="on"] .settingsCard,
 .inputPicker.liquidMaterial {
   border: 1px solid var(--liquid-edge, rgba(255, 255, 255, .24));
-  background: var(--liquid-plain, linear-gradient(155deg, rgba(96, 102, 118, .66), rgba(40, 44, 56, .80) 62%, rgba(32, 35, 46, .84)));
+  background: var(--liquid-plain, linear-gradient(155deg, rgba(102, 102, 102, .66), rgba(44, 44, 44, .80) 62%, rgba(35, 35, 35, .84)));
   box-shadow: var(--liquid-depth, inset 0 1px rgba(255, 255, 255, .30), 0 18px 48px rgba(0, 0, 0, .30));
   backdrop-filter: none; -webkit-backdrop-filter: none;
 }
 /* In the launcher, the same surfaces show the blurred wallpaper behind them, like the dock and Quick Settings. */
-body.bakedGlass[data-overall-theme="glass"] #cc,
-body.bakedGlass[data-overall-theme="glass"] #layers .panel,
-body.bakedGlass[data-overall-theme="glass"] #layers .dialog,
-body.bakedGlass[data-overall-theme="glass"] #layers .settingsCard,
-body.bakedGlass[data-overall-theme="glass"] #layers .recentsCard,
-body.bakedGlass[data-overall-theme="glass"] #layers .shelf,
-body.bakedGlass[data-overall-theme="glass"] #menu,
+body.bakedGlass[data-theme="glass"] #cc,
+body.bakedGlass[data-theme="glass"] #layers .panel,
+body.bakedGlass[data-theme="glass"] #layers .dialog,
+body.bakedGlass[data-theme="glass"] #layers .settingsCard,
+body.bakedGlass[data-theme="glass"] #layers .recentsCard,
+body.bakedGlass[data-theme="glass"] #layers .shelf,
+body.bakedGlass[data-theme="glass"] #menu,
 body.bakedGlass[data-settings-glass="on"] #layers .panel,
 body.bakedGlass[data-settings-glass="on"] #layers .dialog,
 body.bakedGlass[data-settings-glass="on"] #layers .settingsCard,
@@ -419,28 +421,28 @@ body.bakedGlass #layers .inputPicker.liquidMaterial {
   background-image: linear-gradient(var(--glass-tint), var(--glass-tint)), var(--glass-img);
   background-size: 100% 100%, 1920px 1080px; background-repeat: no-repeat;
 }
-html.overlay body[data-overall-theme="glass"] #cc { background: var(--liquid-plain) !important; }
+html.overlay body[data-theme="glass"] #cc { background: var(--liquid-plain) !important; }
 /* Fullscreen screens (settings, recents) lie on the blurred wallpaper under a neutral scrim. */
-body[data-overall-theme="glass"] #layers > .full:not(.streamSurface):not(.cinemaMode):not(.plexPlayer),
+body[data-theme="glass"] #layers > .full:not(.streamSurface):not(.cinemaMode):not(.plexPlayer),
 body[data-settings-glass="on"] #layers > .settings.full {
-  background: linear-gradient(var(--liquid-scrim), var(--liquid-scrim)), var(--glass-img, none) center / 1920px 1080px no-repeat, #1b1e27;
+  background: linear-gradient(var(--liquid-scrim), var(--liquid-scrim)), var(--glass-img, none) center / 1920px 1080px no-repeat, #1e1e1e;
 }
-html.overlay body[data-overall-theme="glass"] #layers > .full:not(.streamSurface):not(.cinemaMode):not(.plexPlayer),
+html.overlay body[data-theme="glass"] #layers > .full:not(.streamSurface):not(.cinemaMode):not(.plexPlayer),
 html.overlay body[data-settings-glass="on"] #layers > .settings.full {
-  background: rgba(22, 24, 32, .86);
+  background: rgba(24, 24, 24, .86);
 }
-body[data-overall-theme="glass"] .backdrop,
-body[data-settings-glass="on"] .backdrop { background: rgba(10, 12, 18, .42); }
+body[data-theme="glass"] .backdrop,
+body[data-settings-glass="on"] .backdrop { background: rgba(12, 12, 12, .42); }
 /* Rows, buttons and tiles inside: clear leaves; the focused one turns white, as in Quick Settings. */
-body[data-overall-theme="glass"] .row,
-body[data-overall-theme="glass"] .btn,
-body[data-overall-theme="glass"] .key,
-body[data-overall-theme="glass"] .pillBtn,
-body[data-overall-theme="glass"] .choice,
-body[data-overall-theme="glass"] .ccGrid .tile,
-body[data-overall-theme="glass"] .cbtn,
-body[data-overall-theme="glass"] .slider,
-body[data-overall-theme="glass"] .hdmi,
+body[data-theme="glass"] .row,
+body[data-theme="glass"] .btn,
+body[data-theme="glass"] .key,
+body[data-theme="glass"] .pillBtn,
+body[data-theme="glass"] .choice,
+body[data-theme="glass"] .ccGrid .tile,
+body[data-theme="glass"] .cbtn,
+body[data-theme="glass"] .slider,
+body[data-theme="glass"] .hdmi,
 body[data-settings-glass="on"] #layers .row,
 body[data-settings-glass="on"] #layers .btn,
 body[data-settings-glass="on"] #layers .key,
@@ -450,39 +452,39 @@ body[data-settings-glass="on"] #layers .choice,
   background: var(--liquid-leaf, rgba(255, 255, 255, .13));
   box-shadow: inset 0 1px rgba(255, 255, 255, .16);
 }
-body[data-overall-theme="glass"] .hdmi { border-color: var(--liquid-edge); }
-body[data-overall-theme="glass"] .ccGrid .tile.on,
-body[data-overall-theme="glass"] .pillBtn.on,
-body[data-overall-theme="glass"] .btn.primary,
+body[data-theme="glass"] .hdmi { border-color: var(--liquid-edge); }
+body[data-theme="glass"] .ccGrid .tile.on,
+body[data-theme="glass"] .pillBtn.on,
+body[data-theme="glass"] .btn.primary,
 body[data-settings-glass="on"] #layers .pillBtn.on,
 body[data-settings-glass="on"] #layers .btn.primary { background: var(--liquid-leaf-on); }
-body[data-overall-theme="glass"] .row.focus,
-body[data-overall-theme="glass"] .btn.focus,
-body[data-overall-theme="glass"] .key.focus,
-body[data-overall-theme="glass"] .pillBtn.focus,
-body[data-overall-theme="glass"] .choice.focus,
-body[data-overall-theme="glass"] .ccGrid .tile.focus,
-body[data-overall-theme="glass"] .cbtn.focus,
-body[data-overall-theme="glass"] .slider.focus,
-body[data-overall-theme="glass"] .hdmi.focus,
+body[data-theme="glass"] .row.focus,
+body[data-theme="glass"] .btn.focus,
+body[data-theme="glass"] .key.focus,
+body[data-theme="glass"] .pillBtn.focus,
+body[data-theme="glass"] .choice.focus,
+body[data-theme="glass"] .ccGrid .tile.focus,
+body[data-theme="glass"] .cbtn.focus,
+body[data-theme="glass"] .slider.focus,
+body[data-theme="glass"] .hdmi.focus,
 body[data-settings-glass="on"] #layers .row.focus,
 body[data-settings-glass="on"] #layers .btn.focus,
 body[data-settings-glass="on"] #layers .key.focus,
 body[data-settings-glass="on"] #layers .pillBtn.focus,
 body[data-settings-glass="on"] #layers .choice.focus,
 .inputPicker.liquidMaterial .row.focus {
-  color: #10131c; background: rgba(255, 255, 255, .94); box-shadow: 0 8px 22px rgba(0, 0, 0, .26);
+  color: #131313; background: rgba(255, 255, 255, .94); box-shadow: 0 8px 22px rgba(0, 0, 0, .26);
 }
-body[data-overall-theme="glass"] .settingsIcon,
+body[data-theme="glass"] .settingsIcon,
 body[data-settings-glass="on"] .settingsIcon { color: rgba(255, 255, 255, .86); }
-body[data-overall-theme="glass"] .settings .row.focus .settingsIcon,
-body[data-settings-glass="on"] .settings .row.focus .settingsIcon { color: #10131c; }
-body[data-overall-theme="glass"] .poster .pPic,
-body[data-overall-theme="glass"] .wall .thumb { border-radius: 24px; border: 1px solid var(--liquid-edge); }
-body[data-overall-theme="glass"] .pSettings { border-radius: 28px; }
+body[data-theme="glass"] .settings .row.focus .settingsIcon,
+body[data-settings-glass="on"] .settings .row.focus .settingsIcon { color: #131313; }
+body[data-theme="glass"] .poster .pPic,
+body[data-theme="glass"] .wall .thumb { border-radius: 24px; border: 1px solid var(--liquid-edge); }
+body[data-theme="glass"] .pSettings { border-radius: 28px; }
 @media (prefers-reduced-motion: reduce) {
-  body[data-overall-theme="glass"] #layers > *,
-  body[data-overall-theme="glass"] .view.enter { transition: none; animation: none; }
+  body[data-theme="glass"] #layers > *,
+  body[data-theme="glass"] .view.enter { transition: none; animation: none; }
 }
 
 /* The input picker keeps its chosen geometry; its material follows the picker theme above. */

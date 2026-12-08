@@ -1,6 +1,6 @@
 # Handoff: Aurora TV OS
 
-_Last updated 2026-12-07 (late): Aurora 2.4.0 deployed to the C4 (web and backend); native PC player install queued_
+_Last updated 2026-12-08: Aurora 2.4.1 deployed to the C4 and checked on the C4_
 
 This file tells whoever picks this up next (a person or an AI session) where things stand.
 **Read [RULES.md](RULES.md) first.** For current status, see [TASKS.md](TASKS.md). For how the parts
@@ -9,29 +9,29 @@ fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [R
 ## Start here (next session)
 
 **State of the LG C4 (`10.0.0.6`).**
-- The 2.4.0 launcher, Quick Settings overlay, Watched app and backend are deployed (20:29 UTC, 2026-12-07). Installed hashes
-  match the build; `release.json` reads 2.4.0. Evidence: `docs/verification/2.4.0.md`.
-- The native PC player with the Stop question and Green key (run 47904544820) was installed at 20:41 UTC by a queued job
-  that waited until the PC player left the screen. The final build (run 47912754176, test-only source change, the one the
-  release packages) is queued the same way: `/tmp/aurora-pcplayer/install-when-free.sh`, checked every 20 s for 6 hours.
-  Read `/tmp/aurora-pcplayer-install.log` first. `/tmp` is cleared by a TV restart; if the log is
-  gone and the version is unchanged, install `dist/com.aurora.pcplayer_0.10.0_arm.ipk` (from the newest successful
-  `pc-player.yml` run whose hashes match) with `.\deploy.ps1` while the PC player is not in front.
-- Glass TV settings is off on the C4 (the owner switches it in Quick Settings). Start on Aurora at power-on is on by default.
-- 2.4.0 was checked in the emulator and desktop Chromium; on the C4 only by file hashes and background actions. The owner
-  had the PC player on screen. Physical checks are listed in TASKS.md (open list).
+- 2.4.1 (launcher, Quick Settings overlay, Watched app, backend) is deployed; `release.json` reads 2.4.1. Evidence and what was
+  checked on the C4: `docs/verification/2.4.1.md`.
+- The PC player installed on the C4 is the final build packaged by the v2.4.0 release (`plxnative` SHA-256 `8b3b38c2…`, the
+  same as `dist/com.aurora.pcplayer_0.10.0_arm.ipk`). It was set aside during the 2.4.1 deploys so it was not reinstalled;
+  it is back in `dist/`, so the next `.\deploy.ps1` reinstalls it when the PC player is not in front (identical build).
+- Glass TV settings is on. The C4's theme is `overallTheme: rudy` without `rudyBase` (Aurora palette, Glass layout) and
+  streaming theme Midnight Cinema.
+- HDMI 3 is this PC; the owner may be watching the session there. On-screen checks went back to HDMI 3 each time.
+- Driving the installed launcher on the C4: WebAppMgr DevTools listens on port 9998 (on all interfaces). Copy
+  `tools/cdp.js` to the TV and run it there (`node cdp.js eval …`, `keys …`); a page that is not in front is suspended, so
+  only synchronous evaluation works then. Screen captures: `luna-send -n 1 luna://com.webos.service.capture/executeOneShot
+  '{"path":"/tmp/cap.png","method":"DISPLAY","width":1920,"height":1080,"format":"PNG"}'` (smaller sizes come back black).
+  The idle screensaver starts after 15 s in Aurora; `curl http://127.0.0.1:7777/cmd/activity` every few seconds holds it off.
 
-**Git.** The 2.4.0 work is on GitHub `main` (fast-forwarded from branch `aurora-2.4`) with tag `v2.4.0`; the release workflow
-published the private release `Aurora 2.4.0` with the PC player build. Run `git status` and `git log --oneline -3` first.
-Push or open a PR only when the owner asks in chat (RULES.md 14).
+**Git.** 2.4.1 is committed on branch `aurora-2.4` (not pushed; push or open a PR only when the owner asks, RULES.md 14).
 
 **Next work, in order.**
-1. Confirm the PC player install (log above), then check the Stop question, Green key, Small subtitles and PC-only language
-   choices with the owner.
-2. Physical checks on the C4 (ask the owner before pressing or launching anything): the rebuilt TV submenu, Liquid Glass
-   surfaces, both clocks, Quick Settings motion, Glass TV settings on, and one real restart plus one wake from standby for
-   Start on Aurora (`Aurora opened on boot over …` / `on wake over …` in `/tmp/aurorad.log`).
-3. The carried open tasks in TASKS.md.
+1. Confirm start on Aurora at the next real restart or wake (`Aurora is not in front after power-on` / `Aurora opened on …`
+   in `/tmp/aurorad.log`).
+2. Captions over a playing Phoenix stream (Phoenix was at its stream limit after the checks), and Kitsune again once its
+   segments stop answering 502 (both anime audio languages).
+3. With the owner: PC player Stop question, Green key, Small subtitles, PC-only language choices; a Dolby Vision title;
+   picture-preset editing; screen-off with SSH; the privacy decisions in TASKS.md.
 
 **Emulator (for checks that must not touch the TV).**
 - Start the VM: `"C:\Program Files\Oracle\VirtualBox\VBoxManage.exe" startvm aurora-ose-2.28 --type headless`.
@@ -42,12 +42,21 @@ Push or open a PR only when the owner asks in chat (RULES.md 14).
   (the image has no sftp-server, so scp fails).
 - The emulator's VirtualBox image does not play HLS (MP4 only). Use local MP4 fixtures with a mocked catalog for playback checks.
 - Install there with the real `tv/install.sh`, leaving the ARM `com.aurora.pcplayer` IPK out of `dist/`, and with another app
-  (for example `bareapp`) in front. Node tests run there on Node v20.12.2 (68 of 68 passed for 2.4.0).
-- Desktop Chromium loop: tunnel the emulator's backend (`ssh -p 6622 -L 7777:127.0.0.1:7777 -N root@127.0.0.1`), serve `app/`
-  on `http://127.0.0.1:8765` (`.claude/launch.json`: `aurora-app`) with the emulator's `app-local.js` copied into `app/` for the
+  (for example `bareapp`) in front. Node tests run there on Node v20.12.2.
+- Desktop Chromium loop: tunnel the backend (`ssh -L 7777:127.0.0.1:7777 -N root@<host>`), serve `app/` on
+  `http://127.0.0.1:8765` (`.claude/launch.json`: `aurora-app`) with that host's `app-local.js` copied into `app/` for the
   test only (gitignored; remove it before `build.sh`, which packages `app/`).
 
 ## Where things stand (latest first)
+
+* **2026-12-08: Aurora 2.4.1 deployed to the C4 and checked on the C4 only** (the owner's rule for this round: no emulator).
+  Fixes the TV submenu's streams (regional Watched box hosts, segment probe that skips Kitsune while its segments answer 502,
+  Phoenix's 429 stream limit no longer stops playback, player leaves a failing server after three opens), newly released
+  episodes (paged long seasons, AniList-aired anime episodes, "New episode" in Continue watching), the blue tint (Liquid Glass
+  follows the Glass layout; all surfaces neutral grey), Glass TV settings on the C4's real panels (rules derived from its own
+  stylesheet), captions (timed by `app/captions.js`; the C4 never loaded a blob `<track>`) and start on Aurora after a cold
+  start (aurorad looks again). Evidence: `docs/verification/2.4.1.md`. The C4's HDMI 3 is this PC: the owner watched the
+  session there. Heavy testing put Phoenix at its stream limit (429) for a while; avoid many play resolutions in a row.
 
 * **2026-12-07: Aurora 2.4.0 deployed to the C4 (web packages and backend).** The TV submenu is rebuilt on the same layout
   and API (`app/tv-submenu.js`; the player moved unchanged to `app/watched-player.js`). Every Liquid Glass surface uses the

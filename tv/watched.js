@@ -5,10 +5,15 @@ const path = require('path');
 const https = require('https');
 const SITE = 'https://watched.cx';
 const API = SITE + '/api/tvapp/v1';
+const ANILIST = 'https://graphql.anilist.co';
 const CATEGORIES = { tv: 'shows', movie: 'movies', anime: 'anime' };
-const BOX_HOSTS = ['m.voltality.xyz', 'm.brightside.rest'];
-const TEXT_HOSTS = new Set(['watched.cx', ...BOX_HOSTS]);
-const BOX_MOUNTS = { kitsune: 'k', trojan: 't', margiela: 'g', astra: 'a', onyx: 'o' };
+const { boxHost } = require('./watched-hls');
+// The host family Watched's older TV responses advertised, and the one its web client publishes beside it.
+const LEGACY_BOX = 'm.voltality.xyz', LEGACY_MIRROR = 'm.brightside.rest';
+// Known providers keep their published mount; a provider Watched adds later may name a one-letter mount itself.
+const BOX_MOUNTS = { kitsune: 'k', trojan: 't', margiela: 'g', astra: 'a', onyx: 'o', iris: 'i' };
+// Hosts the subtitle fallback may read: Watched, its box providers and the Phoenix and Vega media hosts.
+function textHost(hostname) { return ['watched.cx', 'manifest.casa', 'docker.surf'].includes(hostname) || boxHost(hostname); }
 
 function integer(value, min) {
   return Number.isSafeInteger(value) && value >= min;
@@ -63,17 +68,25 @@ function playback(stream, servers, selected) {
     defaultAudio: stream.defaultAudio, server, servers };
 }
 
+// The signed routes Watched publishes for its box providers. Since December 2026 the boxes are regional
+// (eu., east., west.voltality.xyz) and a route may name its own boxes (iris.voltality.xyz); older responses
+// advertised m.voltality.xyz, whose mirror m.brightside.rest is tried after it.
 function boxRoute(access, id) {
-  if (!Object.hasOwn(BOX_MOUNTS, id)) return null;
-  const route = access?.routes?.[id], mount = BOX_MOUNTS[id];
+  if (!/^[a-z0-9-]{1,32}$/i.test(id || '')) return null;
+  const route = access?.routes?.[id];
+  const mount = Object.hasOwn(BOX_MOUNTS, id) ? BOX_MOUNTS[id] : /^[a-z]$/.test(route?.mount || '') ? route.mount : '';
   const boxes = route?.boxes ?? access?.boxes;
-  if (!route || (route.mount != null && route.mount !== mount) || !Array.isArray(boxes) ||
-    !BOX_HOSTS.some(host => boxes.includes(host)) ||
+  if (!route || !mount || (route.mount != null && route.mount !== mount) || !Array.isArray(boxes) ||
     !/^\/v1(?:\/[a-z\d_-]+)+$/i.test(route.path || '') ||
     !/^[a-z\d_.-]{1,4096}$/i.test(route.ticket || '')) return null;
   if (Number.isFinite(access.expiresAt) && access.expiresAt <= Date.now()) return null;
-  // Watched's web client publishes both host families. Older TV responses still advertise Voltality.
-  return BOX_HOSTS.slice().sort((a, b) => Number(boxes.includes(b)) - Number(boxes.includes(a))).map(host => {
+  const hosts = [];
+  for (const host of boxes) {
+    if (typeof host === 'string' && boxHost(host) && !hosts.includes(host.toLowerCase())) hosts.push(host.toLowerCase());
+  }
+  if (!hosts.length) return null;
+  if (hosts.includes(LEGACY_BOX) && !hosts.includes(LEGACY_MIRROR)) hosts.splice(hosts.indexOf(LEGACY_BOX) + 1, 0, LEGACY_MIRROR);
+  return hosts.slice(0, 6).map(host => {
     const base = 'https://' + host + '/' + mount;
     const url = new URL(base + route.path);
     if (id === 'kitsune') {
@@ -166,9 +179,75 @@ module.exports = function (base) {
     });
   }
 
+  /* Watched lists a show's episodes from TMDB, which can be days behind an airing anime, while its anime provider
+     (AniList numbering) already streams the new episode. For an anime season, the last episode that has aired, in the
+     season's TMDB numbering, or 0. Kept for 30 minutes per season; nothing personal is sent to AniList. */
+  const airedCache = new Map();
+  function animeAired(id, season) {
+    const key = id + ':' + season, cached = airedCache.get(key);
+    if (cached && cached.expiry > Date.now()) return cached.pending;
+    const entry = { expiry: Date.now() + 30 * 60000 };
+    entry.pending = (async () => {
+      const play = await request('/play', { tmdbId: id, mediaType: 'tv', season, episode: 1 }, 6000);
+      const target = play && play.target;
+      if (!target || target.kind !== 'anime' || !integer(target.anilistId, 1) || !integer(target.episode, 1)) return 0;
+      const reply = JSON.parse(await download(ANILIST, { Accept: 'application/json', 'Content-Type': 'application/json' },
+        { query: 'query($id:Int){Media(id:$id,type:ANIME){episodes status nextAiringEpisode{episode}}}',
+          variables: { id: target.anilistId } }, 6000));
+      const media = reply && reply.data && reply.data.Media;
+      if (!media) return 0;
+      const next = media.nextAiringEpisode && media.nextAiringEpisode.episode;
+      const aired = integer(next, 2) ? next - 1 : media.status === 'FINISHED' && integer(media.episodes, 1) ? media.episodes : 0;
+      // TMDB's episode 1 of this season is AniList's target.episode.
+      return aired ? Math.max(0, aired - (target.episode - 1)) : 0;
+    })().catch(() => { entry.expiry = Date.now() + 5 * 60000; return 0; });
+    airedCache.set(key, entry);
+    if (airedCache.size > 300) airedCache.delete(airedCache.keys().next().value);
+    return entry.pending;
+  }
+
+  /* A box provider can list its playlists while every segment fails (Kitsune answered HTTP 502 for each segment on
+     2026-12-08), which the TV only finds out source by source, a minute later. Read the first media playlist and ask
+     for one byte of its first segment: an HTTP error there skips the provider. Network trouble is not held against it. */
+  function statusOf(url, wait) {
+    return new Promise(function (resolve) {
+      const req = https.request(url, { method: 'GET', headers: { Range: 'bytes=0-0', 'Accept-Encoding': 'identity' } }, function (res) {
+        resolve(res.statusCode); res.resume(); req.destroy();
+      });
+      const timer = setTimeout(function () { req.destroy(); resolve(0); }, wait);
+      req.on('error', function () { resolve(0); });
+      req.on('close', function () { clearTimeout(timer); });
+      req.end();
+    });
+  }
+  async function segmentWorks(source, wait) {
+    if (source.kind !== 'hls') return true;
+    const media = text => text.split(/\r?\n/).map(line => line.trim()).filter(line => line && !line.startsWith('#'));
+    try {
+      let base = source.url, text = await download(base, { Accept: 'application/vnd.apple.mpegurl' }, null, wait);
+      if (/#EXT-X-STREAM-INF/.test(text) && media(text)[0]) {
+        base = new URL(media(text)[0], base).href;
+        if (!boxHost(new URL(base).hostname)) return true;
+        text = await download(base, { Accept: 'application/vnd.apple.mpegurl' }, null, wait);
+      }
+      const first = media(text)[0];
+      if (!text.startsWith('#EXTM3U') || !first) return false;
+      const segment = new URL(first, base);
+      if (segment.protocol !== 'https:' || !boxHost(segment.hostname)) return true;
+      const status = await statusOf(segment.href, wait);
+      return status === 0 || status < 400;
+    } catch (err) { return !(err.status >= 400); }
+  }
+
+  // Box hosts whose name did not resolve (iris.voltality.xyz on 2026-12-08) are skipped for ten minutes: the TV's DNS
+  // takes seconds to answer that a name does not exist.
+  const missingHosts = new Map();
+  const recentPlays = new Map();
   async function resolveBox(routes, timeout) {
     const until = Date.now() + timeout;
     for (const [index, route] of routes.entries()) {
+      const host = new URL(route.base).hostname;
+      if (missingHosts.get(host) > Date.now()) continue;
       for (let attempt = 0; attempt < 2; attempt++) {
         const remaining = until - Date.now();
         if (remaining < 400) break;
@@ -177,10 +256,13 @@ module.exports = function (base) {
         try {
           const result = await download(route.url, { Accept: 'application/json' }, null, wait);
           const stream = boxStream(JSON.parse(result), route.base);
-          if (stream?.sources.length) return stream;
+          if (stream?.sources.length && await segmentWorks(stream.sources[0], Math.max(1500, Math.min(5000, until - Date.now())))) {
+            return stream;
+          }
           break;
         } catch (err) {
           if ([401, 403, 429].includes(err.status)) throw err;
+          if (err.code === 'ENOTFOUND') missingHosts.set(host, Date.now() + 10 * 60000);
           if (err.status === 404 || err.code === 'ENOTFOUND' || legacy) break;
         }
       }
@@ -199,11 +281,14 @@ module.exports = function (base) {
       const route = boxRoute(initial.access, server.id);
       if (route) boxed.set(server.id, route);
     }
-    const servers = (boxed.has('kitsune') ? offered.filter(s => boxed.has(s.id)).concat(apiServers) : apiServers)
+    // Multi-audio providers first (they carry both anime languages), then the API servers in Watched's order,
+    // then the other box providers as fallbacks.
+    const multi = s => boxed.has(s.id) && (s.id === 'kitsune' || s.audioLookup === true);
+    const servers = offered.filter(multi).concat(apiServers, offered.filter(s => boxed.has(s.id) && !multi(s)))
       .map(s => ({ id: s.id, name: s.name, online: s.online !== false }));
     const direct = playback(initial.stream, servers);
     if (!preferred && direct.sources.length) return direct;
-    let denied;
+    let denied, limited;
     for (const server of servers) {
       if (!server.online || (preferred && server.id !== preferred)) continue;
       const timeLeft = deadline - Date.now();
@@ -216,11 +301,13 @@ module.exports = function (base) {
         const candidate = playback(stream, servers, server.id);
         if (candidate.sources.length) return candidate;
       } catch (err) {
-        if (err.status === 429) throw err;
+        // A server at its stream limit (Phoenix answers 429 "Too many streams") leaves the others to try.
+        if (err.status === 429) limited = err;
         if (err.status === 401 || err.status === 403) denied = err;
       }
     }
     if (denied) throw denied;
+    if (limited) throw limited;
     return { sources: [], servers };
   }
 
@@ -265,11 +352,27 @@ module.exports = function (base) {
           .map(s => ({ number: s.number, name: s.name })) }];
       }
       if (action === 'episodes' && integer(b.season, 0) && integer(b.page, 1)) {
+        const extra = b.season > 0 ? animeAired(b.id, b.season) : Promise.resolve(0);
         const season = await request('/title/tv/' + b.id + '/season/' + b.season + '?page=' + b.page);
-        return [200, { episodes: (season.episodes || []).filter(e => integer(e.number, 1))
+        const episodes = (season.episodes || []).filter(e => integer(e.number, 1))
           .map(e => ({ number: e.number, title: text(e.title, 200) || 'Episode ' + e.number,
             overview: text(e.overview, 400), still: httpsUrl(e.still),
-            ...(integer(e.runtime, 1) ? { runtime: e.runtime } : {}) })), more: season.pages > b.page }];
+            ...(integer(e.runtime, 1) ? { runtime: e.runtime } : {}) }));
+        const more = season.pages > b.page;
+        let total = integer(season.total, 0) ? season.total : 0;
+        const last = episodes[episodes.length - 1];
+        if (!more && last) {
+          // An anime episode that has aired but is not on TMDB yet: Watched's anime provider already streams it.
+          const aired = await Promise.race([extra, new Promise(done => setTimeout(done, 4000, 0))]);
+          for (let n = last.number + 1; n <= Math.min(aired, last.number + 30); n++) {
+            episodes.push({ number: n, title: 'Episode ' + n, overview: '', still: '', aired: true });
+            total++;
+          }
+        }
+        return [200, { episodes, more,
+          // Long seasons (daily shows, long anime) run to dozens of 40-episode pages; the newest are on the last.
+          ...(integer(season.pages, 0) ? { pages: Math.min(season.pages, 500) } : {}),
+          ...(total ? { total } : {}) }];
       }
       if ((action === 'play' || action === 'subtitle') && ['movie', 'tv'].includes(b.type)) {
         const target = { tmdbId: b.id, mediaType: b.type };
@@ -279,10 +382,19 @@ module.exports = function (base) {
           target.episode = b.episode;
         }
         const server = typeof b.server === 'string' && /^[a-z0-9-]{1,32}$/i.test(b.server) ? b.server : '';
-        const play = await resolvePlayback(target, server);
-        if (action === 'play') return [200, play];
+        const key = JSON.stringify(target);
+        if (action === 'play') {
+          const play = await resolvePlayback(target, server);
+          // Kept for the subtitle fallback: resolving again opens another stream session (Phoenix allows few).
+          if (play.sources.length) recentPlays.set(key, { play, at: Date.now() });
+          if (recentPlays.size > 20) recentPlays.delete(recentPlays.keys().next().value);
+          return [200, play];
+        }
+        const kept = recentPlays.get(key);
+        const play = kept && Date.now() - kept.at < 30 * 60000 && (kept.play.subtitles || []).some(t => t.id === b.track) ?
+          kept.play : await resolvePlayback(target, server);
         const track = (play.subtitles || []).find(t => t.id === b.track);
-        if (!track || !TEXT_HOSTS.has(new URL(track.url).hostname)) return [404, { error: 'Subtitle is unavailable' }];
+        if (!track || !textHost(new URL(track.url).hostname)) return [404, { error: 'Subtitle is unavailable' }];
         return [200, { text: await download(track.url, { Accept: 'text/vtt, text/plain' }) }];
       }
       return [400, { error: 'Invalid Watched request' }];

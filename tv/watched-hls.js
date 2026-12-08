@@ -1,12 +1,14 @@
 'use strict';
 
-const HOSTS = new Set(['m.voltality.xyz', 'm.brightside.rest']);
+// Watched's box providers: m., eu., east., west. and iris.voltality.xyz, and the m.brightside.rest mirror.
+const BOX_HOST = /^(?:[a-z\d](?:[a-z\d-]{0,38}[a-z\d])?\.)?(?:voltality\.xyz|brightside\.rest)$/i;
+function boxHost(hostname) { return typeof hostname === 'string' && BOX_HOST.test(hostname); }
 const LIMIT = 128 * 1024;
 
 function location(value, base) {
   if (!URL.canParse(value, base)) return '';
   const url = new URL(value, base);
-  return url.protocol === 'https:' && !url.username && !url.password && !url.port && HOSTS.has(url.hostname) ? url.href : '';
+  return url.protocol === 'https:' && !url.username && !url.password && !url.port && boxHost(url.hostname) ? url.href : '';
 }
 
 function attributes(line) {
@@ -128,3 +130,4 @@ async function audioRenditions(source, fetchMedia) {
 }
 
 module.exports = audioRenditions;
+module.exports.boxHost = boxHost;

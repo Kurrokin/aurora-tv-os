@@ -17,6 +17,11 @@ the launcher and the standalone Watched app.
 settings cards, menus, notes, the input picker, the TV submenu theme) uses the dock's material: in the launcher the blurred
 wallpaper (`--glass-img`) under a neutral tint, which `placeGlass()` lines up for each surface as it opens
 (`GLASS_SURFACES`, the menu); over another app or HDMI a neutral graphite gradient. No live blur over video.
+Since 2.4.1 the material applies with the Glass Home layout (`body[data-theme="glass"]`) as well as the Liquid Glass theme, so
+an Aurora or Rudy palette with the Glass layout gets it too, and the TV submenu's "Match overall theme" follows the same rule
+(`A.hooks.streamingTheme`; the standalone app receives `theme` with its appearance). Every surface colour in `style.css`,
+`themes.css` and `streaming.css` is a neutral grey (no navy or blue cast); only state accents (an on switch, the Play button
+of the Aurora streaming theme) keep a colour.
 
 **Second clock and temperature (`main.js`, `features.js`).** `clockZone`, `clockTemp` (Home time pill: `#tZone`, `#tTemp`) and
 `ccClockZone`, `ccTemp` (Quick Settings clock: `#ccZone`, `#ccTemp`). `CLOCK_ZONES` lists 21 cities; `zoneTime` uses Intl and
@@ -33,7 +38,11 @@ style on the TV's settings web apps when the setting changes and 20 s after a st
 it writes a copy with the glass rules appended to `/media/developer/aurora/tv-settings-glass/` and bind-mounts it over the
 original; switching off unmounts. The app is closed only when it is not in front. The C4's `com.palm.app.settings` takes its
 colours from `:root` semantic tokens, which the rules override; Enact Sandstone builds use `--sand-*` variables and component
-names. The C4's Quick Settings app is Flutter and is not restyled.
+names. The C4's panels are build-hashed classes painted with `color(from var(--semantic-color-background-overlay-default) …)`,
+so `derived()` finds every rule in the TV's own stylesheet whose background uses the overlay or full-screen token and appends
+those selectors with the glass gradient (`--aurora-glass`, `--aurora-glass-full`, `--aurora-glass-depth`); high-contrast
+variants keep their colours. When a copy from an older Aurora is mounted, `apply()` unmounts it and mounts the current one.
+The C4's Quick Settings app is Flutter and is not restyled.
 
 **Power-on (`tv/aurorad.js`, `tv/home.js`).** `home.opensOnPower` decides at a start or wake: Aurora replaces an input, Live TV,
 LG Home, an empty screen or the app left in front at power-off (`foregroundBeforeOff`); an app the power-on opened stays.
@@ -362,6 +371,25 @@ resolve signed routes on Watched's provider host. It uses the route ticket for t
 and caption URLs under the provider mount before returning them. Older TV responses can still advertise Voltality.
 Aurora can use the replacement Brightside host for the same signed route after a transport or availability failure.
 Kitsune requests include `audio=dual` and `server=all`, and anime provider routes take priority over API file sources.
+Since December 2026 Watched publishes regional boxes (`eu.`, `east.`, `west.voltality.xyz`) and per-route boxes
+(`iris.voltality.xyz`, mount `i`): any `*.voltality.xyz` or `*.brightside.rest` host the response names is accepted
+(`watched-hls.js` `boxHost`, shared by the relay), known providers keep their fixed mount and a new provider may name a
+one-letter mount. Order: multi-audio box providers (Kitsune, `audioLookup`), then the API servers, then the other box providers.
+Before a box stream is returned, `segmentWorks()` reads its first media playlist and asks for one byte of the first segment;
+an HTTP error skips the provider (Kitsune answered 502 for every segment on 2026-12-08). A host whose name does not resolve is
+skipped for ten minutes. A server at its stream limit (Phoenix's HTTP 429 "Too many streams") leaves the next server to try;
+429 is returned only when no server played. The player leaves a server after three failed opens in a row instead of trying
+every quality and the direct URL of each. Captions (`app/captions.js`) are parsed and timed in JavaScript from the video's
+clock (a blob `<track>` never loaded on the C4); the subtitle fallback through aurorad may read `manifest.casa` and
+`docker.surf` captions too.
+
+**Episodes.** The TV API lists 40 episodes a page, oldest first, from TMDB. The title page reads one page at a time: range
+pills (1–40, 41–80, …) appear under the season pills for a long season, and the season opens on the page with the episode in
+progress. Copies of a page are kept for 2 minutes (Refresh reads at once). For an anime season, `episodes` adds the episodes
+AniList reports as aired that TMDB does not list yet (`animeAired`: the anime id comes from Watched's `/play` target; kept 30
+minutes; nothing personal is sent), marked `aired` and shown as "New". Continue watching brings back a show the viewer has
+caught up with when its next episode appears (`checkReleases`, on opening the submenu at most every 20 minutes and on
+Refresh), labelled "New episode"; Next episode continues across pages and into the next season.
 `tv/watched-hls.js` reads the language renditions from approved HLS masters. The player prefers the source with the most
 language options. `tv/watched-media.js` relays provider HLS through local playlist, segment and key routes with explicit
 media types. Child requests share the parent playback capability and retain the encrypted media bytes. Playlist size
