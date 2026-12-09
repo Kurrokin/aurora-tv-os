@@ -1,24 +1,18 @@
-#viewPlex { --pc-accent: #8fafff; --pc-surface: #1d2234; --pc-radius: 22px; }
-#viewPlex[data-theme="aurora"] { --pc-accent: #7de8ff; --pc-surface: #12263e; --pc-radius: 26px; }
-#viewPlex[data-theme="native"] { --pc-accent: #a4eef1; --pc-surface: #131d20; --pc-radius: 12px; }
-#viewPlex[data-theme="cinema"] { --pc-accent: #ffbd66; --pc-surface: #2a201b; --pc-radius: 14px; }
-#viewPlex[data-theme="fusion"] { --pc-accent: #ffc497; --pc-surface: #252435; --pc-radius: 20px; }
-#viewPlex[data-theme="showcase"] { --pc-accent: #cdbbff; --pc-surface: #2a2040; --pc-radius: 32px; }
-
+/* The themed PC catalog (Launcher settings > PC > PC appearance > previous). The saved PC theme (pcTheme) sets only the
+   layout: columns, and the library rail of Home Theater. Colours and material follow the launcher's theme, like the
+   Apps view and the TV submenu: neutral surfaces with a white focus in Aurora, and in the Glass layout (Liquid Glass)
+   the dock's material with the chosen Liquid Glass tint. No colours of its own (2.4.1). */
 .pcLibraries { position: absolute; left: 0; right: 0; top: 116px; }
-.pcLibraries .pillBtn { background: rgba(255,255,255,.08); }
-.pcLibraries .pillBtn.on { background: var(--pc-accent); color: #0f121e; }
 #viewPlex .pcPosters { top: 182px; bottom: 30px; left: 70px; right: 70px; }
-#viewPlex .pPic { background: var(--pc-surface); border-radius: var(--pc-radius); }
 #viewPlex .pPic img { position: absolute; inset: 0; }
-#viewPlex .pcProgress { position: absolute; height: 5px; background: var(--pc-accent); bottom: 0; left: 0; }
+#viewPlex .pcProgress { position: absolute; height: 5px; bottom: 0; left: 0; background: rgba(255, 255, 255, .92); }
 #viewPlex[data-theme="native"] .posters { grid-template-columns: repeat(10,minmax(0,1fr)); gap: 26px 20px; }
 #viewPlex[data-theme="cinema"] .pcLibraries {
   top: 132px; left: 75px; right: auto; width: 258px; max-height: 860px;
-  padding: 14px; border-radius: 18px; background: #1b1516e0;
+  padding: 14px; border-radius: 26px;
   overflow-y: auto; flex-direction: column; justify-content: flex-start; align-items: stretch;
 }
-#viewPlex[data-theme="cinema"] .pcLibraries .pillBtn { text-align: left; border-radius: 8px; min-height: 48px; }
+#viewPlex[data-theme="cinema"] .pcLibraries .pillBtn { text-align: left; border-radius: 14px; min-height: 48px; }
 #viewPlex[data-theme="cinema"] .pcPosters { left: 350px; top: 130px; }
 #viewPlex[data-theme="cinema"] .posters { grid-template-columns: repeat(6,minmax(0,1fr)); }
 #viewPlex[data-theme="fusion"] .pcLibraries { justify-content: flex-start; padding-left: 88px; }
@@ -29,12 +23,30 @@
 .pcMore { align-self: start; justify-self: start; }
 .pcEpisodeList .panelWrap { display: grid; align-content: start; gap: 8px; }
 
-#viewPlex .pcLibraries .pillBtn:not(.on):not(.focus), #viewPlex .pPic,
-.pcEpisodeList.panel, .pcNativeSettings.panel {
-  background: var(--liquid-surface, linear-gradient(150deg,rgba(70,105,145,.88),rgba(23,33,55,.94) 65%,rgba(40,47,77,.92)));
-  border: 1px solid var(--liquid-edge, rgba(214,237,255,.32));
-  box-shadow: var(--liquid-depth, inset 0 1px rgba(240,249,255,.28),0 12px 28px rgba(3,9,28,.32));
+/* Aurora: the launcher's own dark surfaces and clear buttons (a focused button turns white, themes.css). */
+#viewPlex .pcLibraries .pillBtn:not(.on):not(.focus) { background: var(--soft); }
+#viewPlex[data-theme="cinema"] .pcLibraries {
+  background: rgba(29, 29, 29, .92); border: 1px solid rgba(255, 255, 255, .12); box-shadow: 0 24px 60px rgba(0, 0, 0, .45);
 }
-#viewPlex .pcLibraries .pillBtn, .pcEpisodeList.panel, .pcNativeSettings.panel {
-  backdrop-filter: blur(10px) saturate(1.3); -webkit-backdrop-filter: blur(10px) saturate(1.3);
+
+/* Liquid Glass (the Glass layout): the rail is the dock's glass, lined up with the wallpaper behind it (main.js
+   placeGlass, .viewGlass), with the tint; the buttons are clear leaves and the selected library a brighter leaf, as in
+   Quick Settings and the TV submenu; posters wait on a clear leaf with the glass edge. */
+body[data-theme="glass"] #viewPlex .pcLibraries .pillBtn:not(.on):not(.focus) { background: var(--liquid-leaf, rgba(255, 255, 255, .13)); }
+body[data-theme="glass"] #viewPlex .pcLibraries .pillBtn.on:not(.focus) { background: var(--liquid-leaf-on, rgba(255, 255, 255, .26)); }
+body[data-theme="glass"] #viewPlex[data-theme="cinema"] .pcLibraries {
+  border: 1px solid var(--liquid-edge, rgba(255, 255, 255, .24));
+  background: linear-gradient(var(--glass-color), var(--glass-color)), var(--liquid-plain, linear-gradient(155deg, rgba(102, 102, 102, .66), rgba(44, 44, 44, .80) 62%, rgba(35, 35, 35, .84)));
+  box-shadow: var(--liquid-depth, inset 0 1px rgba(255, 255, 255, .30), 0 18px 48px rgba(0, 0, 0, .30));
+}
+body.bakedGlass[data-theme="glass"] #viewPlex[data-theme="cinema"] .pcLibraries {
+  background-color: transparent;
+  background-image: linear-gradient(var(--glass-color), var(--glass-color)), linear-gradient(var(--glass-tint), var(--glass-tint)), var(--glass-img);
+  background-size: 100% 100%, 100% 100%, 1920px 1080px; background-repeat: no-repeat;
+}
+/* the same tint as the dock, tabs and Quick Settings (themes.css, Classic and None) */
+body.bakedGlass[data-theme="glass"]:not([data-glass-tint="classic"]) #viewPlex .pcLibraries { --glass-tint: rgba(53, 53, 53, .50); }
+body[data-theme="glass"] #viewPlex .pPic {
+  background: linear-gradient(var(--glass-color), var(--glass-color)), rgba(255, 255, 255, .10);
+  border: 1px solid var(--liquid-edge, rgba(255, 255, 255, .24));
 }

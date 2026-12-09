@@ -1,6 +1,6 @@
 # Handoff: Aurora TV OS
 
-_Last updated 2026-12-08: Aurora 2.4.1 deployed to the C4 and checked on the C4_
+_Last updated 2026-12-09 (end of round): Aurora 2.5.2 on the C4; records updated; not committed_
 
 This file tells whoever picks this up next (a person or an AI session) where things stand.
 **Read [RULES.md](RULES.md) first.** For current status, see [TASKS.md](TASKS.md). For how the parts
@@ -8,30 +8,84 @@ fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [R
 
 ## Start here (next session)
 
-**State of the LG C4 (`10.0.0.6`).**
-- 2.4.1 (launcher, Quick Settings overlay, Watched app, backend) is deployed; `release.json` reads 2.4.1. Evidence and what was
-  checked on the C4: `docs/verification/2.4.1.md`.
-- The PC player installed on the C4 is the final build packaged by the v2.4.0 release (`plxnative` SHA-256 `8b3b38c2…`, the
-  same as `dist/com.aurora.pcplayer_0.10.0_arm.ipk`). It was set aside during the 2.4.1 deploys so it was not reinstalled;
-  it is back in `dist/`, so the next `.\deploy.ps1` reinstalls it when the PC player is not in front (identical build).
-- Glass TV settings is on. The C4's theme is `overallTheme: rudy` without `rudyBase` (Aurora palette, Glass layout) and
-  streaming theme Midnight Cinema.
-- HDMI 3 is this PC; the owner may be watching the session there. On-screen checks went back to HDMI 3 each time.
-- Driving the installed launcher on the C4: WebAppMgr DevTools listens on port 9998 (on all interfaces). Copy
-  `tools/cdp.js` to the TV and run it there (`node cdp.js eval …`, `keys …`); a page that is not in front is suspended, so
-  only synchronous evaluation works then. Screen captures: `luna-send -n 1 luna://com.webos.service.capture/executeOneShot
-  '{"path":"/tmp/cap.png","method":"DISPLAY","width":1920,"height":1080,"format":"PNG"}'` (smaller sizes come back black).
-  The idle screensaver starts after 15 s in Aurora; `curl http://127.0.0.1:7777/cmd/activity` every few seconds holds it off.
+**Where the last session stopped (2026-12-09, about 16:19 UTC).** Aurora 2.5.2 is deployed to the C4 and is what runs.
+Nothing is half-edited. Everything since commit `72feb0b` (2.4.1 fourth batch to 2.5.2) is committed and pushed to GitHub branch `aurora-2.4` (2026-12-09; see `git log`).
+- Every deployed file matches the local build by SHA-256. Hashes: `main.js` 230b34918650 (also in the overlay
+  `com.aurora.cc`), `watched-player.js` caeef98956df, `features.js` c87e6fe1cf98, `aurorad.js` 0dc8bf190e58, `idle.js` 5e690627952d.
+  The 2.5.1 hashes below are replaced for these files.
+- The TV was left on HDMI 3, where the owner had put it.
+- The owner's open item is SSH reachability (TASKS.md, 2.5.2 block; evidence section 4). It is not reproduced yet.
+- RULES.md still applies (ask first before any change on the TV).
+- Evidence: `docs/verification/2.5.2.md` (sections 1 to 4, and "Not verified"). The owner's checks are under "Next work" below.
 
-**Git.** 2.4.1 is committed on branch `aurora-2.4` (not pushed; push or open a PR only when the owner asks, RULES.md 14).
+**State of the LG C4 (`10.0.0.6`).**
+- Aurora 2.5.2 runs (`release.json`, `appinfo.json` and Launcher settings > System read 2.5.2). 81 of 81 Node tests passed on
+  the C4's Node v20.12.2.
+- TV tab mode is **Browser** (`tvLaunchMode: browser`, the owner's choice after the 2.5.2 crash check). Browser mode opens
+  watched.cx/tvui in the LG browser, which is the heavy part. Watched in Aurora (the TV submenu) uses far less memory. Ask the
+  owner before changing this.
+- Memory guard (`tv/aurorad.js`, every 2 s, reads `/proc/meminfo`): every watched.cx trip goes through `openSiteTrip()` (fresh
+  browser, heavy background apps closed, browser closed 3 s after the viewer leaves it). Short memory closes heavy background
+  apps; about to run out with the browser in front closes the browser and opens Aurora with the note. Checked on the C4 except
+  the last resort (not triggered on purpose). The crash that caused it: kernel out-of-memory at 07:41 TV clock on 2026-12-09.
+- Network: aurorad logs every connection change as `network: wifi connected 10.0.0.6 ch 60, wired disconnected, internet yes`.
+  The C4 is on Wi-Fi channel 60 (a DFS channel). Power saving off, port 22 listening, SSH keeper every 15 s.
+- Screensaver: `pausedIdleSeconds` (default 15, 0 = off) starts the screensaver 15 s after the app in front pauses its media.
+  Checked on the C4 in the TV submenu's player, the PC player and YouTube.
+- New log lines in `/tmp/aurorad.log`: `network: ...`, `watched.cx in the browser: ... | MemAvailable ...`, `closed <app> (<why>)`,
+  `paused 15s in <app> -> screensaver`, `memory low: ... MB swap free`.
+- Cold start on a real restart: Aurora in front at 41.9 s (boot-done 51.6 s; was 62.3 s before 2.5.0). webOS shows its first
+  app (HDMI 3) at 13 s, so under 10 s is not reachable on a cold start with the files available. `bootActivity` works.
+- Idle screensaver: the C4's setting is `fwSpeed: off` (a black screen) after `idleSeconds: 60`. Aurora now keeps the
+  screen in place under it; a key ends it.
+- PC player: reaches Plex on the home network through `tv/plex-route.js` (route last set to `10.0.0.5` via `10.0.0.138`,
+  per the 2.5.0 addendum). The player is closed after a stopped film. Its build is the final one (`plxnative` SHA-256
+  `8b3b38c2…`); it is back in `dist/`, so the next `.\deploy.ps1` reinstalls it when the PC player is not in front.
+- Diagnostics in `/tmp/aurorad.log` (cleared on restart): `front: a -> b` for every app change, `launcher start`, `error`
+  and `rejection` from `POST /launcher-event` (with MemAvailable), and `memory low` under 120 MB. Read it first if a black
+  screen or a Home reload comes back. The memory at the audit: 45 MB free and 414 MB of swap in use (19:24 UTC).
+- Driving the C4 (`/tmp` is cleared at every restart):
+  - Copy `tools/cdp.js` to `/tmp` on the TV after every restart and run it there (`node cdp.js eval …`, `keys …`). WebAppMgr
+    DevTools is on port 9998. A page that is not in front is suspended, so only synchronous evaluation works then.
+  - BACK, and other remote keys, go in as press and release lines appended to `/tmp/lginput-hook-lginput2.log`
+    (for BACK: `state=1/0 uinput_code=412`). aurorad reads these from the remote.
+  - RIGHT, ENTER, PAUSE and DOWN went into the window in front with
+    `luna-send -n 1 luna://com.webos.service.networkinput/sendSpecialKey '{"key":"RIGHT"}' </dev/null` (an unknown name
+    answers `invalid key`).
+  - Screen capture: `luna-send -n 1 luna://com.webos.service.capture/executeOneShot '{"path":"/tmp/cap.png","method":"DISPLAY","width":1920,"height":1080,"format":"PNG"}'`
+    (smaller sizes come back black).
+  - Deploy refuses while the launcher is in front ("The foreground launcher is in use"). Switch the TV to HDMI 3 first.
+  - Deploy command last used: `.\deploy.ps1 -PlexServerAddress 10.0.0.5 -PlexGatewayAddress 10.0.0.138`. A plain
+    `.\deploy.ps1` leaves `plex-lan-route` as it is.
+
+**Git.** This round's work (2.5.2, and everything since commit `72feb0b`: the 2.4.1 fourth batch, 2.5.0, 2.5.1 and 2.5.2) is
+committed and pushed to GitHub branch `aurora-2.4` on 2026-12-09 at the owner's request, with the git-sync
+agent (one commit; see `git log`). Not merged to `main`, no PR.
+Commit, push or open a PR only when the owner asks (RULES.md 14).
+Deployed 2.5.0 hashes (first 12, for the record): `watched-player.js` 4ed34754d58b, `tv-submenu.js` 70a3b7f926f5,
+`streaming.css` 909082aef42e, `main.js` 1dc9b79f3e5e, `watched.js` bbdfecc9970b, `aurorad.js` 1afa6ba8970f, `watched-hls.js`
+3e4ef31ccefc. The 2.5.1 hashes above replace them.
 
 **Next work, in order.**
-1. Confirm start on Aurora at the next real restart or wake (`Aurora is not in front after power-on` / `Aurora opened on …`
-   in `/tmp/aurorad.log`).
-2. Captions over a playing Phoenix stream (Phoenix was at its stream limit after the checks), and Kitsune again once its
-   segments stop answering 502 (both anime audio languages).
-3. With the owner: PC player Stop question, Green key, Small subtitles, PC-only language choices; a Dolby Vision title;
-   picture-preset editing; screen-off with SSH; the privacy decisions in TASKS.md.
+1. SSH reachability (the owner's 2.5.2 task, TASKS.md). Not reproduced. Read `/tmp/aurorad.log` for `network:` and the SSH
+   keeper's lines first, and ask the owner before any change on the TV (RULES.md 3). Facts and the Wi-Fi channel are in
+   `docs/verification/2.5.2.md` (section 4).
+2. The memory guard's last resort (browser closed with the note) is unverified. Test only with the owner's agreement, since it
+   needs the TV near its memory limit.
+3. Owner checks on the C4 (the owner watches; the TV is on HDMI 3 unless a check needs it):
+   - Quick Settings over the TV submenu and over a playing title: the look was not judged on the screen.
+   - The player's no-source note on screen ("watched.cx may ask to confirm a human; Aurora does not answer it").
+   - The PC submenu after Stop (2.5.1 returns there; the owner's task said "TV submenu"). Owner to confirm.
+   - Crashes and slow Home: use the launcher normally and read `/tmp/aurorad.log` if a black screen or a Home reload comes
+     back. No page restart was seen in 2.5.1.
+   - Wake from standby: Aurora in front (the "Always start on the launcher" item in TASKS.md).
+4. With the owner: Green key, Small subtitles and PC-only language choices in the PC player; a Dolby Vision Profile 8 title;
+   picture-preset editing (external picture-mode refresh and HDMI connection refresh).
+5. Privacy: the owner decides whether to block `ngfts.lge.com` (live, an LG platform server). `homeprv.lge.com` and
+   `rdl.lge.com` no longer resolve. Nothing has been changed. The owner's choice on the TV tab's Browser mode is open too.
+6. Kitsune when its segments stop answering 502 (both anime audio languages). Overgeared S1E11 still has no server. Tanuki
+   and Prism are behind Cloudflare Turnstile and stay out of Aurora; the viewer completes that check on watched.cx.
+7. Commit and push only when the owner asks.
 
 **Emulator (for checks that must not touch the TV).**
 - Start the VM: `"C:\Program Files\Oracle\VirtualBox\VBoxManage.exe" startvm aurora-ose-2.28 --type headless`.
@@ -48,6 +102,42 @@ fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [R
   test only (gitignored; remove it before `build.sh`, which packages `app/`).
 
 ## Where things stand (latest first)
+
+* **2026-12-09 (latest): Aurora 2.5.2, deployed to the C4 (last deploy about 16:19 UTC), not committed.** The owner's report
+  "my TV crashed today" was a kernel out-of-memory panic (`vm.panic_on_oom=1`) at 07:41 TV clock: the LG browser on watched.cx
+  held about 950 MB, and the TV tab had been set to Browser mode two minutes before. Fixed in `tv/aurorad.js`: `openSiteTrip()`
+  for every watched.cx trip, and a memory guard every 2 s that closes heavy background apps, or the browser when the TV is about
+  to run out (with a note). Checked on the C4 except the last resort. Screensaver 15 s after media is paused, in every app
+  (`pausedIdleSeconds`, `tv/idle.js`), checked on the C4. "Watch on watched.cx" row in the TV submenu's Playback settings, checked
+  on the C4. New owner task: SSH not answering while the TV is on Wi-Fi (open, not reproduced; evidence section 4). Node 81/81
+  on the C4. Evidence: `docs/verification/2.5.2.md`. The owner's items are in TASKS.md, "New from the owner — 2026-12-09".
+
+* **2026-12-08 (latest): Aurora 2.5.1, deployed to the C4 (last deploy about 19:57 UTC), not committed.** Round of the owner's
+  five items (TASKS.md, "New from the owner — 2026-12-08, next session"). Crash audit: the "black screen" was the idle
+  screensaver closing every screen under it; it now keeps the screen (`app/main.js`). Quick Settings opens over the TV
+  submenu and over a playing title, and BACK closes only the drawer. The player's no-source state keeps "Play on watched.cx"
+  with a note; Home from the browser returns to the same submenu. PC player Stop returns Aurora to the PC submenu and closes
+  the player (`tv/aurorad.js`). Captions read through the backend first (Phoenix's links redirect to a decoy video). Screen-size
+  wallpaper copy, icon retry at cold start, memory and launcher diagnostics in `/tmp/aurorad.log`. Measured cold start 41.9 s.
+  Node 80/80 on the C4. Evidence: `docs/verification/2.5.1.md`. Owner checks are under "Next work" above.
+
+* **2026-12-08: Aurora 2.5.0, deployed to the C4 (about 15:20 and 15:35 UTC), not committed.** Owner's new message
+  (TASKS.md, "Aurora 2.5.0" section): the TV submenu's Refresh reads every catalog again; hold OK on a title for the Watchlist;
+  streams and new episodes: the root cause is Kitsune's 502s and Phoenix not listing unaired-on-TMDB episodes, and the site's
+  Tanuki and Prism sit behind Cloudflare Turnstile, which Aurora does not bypass; a title no server can play shows "Play on
+  watched.cx"; the backend tries Watched's box hosts in parallel and leaves a failing provider out for 10 minutes; the PC player's
+  BACK goes to the player while a film is open (`pcFilmOpen`), so the "Stop watching?" card can show; cold-start activity
+  (`bootActivity`) for start-up, measured cold start 62.3 s in front, target under 10 s not reachable on a cold start. Node 78/78
+  on the C4. Owner checks listed under "Next work". Evidence: `docs/verification/2.5.0.md`.
+  The PC submenu and the Liquid Glass HDMI shortcuts were approved by the owner and are closed in TASKS.md.
+
+* **2026-12-08: fourth batch in 2.4.1, deployed to the C4, not committed.** The PC submenu follows the theme: the
+  saved PC theme sets only the layout (Home Theater's library rail); colours and material follow the launcher theme. Aurora
+  layout gets a neutral dark rail; Glass layout gets the dock's glass with `.viewGlass` lined up by `placeGlass()`. A panel
+  inset bug in the Glass layout (scroll lists squeezed to 280px) is fixed in `app/themes.css`. Deployed at about 14:03 UTC
+  with `.\deploy.ps1`; the installed copies match the local build by SHA-256. Checked in desktop Chromium against the C4's
+  backend only; no on-screen C4 capture of the PC submenu yet. Also rechecked in desktop Chromium: caption rendering over
+  Phoenix, the glass HDMI shortcuts and every Launcher settings page. Evidence: `docs/verification/2.4.1.md`, "Fourth batch".
 
 * **2026-12-08 (latest): third batch in 2.4.1.** Liquid Glass tint gained Classic (the earlier look) and None now matches Quick
   Settings; Quick Settings and the input picker over other apps blur a capture of the screen (`/glass-shot.jpg`); a Liquid Glass

@@ -76,9 +76,13 @@ test('keeps favorite UHD files through pruning and remembers manual removals acr
   assert.deepEqual(gallery.snapshot().list.map(x => x.id), ['20261129-dunes', '20261128-cityroad', '20261125']);
   assert.ok(fs.existsSync(path.join(dir, '20261125.uhd.jpg')));
   const selectedFile = gallery.file();
+  const screenFile = selectedFile.replace(/\.uhd\.jpg$/, '.screen.jpg');
+  fs.writeFileSync(screenFile, 'screen-size copy');
+  assert.match(gallery.current().url, /^\/wallpaper\.jpg\?size=screen&id=20261129-dunes$/);
   await gallery.edit({ action: 'remove', id: '20261129-dunes' });
   assert.equal(gallery.current().id, '20261128-cityroad');
   assert.equal(fs.existsSync(selectedFile), false);
+  assert.equal(fs.existsSync(screenFile), false, 'the 1920x1080 screen copy goes with its picture');
   const restarted = open();
   await restarted.refresh();
   assert.equal(restarted.snapshot().list.some(x => x.id === '20261129-dunes'), false);

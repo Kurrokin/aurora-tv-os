@@ -399,6 +399,9 @@
     all('#hdmiRow .hdmi').forEach(function (el) {     // Liquid Glass HDMI shortcuts (Home & header setting)
       var r = el.getBoundingClientRect(); if (r.width) glassAt(el, r.left, r.top);
     });
+    // glass inside a view (the PC catalog's library rail): views fill the screen, so the place at rest is the offset in
+    // the view, also while the view slides in
+    all('.view:not(.hidden) .viewGlass').forEach(function (el) { glassAt(el, el.offsetLeft, el.offsetTop); });
     // pop-up cards may still be on their way in: line up with where they come to rest, not where they are now
     all(GLASS_SURFACES).forEach(function (el) {
       var r = el.getBoundingClientRect(), x = r.left, y = r.top;
@@ -645,17 +648,34 @@
     var s = document.createElement('span'); s.className = 'letter'; s.textContent = (title || '?').charAt(0);
     face.appendChild(s);
   }
+  /* At a cold start Aurora comes in front (about 42 s) before aurorad listens (about 49 s on the C4), so the first icon
+   * requests fail. A failed icon shows the app's letter and is asked for again after 3, 6, 12, 24 and 48 s; once it
+   * loads, it replaces the letter. Before 2.5.1 the dock kept letter tiles until the next redraw (seen after a restart). */
+  function iconWithRetry(face, src, title) {
+    var img = document.createElement('img'), tries = 0;
+    img.alt = '';
+    img.onload = function () {
+      var letter = face.querySelector('.letter'); if (letter) letter.remove();
+      if (img.parentNode !== face) face.appendChild(img);
+    };
+    img.onerror = function () {
+      if (img.parentNode) img.remove();
+      if (!face.querySelector('.letter')) letterFace(face, title);
+      if (tries >= 5) return;
+      var wait = 3000 * Math.pow(2, tries++);
+      setTimeout(function () { img.src = src + (src.indexOf('?') < 0 ? '?' : '&') + 'retry=' + tries; }, wait);
+    };
+    img.src = src;
+    face.appendChild(img);
+  }
   function makeTile(id) {
     var a = S.apps[id] || { id: id, title: id };
     var t = document.createElement('div'); t.className = 'tile f'; t.dataset.app = id;
     var face = document.createElement('div'); face.className = 'face';
     if (a.color) face.style.background = a.color;
     var src = iconURL(a);
-    if (src) {
-      var img = document.createElement('img'); img.src = src; img.alt = '';
-      img.onerror = function () { img.remove(); letterFace(face, a.title); };
-      face.appendChild(img);
-    } else letterFace(face, a.title);
+    if (src) iconWithRetry(face, src, a.title);
+    else letterFace(face, a.title);
     var check = document.createElement('div'); check.className = 'check'; check.textContent = '✓';
     var label = document.createElement('div'); label.className = 'label'; label.textContent = a.title;
     t.appendChild(face); t.appendChild(check); t.appendChild(label);
@@ -1058,7 +1078,17 @@
   }
 
   /* ------------------------------------------------------------ layers (pop-up screens) */
-  function topLayer() { return S.layers[S.layers.length - 1]; }
+  /* Quick Settings opened over a screen (the TV submenu, a player, settings) leaves that screen where it is: the drawer lies
+   * on top of it (body.ccOver puts #layers under #cc), takes the keys, and BACK or the Settings button closes only the
+   * drawer. A panel opened from the drawer is a new layer above it again. ccBase is the number of layers under the open
+   * drawer (-1 when it is closed). Before 2.5.1 the Settings button closed every screen first and left the viewer on Home. */
+  var ccBase = -1, ccOverT = 0;
+  function ccOnTop() { return S.cc && ccBase >= 0 && S.layers.length <= ccBase; }
+  function syncCcStack() {
+    if (ccBase > S.layers.length) ccBase = S.layers.length;
+    document.body.classList.toggle('ccOver', ccOnTop() && S.layers.length > 0);
+  }
+  function topLayer() { return ccOnTop() ? undefined : S.layers[S.layers.length - 1]; }
   // L = { el, first?: selector, onKey?(dir) -> handled, onBack?() -> handled, onClose?(), onChar?(c) }
   /* A new screen is added invisible ("pre") and starts sliding in two frames later, once the browser has laid it out and
    * drawn it once. Started in the same frame as the insertion (a CSS animation), the first frames of the slide were spent
@@ -1068,6 +1098,7 @@
     if (L.el.leaveTimer) { clearTimeout(L.el.leaveTimer); L.el.leaveTimer = 0; L.el.classList.remove('leaving'); }
     L.prev = S.focus;
     S.layers.push(L);
+    syncCcStack();
     if (L.instant) {                       // no slide (Recently opened straight after coming from another app)
       $('layers').appendChild(L.el); if (glassURL) placeGlass();
       setFocus((L.first && L.el.querySelector(L.first)) || L.el.querySelector('.f'));
@@ -1088,11 +1119,12 @@
     var i = L ? S.layers.indexOf(L) : S.layers.length - 1;
     if (i < 0) return;
     var gone = S.layers.splice(i), bottom = gone[0];
+    syncCcStack();
     gone.reverse().forEach(function (x) { leave(x); if (x.onClose) x.onClose(); });
     var t = topLayer();
-    if (bottom.prev && bottom.prev.isConnected) setFocus(bottom.prev);
+    if (bottom.prev && bottom.prev.isConnected && reachable(bottom.prev)) setFocus(bottom.prev);
     else if (t) setFocus(t.el.querySelector('.f'));
-    else if (S.cc) setFocus($('cc').querySelector('.f'));
+    else if (S.cc) setFocus(S.focus && S.focus.isConnected && $('cc').contains(S.focus) ? S.focus : $('cc').querySelector('.f'));
     else focusFirstInView();
   }
   /* A closed panel, dialog or settings screen fades and slides out (themes.css .leaving) instead of vanishing; it is no
@@ -1186,6 +1218,7 @@
     if (!$('hint').classList.contains('hidden')) hint('');
     ccReturn = S.focus;
     S.cc = true;
+    ccBase = S.layers.length; clearTimeout(ccOverT); syncCcStack();
     var drawer = $('cc');
     setFocus(drawer.querySelector('.ccRound .f') || drawer.querySelector('.f'));    // the first round button (your order)
     if (OVERLAY && !ccDrawn) {
@@ -1404,7 +1437,11 @@
     ccFrom = '';
     if (S.mode === 'ccmove') endCcMove();
     S.cc = false; $('cc').classList.add('hidden');
-    if (ccReturn && ccReturn.isConnected) setFocus(ccReturn); else focusFirstInView();
+    // the screen below comes back on top once the drawer has slid away
+    ccBase = -1; clearTimeout(ccOverT); ccOverT = setTimeout(syncCcStack, 180);
+    var under = topLayer();
+    if (ccReturn && ccReturn.isConnected && reachable(ccReturn)) setFocus(ccReturn);
+    else if (under) setFocus(under.el.querySelector('.f')); else focusFirstInView();
     if (S.picking) hint('OK adds or removes an app  ·  BACK when done');
     // the overlay app (control center over another app) ends once its drawer has slid away: the app below is untouched
     if (OVERLAY && !keepOverlay) setTimeout(function () { if (!S.cc && S.mode !== 'fireworks' && !topLayer()) endOverlay(); }, 190);
@@ -1699,7 +1736,11 @@
   }
   function showFireworks(speed, token, acknowledged) {
     if (!window.Fireworks) { if (OVERLAY) endOverlay(); return; }
-    closeOverlays(true);
+    /* In Aurora the screensaver (#fw, above every layer) covers what is on screen and leaves it there: a key brings the
+     * viewer back to the same place. Before 2.5.1 it closed every screen first, so the TV submenu, the PC catalog or a
+     * paused title was gone after the black screen ("0 fireworks") and only Home was left. */
+    if (OVERLAY) closeOverlays(true);
+    else { cancelHold(); if (S.mode === 'move') endMove(); if (S.mode === 'ccmove') endCcMove(); closeMenu(); closeCC(true); }
     var previous = fireworksToken;
     fireworksToken = token || previous || 'local-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2);
     S.mode = 'fireworks';
@@ -2032,8 +2073,11 @@
       if (r[2] && r[2].weather) { weatherCfg = r[2].weather; store('weatherCfg', weatherCfg); }
       redrawApps();
     }).catch(function (e) {
-      toast('Could not read installed apps: ' + (e && e.message || 'unknown'));
-      refreshRetry = setTimeout(function () { if (!document.hidden) refresh(); }, 10000);
+      // In the first 90 s the backend may still be starting (a cold start brings Aurora up before aurorad listens):
+      // no message then, and a quicker retry.
+      var starting = performance.now() < 90000;
+      if (!starting) toast('Could not read installed apps: ' + (e && e.message || 'unknown'));
+      refreshRetry = setTimeout(function () { if (!document.hidden) refresh(); }, starting ? 3000 : 10000);
     }).then(function () { refreshRead = null; });
     return refreshRead;
   }
@@ -2097,7 +2141,13 @@
     if (p.controlCenter) {                 // toggle, so the same remote button closes it again
       paramsAt = Date.now();
       if (S.cc) { var back = ccFrom; closeCC(); if (back) launch(back); }
-      else { closeOverlays(true); overlayGlass(); openCC(); ccFrom = p.returnTo || ''; }
+      else if (OVERLAY) { closeOverlays(true); overlayGlass(); openCC(); ccFrom = p.returnTo || ''; }
+      else {
+        // In Aurora: over whatever is on screen (the TV submenu, a playing title, settings), which stays below it.
+        cancelHold(); if (S.mode === 'move') endMove(); closeMenu();
+        S.layers.filter(function (L) { return L.inputPicker; }).forEach(function (L) { popLayer(L); });
+        openCC(); ccFrom = p.returnTo || '';
+      }
       return;
     }
     if (p.inputs) {
@@ -2128,8 +2178,30 @@
     if (p.open && HOOKS[p.open]) { paramsAt = Date.now(); closeOverlays(); hook(p.open); return; }   // from the overlay
     if (OVERLAY) { if (!S.cc) { overlayGlass(); openCC(); } return; }
     // the Home button, and anything else that opens Aurora: its Home tab (not webOS's own long-BACK relaunch, see above)
+    // aurorad closed the web browser just before the TV ran out of memory (tv/aurorad.js memoryGuard, 2.5.2)
+    if (p.memoryNote) toast('The web browser was closed: the TV was about to run out of memory.');
+    // Home from the browser the TV submenu opened (watched.cx): back to the TV submenu, see backFromSite
+    if (backFromSite() || Date.now() - siteReturnAt < 1500) return;
     if (p.home) return goHome();
     if (relaunch && !guarded()) goHome();
+  }
+  /* The TV submenu's "Play on watched.cx" opens the title in the TV's browser, where watched.cx may first show its
+   * "Verify you are human" check (Cloudflare). Aurora never answers that check: the viewer does, on the page. When Aurora
+   * comes back (BACK out of the browser, or the Home button while the browser is in front, within 30 minutes), the TV
+   * submenu and its player are still there and the player asks Aurora's servers again (watched-player.js). Otherwise,
+   * coming back to Aurora closes its screens as before. */
+  var siteTrip = 0, siteReturnAt = 0;
+  function backFromSite() {
+    if (!siteTrip) return false;
+    var pending = Date.now() - siteTrip < 30 * 60000 && S.layers.length > 0;
+    siteTrip = 0;
+    if (!pending) return false;
+    siteReturnAt = paramsAt = Date.now();
+    closeMenu(); if (S.cc) closeCC();
+    var L = topLayer();
+    if (L && (!S.focus || !S.focus.isConnected || !L.el.contains(S.focus))) setFocus(L.el.querySelector('.f'));
+    hook('siteReturn');
+    return true;
   }
   document.addEventListener('webOSRelaunch', function (e) {
     var d = e && e.detail;
@@ -2155,7 +2227,7 @@
     // slide-in delay or the next poll.
     loadInputs();
     playbackActivity();
-    if (S.mode !== 'fireworks' && Date.now() - paramsAt > 1500 && !guarded()) closeOverlays();
+    if (!backFromSite() && S.mode !== 'fireworks' && Date.now() - paramsAt > 1500 && !guarded()) closeOverlays();
     // after the page and whatever opened it (recent apps, control center) have finished sliding in: rebuilding the dock
     // or decoding a wallpaper during the animation is what made it stutter
     visT = setTimeout(function () {
@@ -2187,6 +2259,30 @@
   tick(); poke();
   redrawApps();
   refreshedAt = Date.now();
+  /* Crash audit (2.5.1): the page tells aurorad when it starts (a start that is not the TV's own start means webOS ended
+     Aurora meanwhile) and which script errors happen, so /tmp/aurorad.log shows them next to the app changes and memory. */
+  (function () {
+    var reported = 0;
+    function report(event, detail, tries) {
+      if (!tries && reported++ >= 12) return;
+      api('/launcher-event', { event: event, detail: String(detail || '').slice(0, 280) }, 4000).catch(function () {
+        // at a cold start aurorad may not listen yet: the start report is sent again for a minute
+        if (event === 'start' && (tries || 0) < 12) setTimeout(function () { report(event, detail, (tries || 0) + 1); }, 5000);
+      });
+    }
+    window.addEventListener('error', function (e) {
+      report('error', (e.message || 'error') + ' at ' + String(e.filename || '').split('/').pop() + ':' + (e.lineno || 0));
+    });
+    window.addEventListener('unhandledrejection', function (e) {
+      var r = e.reason; report('rejection', r && (r.stack || r.message) || r);
+    });
+    setTimeout(function () {
+      var nav = performance.getEntriesByType && performance.getEntriesByType('navigation')[0];
+      report('start', 'page ready ' + Math.round(nav ? nav.domContentLoadedEventEnd : performance.now()) + ' ms' +
+        (document.hidden ? ', hidden' : '') + ', JS heap ' +
+        (performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1e6) + ' MB' : '?'));
+    }, 3000);
+  })();
   function deferredHeader(id, prepare) {
     var tab = $(id);
     tab.setAttribute('aria-disabled', 'true'); tab.classList.add('loadingTab');
@@ -2223,7 +2319,9 @@
   setTimeout(function () {
     refresh().then(function () { if (!document.hidden) updateWeather(); });
   }, 100);
-  setTimeout(function () { if (!document.hidden) updateWallpaper(); }, 2600);
+  // The full wallpaper replaces the small preview. Since 2.5.1 it is the 1920x1080 screen copy (aurorad), a quarter of
+  // the 4K file's decoding work, so it comes at 1.2 s instead of 2.6 s.
+  setTimeout(function () { if (!document.hidden) updateWallpaper(); }, 1200);
   setInterval(function () { if (!document.hidden) updateWallpaper(); }, 5000);
   setInterval(updateWeather, WEATHER_REFRESH_MS);
   setInterval(function () {
@@ -2236,6 +2334,14 @@
     API: API, S: S, K: K, SVG: SVG, UI: UI, KIND_ICONS: KIND_ICONS, ICONS: ICONS, hooks: HOOKS, overlay: OVERLAY, endOverlay: endOverlay,
     openPlex: openPlex, openNativePlex: openNativePlex,
     openPcSettings: function () { return openNativePlex({ aurora: { settings: true } }); },
+    // A title in Watched's own player, in the TV's web browser (the TV submenu's fallback, app/watched-player.js).
+    openSite: function (url) {
+      if (!/^https:\/\/watched\.cx\/(?:tv|movie)\/\d+(?:\?s=\d+&e=\d+)?$/.test(url || '')) return;
+      siteTrip = Date.now();                // set first: Aurora is hidden as soon as the browser comes in front
+      tryLaunch('com.webos.app.browser', { target: url }).then(function (ok) {
+        if (!ok) { siteTrip = 0; toast('Could not open the web browser'); }
+      });
+    },
     MODES: PICTURE_MODES, MODE_NAMES: MODE_NAMES, picturePresets: picturePresets, selectPicturePreset: selectPicturePreset,
     currentPicturePreset: currentPicturePreset,
     api: api, store: store, load: load, loadAsset: loadAsset, toast: toast, hint: hint, iconURL: iconURL, makeTile: makeTile, titleOf: titleOf,

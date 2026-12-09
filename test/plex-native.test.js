@@ -91,3 +91,20 @@ test('refreshes the configured Plex route when the TV changes interfaces', async
   assert.equal(calls.length, 3);
   assert.deepEqual(calls[2], ['-4', 'route', 'replace', '192.0.2.4/32', 'via', '192.0.2.1', 'dev', 'wlan0', 'proto', 'static']);
 });
+
+test('the Plex route follows the server to a new home address, never off the home network', async () => {
+  const calls = [], logs = [];
+  let lan = '192.0.2.5';
+  const check = createPlexRoute(() => '192.0.2.4 192.0.2.1', async args => {
+    calls.push(args);
+    if (args[3] === 'default') return 'default via 192.0.2.1 dev wlan0\n';
+    if (args[2] === 'show') return '';
+    return '';
+  }, line => logs.push(line), () => lan);
+  assert.equal(await check(), true);
+  assert.deepEqual(calls[2], ['-4', 'route', 'add', '192.0.2.5/32', 'via', '192.0.2.1', 'dev', 'wlan0', 'proto', 'static']);
+  assert.match(logs[0], /192\.0\.2\.5 now \(configured 192\.0\.2\.4\)/);
+  calls.length = 0; lan = '198.51.100.7';
+  await check();
+  assert.equal(calls[1][3], '192.0.2.4/32', 'an address on another network keeps the configured route');
+});

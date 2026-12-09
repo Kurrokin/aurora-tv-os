@@ -1,5 +1,101 @@
 # Architecture
 
+## 2.5.2 changes
+
+**Memory guard and watched.cx trips (`tv/aurorad.js` `openSiteTrip`, memory guard).** The cause of the 2.5.2 crash was the kernel's
+out-of-memory panic (`vm.panic_on_oom=1`) with the LG browser on watched.cx at about 950 MB. Every watched.cx page Aurora opens (the TV
+tab in Browser mode, "Play on watched.cx", "Watch on watched.cx") goes through `openSiteTrip()`: a browser left in the background is
+closed first, the heavy background apps (PC player, Netflix, Amazon, Disney+, Apple TV, YouTube, AirPlay) are closed for room, and the
+memory is logged. The browser is closed 3 s after the viewer leaves it. The guard reads `/proc/meminfo` every 2 s. Short: heavy apps
+not in front are closed. About to run out with the browser in front: the browser is closed and Aurora opens with the note "The web
+browser was closed: the TV was about to run out of memory." No other app in front is closed. The last resort is not verified on the C4.
+
+**Paused media screensaver (`tv/idle.js` `mediaPaused()`, `mediaActive()`; `tv/aurorad.js` `pausedScreensaver()`).** The general idle check
+asks the TV's media pipelines too, and a paused player keeps its decoders, so playback looked active and the saver never started. Now,
+when the media report says the app in front has paused media and nothing plays anywhere, the saver starts `pausedIdleSeconds` (default
+15; 0 = off) after the last key press. The media report is read at most every 4 s while waiting; playback restarts the wait. HDMI inputs
+stay excluded. Launcher Screensaver settings say "...and 15 seconds after a title is paused".
+
+**Watch on watched.cx (`app/watched-player.js`).** The Playback settings menu ends with "Watch on watched.cx" ("Opens the TV's browser").
+It pauses the player and opens the title's page through `openSiteTrip()`. Home comes back to the same player.
+
+**Network and log lines (`tv/aurorad.js`).** Each change of the connection is logged as `network: ...` (Wi-Fi address and channel, wired,
+internet). New lines: `watched.cx in the browser: <url> | MemAvailable <n> MB, swap free <n> MB`, `closed <app> (<why>)`,
+`paused 15s in <app> -> screensaver`, and `memory low: ... MB swap free`.
+
+Evidence and measurements: [docs/verification/2.5.2.md](docs/verification/2.5.2.md).
+
+## 2.5.1 changes
+
+**Screensaver keeps the screen (`app/main.js` `showFireworks`).** The idle screensaver (`#fw`) covers the screen in place. It no
+longer closes the TV submenu, the PC submenu, a playing title's overlay or settings first. A key ends it on the same screen. On the
+C4 the setting is `fwSpeed: off` (black screen), which looked like a crash before.
+
+**Quick Settings over any screen (`app/main.js` `ccBase`, `ccOnTop`, `syncCcStack`; `app/themes.css` `body.ccOver #layers`).** The
+drawer opens over the screen in front. `body.ccOver` puts `#layers` under `#cc` (z-index 14). BACK or the Settings button closes only
+the drawer, and focus returns to the screen. A panel opened from the drawer sits above it.
+
+**Icons at cold start (`app/main.js` `iconWithRetry`).** A failed `/icon` is asked again after 3, 6, 12, 24 and 48 s. `refresh()` shows
+no "Could not read installed apps" toast in the first 90 s.
+
+**Screen-size wallpaper (`tv/wallpaper.py`, `tv/wallpapers.js`, `tv/aurorad.js`).** Each picture gets `<id>.screen.jpg` (1920x1080)
+with its preview, and it is removed with the picture. The launcher's Home asks for `/wallpaper.jpg?size=screen&id=<id>` at 1.2 s; the
+gallery keeps the 4K file, which `?full=1` also gives.
+
+**Subtitles through the backend first (`app/watched-player.js`, `/watched/subtitle`).** Phoenix's subtitle links redirect a page's
+request to a decoy video. The player reads a subtitle through aurorad first; aurorad keeps the resolved stream for 30 minutes so no
+new Phoenix session opens. The page's own read is only a fallback, and it refuses redirects, non-text answers and files without cues.
+
+**Home after a watched.cx trip (`app/main.js` `backFromSite`).** Home within 30 minutes of "Play on watched.cx" returns to the same TV
+submenu and player, which asks Aurora's servers again. The no-source note says watched.cx may first ask to confirm a human, which
+Aurora does not answer. The wait shows a seconds count from 4 s.
+
+**PC Stop (`tv/aurorad.js` `watchPcStop`, `leavePcPlayer`).** After Stop (or BACK on a paused film) Aurora opens its PC submenu, the
+one the film came from (`{ view: 'plex', resumePc: true }`), and closes the PC player 2.5 s later (it used 135 MB).
+
+**Launcher reports and logs (`tv/aurorad.js`).** `POST /launcher-event` takes the launcher's start, ready, error and rejection
+reports, with the memory available. `/tmp/aurorad.log` also gets `front: a -> b` for every change of the app in front and `memory low`
+under 120 MB (at most every 10 minutes). `cmd media-active` is no longer logged.
+
+Evidence and measurements: [docs/verification/2.5.1.md](docs/verification/2.5.1.md).
+
+## 2.5.0 changes
+
+**Playback resolver (`tv/watched.js`, `tv/watched-hls.js`).** Watched's TV API offers only Kitsune (box) and Phoenix (API) for
+anime; Kitsune's segments answer 502 and Phoenix lists only TMDB episodes, so some titles cannot play through the API. The
+resolver:
+
+- Box hosts: `brightside.rest` first (as the site does), the published host as fallback. Raf (margiela) regional boxes via
+  `clubpenguin.quest/<eu|east|west>/g`. Mounts `tanuki` (`n`) and `prism` (`p`). `boxHost()` accepts `clubpenguin.quest`.
+  `tv/watched-hls.js` applies the same host rule.
+- Box servers are asked in parallel; API servers are asked one at a time in Watched's order (each Phoenix `/server` answer opens
+  one of the household's few stream sessions).
+- A box source whose segments fail is excluded and the box asked again (up to 3 times). A busy box (5xx or timeout) is asked once
+  more. A refused ticket (401/403) does not fail the play.
+- A provider whose segments fail is recorded as down for 10 minutes and left out, so plays do not wait on it.
+- No server playable: HTTP 200 with `unavailable: true`, `limited` (Phoenix at its limit) and `site` (the episode in Watched's own
+  player). Every play answer carries `site`. The player shows "Play on watched.cx" (`A.openSite`, https://watched.cx only).
+- Aired-but-not-on-TMDB anime episodes are looked up only for animated shows (client `anime: true`, else genre/meta). Browsing
+  does not call `/play` for other shows (the old listing did, for AniList data).
+- `refresh` action: forgets every catalog, title, season copy, AniList count, missing-host and down-provider entry.
+
+**TV submenu (`app/tv-submenu.js`, `app/watched-player.js`, `app/main.js`, `watched/standalone.js`).** Refresh reads everything again:
+aurorad and the session forget their copies, every open page is read again (the one on screen first), then Home, Movies, Shows and
+Anime in turn; the library is synced and new episodes are looked for. Hold OK (or the pointer; 550 ms, also in the standalone app)
+on a title card adds or removes it from the Watchlist; saved titles wear a bookmark badge. Tests: `test/watched.test.js` (15).
+
+**PC BACK (`tv/aurorad.js`, `pcFilmOpen`).** `returnFromPcTitle` used to turn a short BACK into STOP while the themed PC catalog was
+up, which ended the film before the player's "Stop watching?" card. Now, while a film is open (media state playing, paused or
+loading, or a player pipeline with decoders), BACK goes to the player. On the player's own screens BACK returns to Aurora's PC
+catalog as before.
+
+**Cold-start activity (`tv/aurorad.js`, `state.json` `bootActivity`).** A cold start reaches Aurora at about 62 s on the C4: webOS
+shows its first app (HDMI 3) at 13 s and the activity manager comes up at 37.5 s. aurorad keeps a persisted activity-manager activity
+(id 239 on the C4) that launches Aurora while boot-done is still false, so the activity manager starts it at about 38 s. It is
+re-armed after every start and on every standby, is not created during a boot, and is removed when "Start on Aurora at power-on" is
+off. Activities are cancelled by id; each `luna-send` is another creator. Measured on a real C4 restart in 2.5.1: Aurora in front at 41.9 s
+(was 62.3 s); see docs/verification/2.5.1.md, section 7.
+
 ## 2.4.0 changes
 
 **TV submenu rebuilt (`app/tv-submenu.js`).** New code on the same layout and API replaces 2.3.0's `app/watched.js`. A shell
@@ -16,7 +112,8 @@ the launcher and the standalone Watched app.
 **Liquid Glass, one material (`themes.css`, `streaming.css`).** Every Liquid Glass surface (Quick Settings, panels, dialogs,
 settings cards, menus, notes, the input picker, the TV submenu theme) uses the dock's material: in the launcher the blurred
 wallpaper (`--glass-img`) under a neutral tint, which `placeGlass()` lines up for each surface as it opens
-(`GLASS_SURFACES`, the menu); over another app or HDMI a neutral graphite gradient. No live blur over video.
+(`GLASS_SURFACES`, the menu); over another app or HDMI a neutral graphite gradient. No live blur over video. The themed PC catalog follows the same
+material (see "Plex and the PC header").
 Since 2.4.1 the material applies with the Glass Home layout (`body[data-theme="glass"]`) as well as the Liquid Glass theme, so
 an Aurora or Rudy palette with the Glass layout gets it too, and the TV submenu's "Match overall theme" follows the same rule
 (`A.hooks.streamingTheme`; the standalone app receives `theme` with its appearance). Every surface colour in `style.css`,
@@ -224,7 +321,9 @@ No npm dependencies. Talks to webOS with `luna-send` subprocesses.
 | `GET /icon?p=` | serves an app icon (only under `/usr/palm`, `/media/cryptofs`, `/media/developer`, …) |
 | `GET/POST /dock` | dock order (`/media/developer/aurora/dock.json`) |
 | `POST /launch {id, params}` | launch an app |
-| `GET /wallpaper`, `GET /wallpaper.jpg?id=...` | current wallpaper metadata and the cached UHD JPEG by ID |
+| `GET /wallpaper`, `GET /wallpaper.jpg?id=...` | current wallpaper metadata and the cached JPEG by ID; `&size=screen` gives the 1920x1080 copy (`<id>.screen.jpg`, the launcher's Home), `&full=1` the 4K file |
+| `POST /launcher-event` | the launcher's start, ready, error and rejection reports, with the memory available (logged to `/tmp/aurorad.log`, 2.5.1) |
+| `/watched/subtitle` | a subtitle read through the backend first (2.5.1; see the 2.5.1 changes) |
 | `GET /wallpapers` | categorized library, favorites, rotation settings and refresh status |
 | `POST /wallpapers` | refresh the catalog, favorite or remove a specific image, or save rotation preferences |
 | `POST /wallpaper` | select an ID, cycle by direction, or pick a random wallpaper |
@@ -298,7 +397,11 @@ Stages a copy of the installed Aurora app as `com.webos.app.home` in `/media/dev
 
 The PC header, Quick Settings PC shortcut and `{view: "plex"}` action open `com.beb.plxnative` by default. The
 optional previous PC appearance loads `pc-catalog.js` and its stylesheet on demand. It uses Aurora's saved theme
-and linked Plex account to browse libraries. `/plex/native` hands a server-scoped title to the native app for playback.
+and linked Plex account to browse libraries. The saved PC theme sets only the layout (columns, Home Theater's library rail);
+colours and material follow the launcher theme. In the Glass layout the rail is the dock's glass, lined up with the wallpaper
+by `placeGlass()` through the `.viewGlass` class (offsets are measured inside the view, so it stays aligned while the view
+slides in); library buttons are clear leaves and the selected one a brighter leaf. `pc-appearance.css` no longer has its own
+palette. `/plex/native` hands a server-scoped title to the native app for playback.
 The 0.10.1 repack changes only the webOS splash and spinner settings in the native manifest.
 
 The themed catalog asks the daemon to scope Back to the title it launches in PlxNative. The first short Back from

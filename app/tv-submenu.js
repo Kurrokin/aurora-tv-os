@@ -51,7 +51,14 @@
     return next.pending;
   }
   function known(key) { var entry = memo[key]; return entry && 'value' in entry ? entry.value : null; }
+  // Shows known to be anime (from the Anime page): their episode lists include aired episodes TMDB does not list yet.
+  var animeShows = {};
   var catalog = {
+    // Refresh: forget every copy here and in aurorad, so each page, title and season is read again from Watched.
+    forget: function () {
+      Object.keys(memo).forEach(function (key) { delete memo[key]; });
+      return request('refresh', {}).catch(function () {});
+    },
     page: function (id, force) {
       return remember('page:' + id, 5 * 60000, function () {
         var refresh = force ? { refresh: true } : {};
@@ -70,7 +77,7 @@
        episode released since shows up when the page is opened again; Refresh reads it at once. */
     episodes: function (id, season, page, force) {
       return remember('episodes:' + id + ':' + season + ':' + page, 2 * 60000, function () {
-        return request('episodes', { id: id, season: season, page: page });
+        return request('episodes', Object.assign({ id: id, season: season, page: page }, animeShows[id] ? { anime: true } : {}));
       }, force).then(function (result) {
         var list = result.episodes || [];
         return { list: list, page: page, per: list.length, total: result.total || 0,
@@ -350,12 +357,29 @@
   }
 
   /* ------------------------------------------------------------ cards and rows */
+  // A short note over the submenu (Watchlist changes, Refresh); the shell puts it on screen.
+  var notify = function () {};
+  // Holding OK (or the pointer) on a title adds it to the Watchlist or takes it off; a saved title wears a bookmark.
+  function paintSaved(card) {
+    var on = !!card.item && library.saved(card.item);
+    if (card.classList.contains('tvSaved') !== on) card.classList.toggle('tvSaved', on);
+  }
+  function keepOnHold(card, item) {
+    card.item = item;
+    card.hold = function () {
+      var on = library.toggle(item);
+      notify(on ? 'Added to Watchlist' : 'Removed from Watchlist', item.title, on ? 'check' : 'watchlist');
+    };
+    paintSaved(card);
+  }
   function posterCard(item, run, rank) {
     var card = control('tvCard', item.title + (item.year ? ' (' + item.year + ')' : ''), run);
-    card.item = item;
+    if (item.anime) animeShows[item.id] = true;
     function initials() { card.insertBefore(el('span', 'tvCardFallback', item.title), card.firstChild); }
     if (item.poster) card.appendChild(artwork(item.poster, 'tvCardImg', initials)); else initials();
     if (rank) card.appendChild(el('span', 'tvRank', String(rank)));
+    card.appendChild(glyph('watchlist')).classList.add('tvSavedMark');
+    keepOnHold(card, item);
     return card;
   }
   function wideCard(o) {
@@ -368,7 +392,9 @@
       fill.style.width = Math.max(2, Math.min(100, o.progress * 100)).toFixed(1) + '%';
       bar.appendChild(fill); frame.appendChild(bar);
     }
+    if (o.item) frame.appendChild(glyph('watchlist')).classList.add('tvSavedMark');
     card.appendChild(frame);
+    if (o.item) keepOnHold(card, o.item);
     if (o.kicker) card.appendChild(el('span', 'tvWideKicker', o.kicker));
     card.appendChild(el('span', 'tvWideTitle', o.title));
     if (o.sub) card.appendChild(el('span', 'tvWideSub', o.sub));
@@ -452,6 +478,7 @@
     });
     return best;
   }
+  function repaintSaved(page) { toArray(page.el.querySelectorAll('.tvCard, .tvWide')).forEach(paintSaved); }
   function message(container, text, retryLabel, retry) {
     container.textContent = '';
     var box = el('div', 'tvMessage');
@@ -553,7 +580,7 @@
 
   // Home, Movies, Shows and Anime: a spotlight that follows the focused title, with titled rows below.
   function browsePage(shell, id) {
-    var page = { el: el('div', 'tvView tvBrowse'), loading: true }, revision = 0, settle = 0, dwell = 0;
+    var page = { el: el('div', 'tvView tvBrowse'), loading: true, section: id }, revision = 0, settle = 0, dwell = 0;
     var top = el('section', 'tvSpot'), viewport = el('div', 'tvRows'), column = el('div', 'tvColumn');
     viewport.appendChild(column); page.el.appendChild(top); page.el.appendChild(viewport);
     page.column = slider(viewport, column, 'y');
@@ -568,11 +595,9 @@
       if (id !== 'home') return [];
       return library.continuing().map(function (p) {
         var episodic = p.type === 'tv', note = p.episodeTitle ? ' · ' + p.episodeTitle : '';
-        var card = wideCard({ title: p.title, image: p.backdrop || p.poster, kicker: episodic ? code(p.season, p.episode) : 'Movie',
+        return wideCard({ title: p.title, image: p.backdrop || p.poster, kicker: episodic ? code(p.season, p.episode) : 'Movie',
           sub: p.upNext ? (p.released ? 'New episode' : 'Up next') + note : minutes(p.duration - p.position) + ' left' + note,
-          progress: p.upNext ? 0 : p.position / p.duration, run: function () { shell.play(p); } });
-        card.item = p;
-        return card;
+          progress: p.upNext ? 0 : p.position / p.duration, item: p, run: function () { shell.play(p); } });
       });
     }
     function render(result) {
@@ -630,7 +655,7 @@
         A.setFocus(again || (fresh && fresh.nodes[0]) || spot.play);
       }
     };
-    page.libraryChanged = function () { spot.refreshKeep(); };
+    page.libraryChanged = function () { spot.refreshKeep(); repaintSaved(page); };
     page.reload = function (force) {
       var token = ++revision, hadFocus = page.el.contains(A.S.focus);
       // A page seen earlier in this session opens from its copy at once; an older copy is read again behind it.
@@ -662,6 +687,7 @@
 
   // A title page: facts, Play or Resume, season pills, episode cards and More like this.
   function titlePage(shell, item) {
+    if (item.anime) animeShows[item.id] = true;
     var page = { el: el('div', 'tvView tvTitle'), rowOffset: 28 }, revision = 0, seasonToken = 0;
     var viewport = el('div', 'tvPage'), column = el('div', 'tvColumn'), below = el('div', 'tvBelow');
     var end = el('div', 'tvRowsEnd tvRowsEndShort');
@@ -844,7 +870,7 @@
       if (again && left && !focused) page.leftFrom = again;
       if (again && focused && refocus) A.setFocus(again);
     };
-    page.libraryChanged = function () { spot.refreshKeep(); };
+    page.libraryChanged = function () { spot.refreshKeep(); repaintSaved(page); };
     page.reload = function (force) {
       var token = ++revision;
       catalog.title(item, force).then(function (result) {
@@ -978,7 +1004,7 @@
       var list = library.watchlist();
       if (!list.length) {
         var box = el('div', 'tvMessage'), row = el('div', 'tvBtnRow');
-        box.appendChild(el('p', 'tvEmpty', 'Nothing here yet. Open any movie or show and choose Watchlist to keep it here.'));
+        box.appendChild(el('p', 'tvEmpty', 'Nothing here yet. Hold OK on any title, or choose Watchlist on its page, to keep it here.'));
         row.appendChild(pill('Browse movies', 'movie', function () { shell.openSection('movie'); }));
         row.appendChild(pill('Browse shows', 'tv', function () { shell.openSection('tv'); }));
         box.appendChild(row); column.appendChild(box);
@@ -1008,7 +1034,14 @@
       render();
       if (had) { var first = page.first(); if (first) A.setFocus(first); }
     };
-    page.libraryChanged = function () { if (!page.el.contains(A.S.focus)) render(); };
+    // A title taken off the list (held OK on it here) leaves; the focus moves to its neighbour.
+    page.libraryChanged = function () {
+      var index = page.cards.indexOf(A.S.focus), had = page.el.contains(A.S.focus);
+      render();
+      if (!had) return;
+      var next = page.cards[Math.min(Math.max(0, index), page.cards.length - 1)] || page.first() || null;
+      if (next) A.setFocus(next); else shell.toRail();
+    };
     render();
     return page;
   }
@@ -1016,6 +1049,7 @@
   /* ------------------------------------------------------------ playback from the catalog */
   function playFrom(shell, item, episode) {
     if (!A.watchedPlay) return A.toast && A.toast('The player did not load');
+    if (item.anime) animeShows[item.id] = true;
     // After playback, the page under the player redraws its progress and keeps the same card focused.
     function closed() {
       setTimeout(function () {
@@ -1065,17 +1099,18 @@
      episode once Watched lists it. Checked when the submenu opens (at most every 20 minutes) and on Refresh, one
      show at a time in the background. */
   var releasesChecked = 0;
-  function checkReleases(force, changed) {
-    if (!force && Date.now() - releasesChecked < 20 * 60000) return;
+  function checkReleases(force, changed, done) {
+    if (!force && Date.now() - releasesChecked < 20 * 60000) { if (done) done(); return; }
     releasesChecked = Date.now();
     var found = 0;
     library.caughtUp().reduce(function (chain, p) {
       return chain.then(function () {
+        if (p.anime) animeShows[p.id] = true;
         return catalog.after(p.id, p.season, p.episode, true).then(function (next) {
           if (next) { library.release(p, next); found++; }
         }, function () {});
       });
-    }, Promise.resolve()).then(function () { if (found && changed) changed(); });
+    }, Promise.resolve()).then(function () { if (found && changed) changed(); if (done) done(); });
   }
 
   /* ------------------------------------------------------------ the shell: rail, backdrop and the page stack */
@@ -1090,7 +1125,20 @@
     var mark = el('span', 'streamMark tvRailMark');
     mark.setAttribute('aria-hidden', 'true');
     rail.appendChild(mark); rail.appendChild(railList);
-    box.appendChild(backdrop); box.appendChild(main); box.appendChild(rail);
+    var banner = el('div', 'tvBanner'), bannerTimer = 0;
+    banner.setAttribute('role', 'status');
+    box.appendChild(backdrop); box.appendChild(main); box.appendChild(rail); box.appendChild(banner);
+    notify = function (title, sub, symbol) {
+      banner.textContent = '';
+      if (symbol) banner.appendChild(glyph(symbol));
+      var words = el('span', 'tvBannerText');
+      words.appendChild(el('strong', '', title));
+      if (sub) words.appendChild(el('span', '', sub));
+      banner.appendChild(words);
+      banner.classList.add('shown');
+      clearTimeout(bannerTimer);
+      bannerTimer = setTimeout(function () { banner.classList.remove('shown'); }, 2600);
+    };
 
     var railNodes = [], stack = [], section = '', keyed = true, layer = null, closed = false, artTimer = 0;
     function railItem(id, label, name, run) {
@@ -1102,7 +1150,8 @@
       return node;
     }
     SECTIONS.forEach(function (s) { railItem(s.id, s.label, s.glyph, function () { openSection(s.id, true); }); });
-    railItem('refresh', 'Refresh', 'refresh', refresh).classList.add('tvRailTool');
+    var refreshNode = railItem('refresh', 'Refresh', 'refresh', refresh);
+    refreshNode.classList.add('tvRailTool');
     railItem('back', 'Back', 'back', function () { A.popLayer(layer); }).classList.add('tvRailTool');
 
     function current() { return stack[stack.length - 1]; }
@@ -1141,6 +1190,7 @@
       discard(stack.pop());
       var back = current();
       reveal(back);
+      repaintSaved(back);
       if (back.update) back.update(false);
       var target = back.leftFrom && back.leftFrom.isConnected ? back.leftFrom : null;
       if (target) A.setFocus(target); else enter(back);
@@ -1156,10 +1206,32 @@
       reveal(page);
       if (!fromRail || !page.loading) enter(page);
     }
+    /* Refresh reads everything again: aurorad and this session forget their copies, the open pages are read again
+       (the one on screen first), then Home, Movies, Shows and Anime one after another behind it, the library is synced
+       and newly released episodes are looked for. The rail shows Refreshing… until all of it has come back. */
+    var refreshing = false;
     function refresh() {
-      library.sync().then(function () { checkReleases(true, releasesChanged); });
-      var page = current();
-      if (page && page.reload) page.reload(true);
+      if (refreshing) return;
+      refreshing = true;
+      refreshNode.classList.add('tvBusy');
+      refreshNode.querySelector('.tvRailLabel').textContent = 'Refreshing…';
+      var shown = current();
+      catalog.forget().then(function () {
+        if (closed) return;
+        stack.slice().reverse().forEach(function (page) { if (page.reload) page.reload(true); });
+        var visible = shown && shown.section;
+        return ['home', 'movie', 'tv', 'anime'].reduce(function (chain, id) {
+          return chain.then(function () { if (!closed && id !== visible) return catalog.page(id, true).catch(function () {}); });
+        }, Promise.resolve()).then(function () {
+          return library.sync().then(function () { return new Promise(function (done) { checkReleases(true, releasesChanged, done); }); });
+        });
+      }).catch(function () {}).then(function () {
+        refreshing = false;
+        if (closed) return;
+        refreshNode.classList.remove('tvBusy');
+        refreshNode.querySelector('.tvRailLabel').textContent = 'Refresh';
+        notify('Everything is up to date', 'Home, Movies, Shows, Anime and your library', 'check');
+      });
     }
     // A newly released episode joined Continue watching: redraw it unless the player is on top.
     function releasesChanged() {
@@ -1177,6 +1249,7 @@
         if (current() === page && (!A.S.focus || !box.contains(A.S.focus) || A.S.focus === railFor())) enter(page);
       },
       current: current,
+      toRail: function () { A.setFocus(railFor()); },
       open: function () { return !closed; }
     };
 
@@ -1241,7 +1314,7 @@
     var unlisten = library.listen(function () { var page = current(); if (page && page.libraryChanged) page.libraryChanged(); });
 
     layer = A.pushLayer({ el: box, onKey: onKey, onFocus: onFocus, onBack: onBack, onClose: function () {
-      closed = true; clearTimeout(artTimer);
+      closed = true; clearTimeout(artTimer); clearTimeout(bannerTimer); notify = function () {};
       document.removeEventListener('keydown', keydown, true);
       document.removeEventListener('mousemove', pointer, true);
       unlisten();

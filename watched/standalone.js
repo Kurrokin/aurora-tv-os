@@ -104,6 +104,15 @@
       bridge.call('luna://com.aurora.watched.service/request', JSON.stringify({ action: action, params: params || {} }));
     });
   }
+  var holding = null;
+  document.addEventListener('keyup', function (e) {
+    if (e.keyCode !== 13 || !holding) return;
+    var press = holding; holding = null;
+    clearTimeout(press.timer);
+    if (state.focus === press.node && press.node.isConnected) {
+      if (press.node.run) press.node.run(); else press.node.click();
+    }
+  });
   document.addEventListener('focusin', function (e) {
     if (state.focus !== e.target && e.target.matches('.f')) setFocus(e.target);
   });
@@ -125,10 +134,18 @@
       var focused = state.focus;
       if (focused && layer.el.contains(focused) && (focused.run || focused.tagName === 'BUTTON')) {
         e.preventDefault();
-        if (!e.repeat) {
-          if (focused.run) focused.run();
-          else focused.click();
+        if (e.repeat) return;
+        // A card with a hold action (the TV submenu's watchlist) acts on release, or after a long press.
+        if (focused.hold) {
+          var press = holding = { node: focused, timer: setTimeout(function () {
+            if (holding !== press) return;
+            holding = null;
+            if (state.focus === press.node && press.node.isConnected) press.node.hold(press.node);
+          }, 550) };
+          return;
         }
+        if (focused.run) focused.run();
+        else focused.click();
         return;
       }
     }
@@ -151,8 +168,16 @@
     });
     setFocus(best);
   });
+  // A title in Watched's own player, in the TV's web browser (the player's fallback, app/watched-player.js).
+  function openSite(url) {
+    if (!/^https:\/\/watched\.cx\/(?:tv|movie)\/\d+(?:\?s=\d+&e=\d+)?$/.test(url || '') || !window.PalmServiceBridge) return;
+    var bridge = new PalmServiceBridge();
+    bridge.onservicecallback = function () {};
+    bridge.call('luna://com.webos.applicationManager/launch',
+      JSON.stringify({ id: 'com.webos.app.browser', params: { target: url } }));
+  }
   window.Aurora = { S: state, cfg: cfg, hooks: {}, el: el, button: button, pushLayer: pushLayer, popLayer: popLayer,
-    topLayer: top, setFocus: setFocus, askText: askText, watchedRequest: watchedRequest };
+    topLayer: top, setFocus: setFocus, askText: askText, watchedRequest: watchedRequest, openSite: openSite };
   refreshAppearance(launchParams());
   document.addEventListener('visibilitychange', function () { if (!document.hidden) refreshAppearance(); });
   document.addEventListener('webOSRelaunch', function (event) {

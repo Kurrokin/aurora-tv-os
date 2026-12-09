@@ -16,6 +16,11 @@
     if (err.status === 429) return 'Watched is busy. Try again in a moment.';
     return 'Could not reach Watched. Try again.';
   }
+  // The same title in Watched's own player (tv/watched.js sends it too).
+  function siteAddress(target) {
+    return 'https://watched.cx/' + (target.type === 'tv' ?
+      'tv/' + target.id + '?s=' + target.season + '&e=' + target.episode : 'movie/' + target.id);
+  }
   var library = {
     record: function () { if (A.tvLibrary) A.tvLibrary.record.apply(A.tvLibrary, arguments); },
     finish: function () { if (A.tvLibrary) A.tvLibrary.finish.apply(A.tvLibrary, arguments); }
@@ -194,7 +199,29 @@
       clearTimeout(startTimer); clearBuffer();
       failed = true; loading = false;
       video.pause(); video.removeAttribute('src'); video.load();
-      status.textContent = message; reveal(true);
+      status.textContent = message;
+      // Nothing to seek in: the transport buttons and the timeline step aside.
+      box.classList.add('pNoSource');
+      // Watched's own player streams from servers its TV API does not offer (see tv/watched.js): offer it.
+      siteButton.hidden = !A.openSite;
+      siteNote.hidden = siteButton.hidden;
+      reveal(true);
+      if (!siteButton.hidden && A.topLayer() === layer) A.setFocus(siteButton);
+    }
+    /* The human check: watched.cx can show Cloudflare's "Verify you are human" before it plays (Overgeared episode 11 on
+       the C4). Aurora never answers it; the viewer does, on the page in the TV's browser. Back in Aurora (main.js
+       backFromSite keeps this player), the player asks Aurora's servers again (visibility below). */
+    var siteOpened = false;
+    function onSite() {
+      if (!A.openSite) return;
+      siteOpened = true;
+      A.openSite(stream.site || siteAddress(target));
+    }
+    function nothingPlays(result) {
+      var what = target.type === 'tv' ? 'episode' : 'title';
+      if (result && result.limited) return 'Phoenix, the server with this ' + what + ', is at its stream limit right now. ' +
+        'Try again in a few minutes, or play it on watched.cx.';
+      return 'None of Aurora’s servers has this ' + what + ' yet. Watched’s own player may already have it.';
     }
     function start() {
       var request = opened;
@@ -209,6 +236,7 @@
       clearTimeout(startTimer); clearSeek(); clearBuffer();
       opened++; attempted.add(candidate.url);
       source = candidate; seekTo = position; autoplay = !paused; loading = true; failed = false;
+      box.classList.remove('pNoSource');
       lastPosition = position;
       status.textContent = 'Opening stream…'; reveal();
       activeRendition = (source.audioRenditions || []).find(function (item) {
@@ -248,7 +276,7 @@
       }
       var alternate = (stream.servers || []).find(function (item) { return item.online && !triedServers.has(item.id); });
       if (alternate) return resolve(alternate.id, true);
-      unavailable('The player could not open this stream.');
+      unavailable('The player could not open this stream. Watched’s own player may still play it.');
     }
     function clearBuffer() { clearTimeout(bufferTimer); bufferTimer = 0; }
     function waitForPlayback() {
@@ -272,16 +300,27 @@
       if (resolving || (loading && !recovering)) return;
       if (!server) triedServers.clear(); else triedServers.add(server);
       var wasFailed = failed;
-      resolving = true; failed = false;
-      status.textContent = server ? 'Checking server…' : 'Finding stream…'; reveal();
+      resolving = true; failed = false; siteButton.hidden = true; siteNote.hidden = true;
+      var first = server ? 'Checking server…' : 'Finding stream…';
+      status.textContent = first; reveal();
+      // The wait explained: Watched's servers can take a while (a new episode, a busy server), so the count shows it is
+      // still working instead of a frozen line.
+      var asked = Date.now(), waiting = setInterval(function () {
+        if (!resolving || closed) return clearInterval(waiting);
+        var seconds = Math.round((Date.now() - asked) / 1000);
+        if (seconds >= 4) status.textContent = first + ' ' + seconds + ' s. Still asking Watched’s servers; a new episode ' +
+          'or a busy server can take up to 20 seconds.';
+      }, 1000);
       api('play', Object.assign({}, target, server ? { server: server } : {})).then(function (result) {
         if (closed) return;
         var options = result.variants || (result.sources || []).map(function (url) { return { url: url, quality: 'Original' }; });
         if (server) options = options.filter(function (item) { return (item.server || result.server) === server; });
         if (!options.length) {
           if (recovering) return true;
-          if (!source) { stream = result; return unavailable('Watched has no playable source for this title right now.'); }
-          status.textContent = 'This server did not return a stream for this title.'; reveal();
+          if (!source) { stream = result; return unavailable(nothingPlays(result)); }
+          status.textContent = result.limited ? 'That server is at its stream limit. Try again in a few minutes.' :
+            'This server did not return a stream for this title.';
+          reveal();
           return;
         }
         var at = recovering ? seekTo : source && !wasFailed ? video.currentTime : source ? 0 : startAt;
@@ -308,7 +347,7 @@
         if (closed) return;
         if (recovering) return true;
         if (!source) unavailable(errorText(err)); else { status.textContent = errorText(err); reveal(); }
-      }).then(function (retry) { resolving = false; if (retry) nextSource(); });
+      }).then(function (retry) { clearInterval(waiting); resolving = false; if (retry) nextSource(); });
     }
     function height(item) {
       return item.height || Number((String(item.quality || '').match(/(\d{3,4})\s*p\b/i) || [0, 0])[1]);
@@ -362,20 +401,30 @@
       if (!id) { captions.clear(); captionId = ''; delete box.dataset.caption; return; }
       var track = (stream.subtitles || []).find(function (item) { return item.id === id; });
       if (!track) return;
+      /* Phoenix's subtitle links (manifest.casa) answer a request from a page with a redirect to a 1.9 MB decoy video
+         (manifest.casa/decoy/clip.mp4), seen on the C4 on 2026-12-08; the backend (Aurora's TV-app client, or the
+         standalone app's service) receives the WebVTT text. So the backend reads the subtitle first, and the page's own
+         read is only the fallback, which refuses a redirect, a non-text answer or a file without cues. */
       function fetchText() {
         var ctl = window.AbortController ? new AbortController() : null;
         var deadline = ctl && setTimeout(function () { ctl.abort(); }, 8000);
-        return fetch(track.url, { signal: ctl && ctl.signal, credentials: 'omit' }).then(function (res) {
-          if (!res.ok || Number(res.headers.get('Content-Length')) > 2 * 1024 * 1024) throw new Error('Caption failed');
+        return fetch(track.url, { signal: ctl && ctl.signal, credentials: 'omit', redirect: 'error' }).then(function (res) {
+          var type = res.headers.get('Content-Type') || '';
+          if (!res.ok || /^(video|audio|image)\//i.test(type) ||
+              Number(res.headers.get('Content-Length')) > 2 * 1024 * 1024) throw new Error('Caption failed');
           return res.text();
-        }).then(function (text) { clearTimeout(deadline); return text; }, function (error) {
+        }).then(function (text) {
+          clearTimeout(deadline);
+          if (text.indexOf('-->') < 0) throw new Error('Caption failed');
+          return text;
+        }, function (error) {
           clearTimeout(deadline); throw error;
         });
       }
-      fetchText().catch(function () {
-        return api('subtitle', Object.assign({}, target, { server: source && source.server, track: id }))
-          .then(function (result) { return result.text; });
-      }).then(function (text) {
+      api('subtitle', Object.assign({}, target, { server: source && source.server, track: id })).then(function (result) {
+        if (!result || typeof result.text !== 'string' || result.text.indexOf('-->') < 0) throw new Error('Caption failed');
+        return result.text;
+      }).catch(fetchText).then(function (text) {
         if (!closed && request === captionRequest) return captions.set(text).then(function () {
           captionId = id; box.dataset.caption = track.language + ':' + track.label;
         });
@@ -476,6 +525,11 @@
         { label: 'Sound', value: video.muted ? 'Muted' : 'On', run: function () { video.muted = !video.muted; } }
       ];
       if (nextEpisode) items.push({ label: 'Play next episode automatically', value: autoNext ? 'On' : 'Off', run: function () { autoNext = !autoNext; } });
+      // Watch this title on watched.cx in the TV's browser (2.5.2): the same trip as "Play on watched.cx" when no server
+      // has it. The player pauses while the browser is in front; Home comes back here (main.js backFromSite).
+      if (A.openSite) items.push({ label: 'Watch on watched.cx', value: 'Opens the TV’s browser', run: function () {
+        video.pause(); onSite();
+      } });
       menu('Playback settings', items);
     }
     function switchSource(candidate) {
@@ -486,7 +540,12 @@
       openSource(candidate, previous.at, previous.paused);
     }
     function advance() { A.popLayer(layer); if (nextEpisode) nextEpisode(); }
-    function visibility() { if (document.hidden) video.pause(); }
+    function visibility() {
+      if (document.hidden) { video.pause(); return; }
+      if (!siteOpened || closed) return;
+      siteOpened = false;
+      if (failed && !resolving) { status.textContent = 'Back from watched.cx: trying Aurora’s servers again…'; resolve(); }
+    }
     video.setAttribute('playsinline', ''); video.preload = 'metadata';
     video.onerror = function () {
       if (!loading) seekTo = lastPosition;
@@ -577,15 +636,22 @@
     window.addEventListener('pointermove', updateScrub);
     window.addEventListener('pointerup', endScrub);
     window.addEventListener('pointercancel', endScrub);
-    var rewind = button('btn', '−10 s', function () { seek(-10); });
+    var rewind = button('btn pNeedsSource', '−10 s', function () { seek(-10); });
     rewind.setAttribute('aria-label', 'Rewind 10 seconds');
     actions.appendChild(rewind);
     actions.appendChild(toggle);
-    var fastForward = button('btn', '+10 s', function () { seek(10); });
+    var fastForward = button('btn pNeedsSource', '+10 s', function () { seek(10); });
     fastForward.setAttribute('aria-label', 'Fast-forward 10 seconds');
     actions.appendChild(fastForward);
     if (nextEpisode) actions.appendChild(button('btn', 'Next episode', advance));
-    actions.appendChild(button('btn', 'Restart', function () { seekPosition(0); }));
+    actions.appendChild(button('btn pNeedsSource', 'Restart', function () { seekPosition(0); }));
+    var siteButton = button('btn pSite', 'Play on watched.cx', onSite);
+    siteButton.hidden = true;
+    actions.insertBefore(siteButton, actions.firstChild);
+    var siteNote = el('div', 'pSiteNote', 'watched.cx may first ask you to confirm you are human. Do that on the page; ' +
+      'Aurora does not answer it for you. Press Home there to come back here, and Aurora tries its servers again.');
+    siteNote.hidden = true;
+    bar.insertBefore(siteNote, status.nextSibling);
     actions.appendChild(gear);
     actions.appendChild(button('btn', 'Back', function () { A.popLayer(layer); }));
     bar.appendChild(actions); box.appendChild(bar);
@@ -609,9 +675,11 @@
       }
       if (dir === 'down' && A.S.focus === timeline) { A.setFocus(toggle); return true; }
       if (actions.contains(A.S.focus)) {
-        if (dir === 'up') A.setFocus(timeline);
+        if (dir === 'up' && !box.classList.contains('pNoSource')) A.setFocus(timeline);
         else if (dir === 'left' || dir === 'right') {
           var next = dir === 'left' ? A.S.focus.previousElementSibling : A.S.focus.nextElementSibling;
+          var skip = function (node) { return node.hidden || (box.classList.contains('pNoSource') && node.classList.contains('pNeedsSource')); };
+          while (next && skip(next)) next = dir === 'left' ? next.previousElementSibling : next.nextElementSibling;
           if (next) A.setFocus(next);
         }
         return true;

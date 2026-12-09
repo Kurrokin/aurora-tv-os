@@ -29,6 +29,7 @@ const WP_DIR = path.join(BASE, 'wallpaper');
 const DEFAULTS = {
   port: 7777,
   idleSeconds: 15,
+  pausedIdleSeconds: 15,               // the screensaver this long after a title is paused (2.5.2); 0 = only idleSeconds
   screensaver: 'aurora',               // 'aurora' = Aurora fireworks (closes on any key), 'native' = LG app
   nativeScreensaverId: 'com.webos.app.screensaver',
   launcherId: 'com.aurora.launcher',
@@ -74,6 +75,98 @@ function log() {
   const args = Array.prototype.slice.call(arguments);
   console.log(new Date().toISOString(), '[aurorad]', args.join(' '));
 }
+/* Memory for the crash audit. The C4 has 2 GB and often under 100 MB available (Netflix and the inputs preloaded, the
+   PC player kept in the background); webOS then ends apps it does not need. A low moment is logged at most every 10
+   minutes, with the app in front. */
+let launcherEvents = 0, lowMemoryLoggedAt = -Infinity;
+function memAvailableMB() {
+  try {
+    const m = /MemAvailable:\s+(\d+)/.exec(fs.readFileSync('/proc/meminfo', 'utf8'));
+    return m ? Math.round(+m[1] / 1024) : -1;
+  } catch (e) { return -1; }
+}
+function swapFreeMB() {
+  try {
+    const m = /SwapFree:\s+(\d+)/.exec(fs.readFileSync('/proc/meminfo', 'utf8'));
+    return m ? Math.round(+m[1] / 1024) : -1;
+  } catch (e) { return -1; }
+}
+/* The crash of 2026-12-09 at 07:41 (TV clock; /var/spool/klog-formatter/previous_fault_kernel_logs.tar.gz): two minutes
+   after the TV tab had been switched to "Browser", the LG browser on watched.cx held about 950 MB (two chrome processes,
+   417 MB of it graphics memory), swap was full, and this kernel has vm.panic_on_oom=1: running out of memory restarts the
+   whole TV instead of ending one app. The guards (2.5.2):
+   - every watched.cx page Aurora opens (the TV tab in Browser mode, "Play on watched.cx", "Watch on watched.cx") starts in
+     a fresh browser, after the heavy apps in the background are closed to make room (openSiteTrip), and the browser is
+     closed once the viewer is back in Aurora or another app (siteTripForeground);
+   - when memory runs short (under 150 MB available, or under 250 MB with under 64 MB of swap left), heavy apps that are
+     not in front are closed: the browser, the PC player, and LG's preloaded streaming apps (they start again on demand);
+   - last resort, only for the browser in front: when memory is about to run out (under 90 MB available, or under 180 MB
+     with under 32 MB of swap left) the browser is closed and Aurora opens with a note. Without that the kernel would
+     restart the TV a moment later anyway. No other app in front is ever closed.
+   Memory is read every 2 s (/proc/meminfo); each step is logged. */
+const BROWSER = 'com.webos.app.browser';
+const HEAVY_BACKGROUND = [BROWSER, 'com.aurora.pcplayer', 'netflix', 'amazon', 'com.disney.disneyplus-prod',
+  'com.apple.appletv', 'youtube.leanback.v4', 'airplay'];
+let siteTrip = null, memoryGuardAt = -Infinity, memoryBusy = false;
+async function closeApp(id, why) {
+  const r = await luna('luna://com.webos.applicationManager/closeByAppId', { id }, 4000);
+  log('closed', id, '(' + why + '):', r.returnValue === false ? 'refused ' + (r.errorText || '') : 'ok');
+  return r.returnValue !== false;
+}
+async function runningApps() {
+  const r = await luna('luna://com.webos.applicationManager/running', {}, 3000);
+  return Array.isArray(r?.running) ? r.running.map(app => app.id).filter(Boolean) : [];
+}
+async function openSiteTrip(params) {
+  const running = await runningApps(), front = actualForeground;
+  if (running.includes(BROWSER) && front !== BROWSER) await closeApp(BROWSER, 'a fresh page for watched.cx');
+  for (const id of HEAVY_BACKGROUND) {
+    if (id !== BROWSER && running.includes(id) && id !== front) await closeApp(id, 'room for the browser on watched.cx');
+  }
+  if (running.includes(BROWSER) && front !== BROWSER) await new Promise(resolve => setTimeout(resolve, 700));
+  siteTrip = { at: Date.now(), arrived: false };
+  log('watched.cx in the browser:', params.target, '| MemAvailable', memAvailableMB() + ' MB, swap free', swapFreeMB() + ' MB');
+  return launch(BROWSER, { target: params.target });
+}
+function siteTripForeground(previous, current) {
+  if (!siteTrip) return;
+  if (current === BROWSER) { siteTrip.arrived = true; return; }
+  if (!siteTrip.arrived || previous !== BROWSER || current === CC_APP) return;
+  siteTrip = null;
+  // the viewer is back (Home to the TV submenu, or another app): the page and its video go, with their memory
+  setTimeout(() => { if (actualForeground !== BROWSER) closeApp(BROWSER, 'back from watched.cx').catch(() => {}); }, 3000);
+}
+async function memoryGuard() {
+  const mb = memAvailableMB(), swap = swapFreeMB();
+  if (mb < 0) return;
+  const short = mb < 150 || (mb < 250 && swap >= 0 && swap < 64);
+  const critical = mb < 90 || (mb < 180 && swap >= 0 && swap < 32);
+  if (short && performance.now() - lowMemoryLoggedAt >= 600000) {
+    lowMemoryLoggedAt = performance.now();
+    log('memory low:', mb + ' MB available,', swap + ' MB swap free, in front:', actualForeground || '?');
+  }
+  if (!short || (!critical && performance.now() - memoryGuardAt < 20000)) return;
+  memoryGuardAt = performance.now();
+  const running = await runningApps();
+  const front = actualForeground || await readForeground();
+  for (const id of HEAVY_BACKGROUND) {
+    if (!running.includes(id) || id === front || id === fgApp) continue;
+    await closeApp(id, 'memory short: ' + mb + ' MB available, ' + swap + ' MB swap free');
+    if (memAvailableMB() >= 250 && swapFreeMB() >= 64) return;
+  }
+  if (critical && front === BROWSER && running.includes(BROWSER)) {
+    const now = memAvailableMB(), left = swapFreeMB();
+    if (now >= 90 && !(now < 180 && left >= 0 && left < 32)) return;
+    siteTrip = null;
+    await closeApp(BROWSER, 'the TV was about to run out of memory: ' + now + ' MB available, ' + left + ' MB swap free');
+    await launch(launcherId(), { home: true, memoryNote: true });
+  }
+}
+setInterval(() => {
+  if (memoryBusy) return;
+  memoryBusy = true;
+  memoryGuard().catch(e => log('memory guard:', e.message)).finally(() => { memoryBusy = false; });
+}, 2000);
 const pixelCleaning = require('./pixel-cleaning')({ base: BASE, luna, log });
 
 /* ------------------------------------------------------------------ luna */
@@ -101,7 +194,7 @@ function toast(msg, important) {
 const SETTINGS_FILE = path.join(BASE, 'settings.json');
 const RUDY_FILE = path.join(BASE, 'rudy-theme.json');
 const SETTING_TYPES = { theme: 'string', intro: 'boolean', notifications: 'boolean', dnd: 'boolean', profiles: 'object', activeProfile: 'string',
-  fwSpeed: 'string', ccOrder: 'object', weather: 'object', idleSeconds: 'number', ccShown: 'object', ccApps: 'object', profilesOff: 'boolean',
+  fwSpeed: 'string', ccOrder: 'object', weather: 'object', idleSeconds: 'number', pausedIdleSeconds: 'number', ccShown: 'object', ccApps: 'object', profilesOff: 'boolean',
   plexLibs: 'object', tvLaunchMode: 'string', tvAppId: 'string', plexPlayer: 'string', pcTheme: 'string', pcAppearance: 'string',
   headerHidden: 'object', ccGridShown: 'object', ccGridWidths: 'object', hiddenLauncherApps: 'object', settingsOrder: 'object',
   overallTheme: 'string', inputPickerTheme: 'string', inputPickerSize: 'string', streamingTheme: 'string',
@@ -419,12 +512,73 @@ async function launchPcTitle(params) {
   return result;
 }
 
+/* Is a film open in the PC player (playing, paused or loading)? Its media state or a media pipeline with decoders says
+   so; null when the TV did not answer. */
+async function pcFilmOpen() {
+  const [media, pipelines] = await Promise.all([
+    luna('luna://com.webos.media/getForegroundAppInfo', {}, 1500),
+    luna('luna://com.webos.media/getActivePipelines', {}, 1500)
+  ]);
+  const list = Array.isArray(pipelines) ? pipelines : Array.isArray(pipelines?.pipelines) ? pipelines.pipelines : null;
+  const infos = Array.isArray(media?.foregroundAppInfo) ? media.foregroundAppInfo : null;
+  if (!list && !infos) return null;
+  const playState = item => String(item.playState || item.playbackState || item.mediaState || item.state || '').replace(/^playstate_/i, '');
+  if ((infos || []).some(item => item && (!item.appId || item.appId === PC_PLAYER) &&
+      /^(play(?:ing)?|pause[ds]?|buffering|seeking|loading|loaded|preroll|starting)$/i.test(playState(item)))) return true;
+  return (list || []).some(item => item && item.currentAppId === PC_PLAYER && item.type !== 'avconnector' &&
+    Array.isArray(item.resource) && item.resource.some(r => /^(VDEC|ADEC|MSVC|VDECPORT)/i.test(r?.resource || '')));
+}
+/* A short BACK in the PC player opened from Aurora's PC catalog. While a film is open the player gets the BACK itself,
+   so it can ask "Stop watching?" (a playing film) or leave a paused one (native/pc-controls.patch); before 2.5.0 Aurora
+   sent STOP here, which ended the film at once and the question never showed. On the player's own screens (no film
+   open) BACK comes back to Aurora's PC catalog. */
 async function returnFromPcTitle() {
+  if (await pcFilmOpen() !== false) {
+    const sent = await sendBack();
+    watchPcStop();
+    return sent;
+  }
   pcReturn = null;
-  await luna('luna://com.webos.service.networkinput/sendSpecialKey', { key: 'STOP' }, 1200);
   if (await readForeground() !== PC_PLAYER) return;
   const result = await launch(launcherId(), { view: 'plex', resumePc: true });
   if (!result.returnValue && actualForeground === PC_PLAYER) await sendBack();
+}
+/* "Stop watching?" → Stop (or BACK on a paused film) ends the film in the PC player, which then showed its own Home.
+   Since 2.5.1 Aurora watches for that after the BACK it passed on: once no film has been open for about a second while
+   the PC player is still in front, Aurora comes back on the PC submenu the film was started from, and the PC player is
+   closed a moment later, which gives its memory (about 135 MB on the C4) back to the TV. "Keep watching" keeps the film
+   open, so nothing happens; the watch ends after 30 s or when another app comes in front. */
+let pcStopWatch = null;
+function watchPcStop() {
+  if (pcStopWatch) { pcStopWatch.until = performance.now() + 30000; return; }
+  const watch = pcStopWatch = { until: performance.now() + 30000, closedSince: 0 };
+  const tick = async () => {
+    if (pcStopWatch !== watch) return;
+    if (performance.now() > watch.until || actualForeground !== PC_PLAYER) { pcStopWatch = null; return; }
+    const open = await pcFilmOpen().catch(() => null);
+    if (pcStopWatch !== watch) return;
+    if (open === false) {
+      if (!watch.closedSince) watch.closedSince = performance.now();
+      else if (performance.now() - watch.closedSince >= 900) {
+        pcStopWatch = null;
+        return leavePcPlayer('film stopped');
+      }
+    } else watch.closedSince = 0;
+    setTimeout(tick, 400);
+  };
+  setTimeout(tick, 600);
+}
+async function leavePcPlayer(reason) {
+  pcReturn = null;
+  if (await readForeground() !== PC_PLAYER) return;
+  log('PC player:', reason, '-> Aurora\'s PC submenu');
+  const result = await launch(launcherId(), { view: 'plex', resumePc: true });
+  if (!result.returnValue) { log('PC player: Aurora did not open:', result.errorText); return; }
+  setTimeout(async () => {
+    if (actualForeground === PC_PLAYER || await pcFilmOpen().catch(() => null) === true) return;
+    const closed = await luna('luna://com.webos.applicationManager/closeByAppId', { id: PC_PLAYER }, 4000);
+    log('PC player closed after the film:', closed.returnValue === false ? 'refused ' + closed.errorText : 'ok');
+  }, 2500);
 }
 
 /* Aurora runs under two ids: its own, and LG Home's while it has taken Home's place (tv/home.js). */
@@ -814,6 +968,9 @@ function updateForeground(m) {
   if (m.appId === actualForeground) return;
   const previousWindow = actualForeground;
   actualForeground = m.appId;
+  // Every change of the app in front, for the crash audit (a black screen, a jump to Home): what came in front, when.
+  log('front:', (previousWindow || '-') + ' -> ' + (actualForeground || '-'));
+  siteTripForeground(previousWindow, actualForeground);
   if (pcReturn && actualForeground && actualForeground !== CC_APP) {
     if (actualForeground === PC_PLAYER && performance.now() <= pcReturn.expires) pcReturn.arrived = true;
     else if (actualForeground !== PC_PLAYER || !pcReturn.arrived) pcReturn = null;
@@ -843,6 +1000,18 @@ function updateForeground(m) {
   }
 }
 subscribe(FOREGROUND_URI, {}, updateForeground);
+/* For the SSH reachability task (2.5.2, open): every change of the TV's connection (Wi-Fi state, address, channel,
+   internet) is logged, so a time when SSH did not answer can be matched with what the TV's network did. The C4's Wi-Fi
+   was on channel 60 (5300 MHz, a DFS channel the router must leave when it detects radar) on 2026-12-09. */
+let networkState = '';
+subscribe('luna://com.webos.service.connectionmanager/getStatus', {}, function (m) {
+  if (!m || m.returnValue === false || !m.wifi) return;
+  const wifi = m.wifi, wired = m.wired || {};
+  const state = 'wifi ' + (wifi.state || '?') + (wifi.ipAddress ? ' ' + wifi.ipAddress : '') +
+    (wifi.connectedChannel ? ' ch ' + wifi.connectedChannel : '') + ', wired ' + (wired.state || '?') +
+    ', internet ' + (m.isInternetConnectionAvailable === true ? 'yes' : m.isInternetConnectionAvailable === false ? 'no' : '?');
+  if (state !== networkState) { networkState = state; log('network:', state); }
+});
 async function readForeground() {
   const revision = foregroundRevision;
   const result = await luna(FOREGROUND_URI, {}, 3000);
@@ -875,6 +1044,33 @@ function idleDue(app) {
   return canAutoScreensave(app) && app !== failedSaverApp && !ssActive && !ssStarting && !fwApp && !panelRequest && !isPictureOff(tvPower) &&
     idleSecs() > 0 && performance.now() - lastInput >= idleSecs() * 1000;
 }
+/* Paused media (2.5.2): 15 s after a pause (the pause is a key press, so it restarts the idle time), the screensaver
+   covers the paused title in any app, the TV submenu's player and the PC player included, also when the general idle
+   time is longer (60 s on the C4). The TV's media report is asked at most every 4 s while waiting, and seeing playback
+   restarts the wait. pausedIdleSeconds in settings.json or config.json changes the 15 s; 0 turns it off. */
+function pausedSecs() {
+  const s = settings.pausedIdleSeconds ?? cfg.pausedIdleSeconds;
+  return typeof s === 'number' && s >= 0 && s <= 7200 ? s : 15;
+}
+let pausedCheckAt = -Infinity;
+function pausedDue(app) {
+  return canAutoScreensave(app) && app !== failedSaverApp && !ssActive && !ssStarting && !fwApp && !panelRequest && !isPictureOff(tvPower) &&
+    idleSecs() > 0 && pausedSecs() > 0 && performance.now() - lastInput >= pausedSecs() * 1000 &&
+    performance.now() - pausedCheckAt >= 4000;
+}
+// true when it acted (the screensaver started, or playback was seen and the wait restarted)
+async function pausedScreensaver(expected) {
+  pausedCheckAt = performance.now();
+  const revision = idleRevision;
+  const [power, media] = await Promise.all([luna(POWER_URI, {}, 3000), luna('luna://com.webos.media/getForegroundAppInfo', {}, 3000)]);
+  if (idleRevision !== revision || actualForeground !== expected) return true;
+  if (mediaIdle.mediaActive(media)) { resetIdle(); return true; }
+  if (!power || power.returnValue !== true || power.state !== 'Active' || !mediaIdle.mediaPaused(media, expected)) return false;
+  if (await readForeground() !== expected || idleRevision !== revision || fwApp || ssStarting) return true;
+  log('paused ' + pausedSecs() + 's in ' + expected + ' -> screensaver');
+  await startScreensaver(true);
+  return true;
+}
 setInterval(async function () {
   if (idleBusy) return;
   idleBusy = true;
@@ -887,6 +1083,7 @@ setInterval(async function () {
       return;
     }
     const expected = actualForeground;
+    if (pausedDue(expected) && await pausedScreensaver(expected)) return;
     if (!idleDue(expected)) return;
     const revision = idleRevision;
     const stillIdle = () => idleRevision === revision && actualForeground === expected && idleDue(expected);
@@ -1088,6 +1285,12 @@ function saveInput(change) {
 
 /* ---------------------------------------------------------- bing wallpaper */
 // A packaged local image is available before the daemon or network answers a cold page load.
+/* The wallpaper stays a 4K file (the gallery keeps only 4K pictures), but the launcher's page is 1920x1080: Home is
+   served a 1920x1080 copy made with the preview (wallpaper.py), a quarter of the decoding work and memory. ?full=1
+   gives the 4K file. A picture without its copy yet is served in 4K. */
+function screenCopy(file) {
+  return /\.uhd\.jpg$/.test(file || '') ? file.replace(/\.uhd\.jpg$/, '.screen.jpg') : '';
+}
 async function publishWallpaper(meta) {
   const dirs = [path.join(BASE, 'home-app'), '/media/developer/apps/usr/palm/applications/com.aurora.launcher'];
   const startupDir = path.join(BASE, 'startup-wallpaper');
@@ -1115,11 +1318,12 @@ async function publishWallpaper(meta) {
   }
   const previewFile = path.join(WP_DIR, meta.date + '.preview.jpg');
   const splashFile = path.join(WP_DIR, meta.date + '.splash.png');
+  const screenFile = screenCopy(meta.file);
   let preview;
   try {
-    if (!fs.existsSync(previewFile) || !fs.existsSync(splashFile)) {
+    if (!fs.existsSync(previewFile) || !fs.existsSync(splashFile) || (screenFile && !fs.existsSync(screenFile))) {
       await new Promise((resolve, reject) => cp.execFile('python3',
-        [path.join(BASE, 'wallpaper.py'), meta.file, previewFile, splashFile],
+        [path.join(BASE, 'wallpaper.py'), meta.file, previewFile, splashFile].concat(screenFile ? [screenFile] : []),
         { timeout: 30000 }, err => err ? reject(err) : resolve()));
     }
     preview = await fs.promises.readFile(previewFile);
@@ -1218,7 +1422,7 @@ const checkPlexRoute = require('./plex-route')(() => {
   try { return fs.readFileSync(plexRouteFile, 'utf8'); } catch (err) { if (err.code === 'ENOENT') return ''; throw err; }
 }, args => new Promise(resolve => {
   cp.execFile('ip', args, { timeout: 2500 }, (err, stdout) => resolve(err ? null : stdout));
-}), log);
+}), log, () => plex && plex._state().server && plex._state().server.lan);
 if (fs.existsSync(plexRouteFile)) {
   checkPlexRoute();
   setInterval(checkPlexRoute, 30000);
@@ -1447,6 +1651,7 @@ const server = http.createServer(async function (req, res) {
         if (b.returnToPc === true) return send(res, 200, await launchPcTitle(b.params));
         pcReturn = null;
       }
+      if (b.id === BROWSER && /^https:\/\/watched\.cx\//.test(b.params?.target || '')) return send(res, 200, await openSiteTrip(b.params));
       return send(res, 200, await launch(b.id, b.params));
     }
     if (u.pathname === '/icon') {
@@ -1607,7 +1812,9 @@ const server = http.createServer(async function (req, res) {
     }
     if (u.pathname === '/wallpaper.jpg') {
       const file = wallpapers.file(u.searchParams.get('id'));
-      return file ? sendFile(res, file) : send(res, 404, { error: 'Wallpaper not found' });
+      if (!file) return send(res, 404, { error: 'Wallpaper not found' });
+      const screen = u.searchParams.get('full') === '1' ? '' : screenCopy(file);
+      return sendFile(res, screen && fs.existsSync(screen) ? screen : file);
     }
     // The app window reports when its own fireworks open and close.
     if (u.pathname === '/screensaver' && req.method === 'POST') {
@@ -1635,6 +1842,14 @@ const server = http.createServer(async function (req, res) {
         const r = await luna('luna://com.webos.service.tvpower/power/reboot', { reason: 'remoteKey' }, 8000);
         if (r.returnValue === false) { log('tvpower reboot refused:', r.errorText, '- using reboot'); cp.execFile('/usr/sbin/reboot', [], function () {}); }
       }, 1500);
+      return send(res, 200, { ok: true });
+    }
+    // The launcher's own report for the crash audit: each start of its page (a fresh start after the TV or WebAppMgr
+    // ended it shows here) and script errors, with the memory the TV had left at that moment.
+    if (u.pathname === '/launcher-event' && req.method === 'POST') {
+      const b = await readBody(req) || {};
+      const clean = value => String(value == null ? '' : value).replace(/[\r\n\t]+/g, ' ').slice(0, 300);
+      if (launcherEvents++ < 200) log('launcher', clean(b.event), clean(b.detail), '| MemAvailable', memAvailableMB() + ' MB');
       return send(res, 200, { ok: true });
     }
     if (u.pathname === '/home') return send(res, 200, {
@@ -1675,7 +1890,7 @@ const server = http.createServer(async function (req, res) {
     if (m) {
       const fn = COMMANDS[m[1]];
       if (!fn) return send(res, 404, { error: 'unknown command', commands: Object.keys(COMMANDS) });
-      if (m[1] !== 'activity' && m[1] !== 'back') log('cmd', m[1]);
+      if (m[1] !== 'activity' && m[1] !== 'back' && m[1] !== 'media-active') log('cmd', m[1]);   // media-active: every 3 s
       // Every remote button closes the fireworks, including those the hook keeps for itself (it delivers them only to us).
       // The button that just opened them is ignored for a moment, and the screensaver buttons decide for themselves.
       // Not BACK: the BACK sent on its release closes them in the launcher itself.
@@ -1747,6 +1962,39 @@ server.listen(cfg.port, '127.0.0.1', function () { log('listening on 127.0.0.1:'
       if (left > 1) confirmFront(activity, left - 1);
     }, 2000);
   }
+  /* Cold start (2.5.0). webOS puts the last input on screen about 13 s after a cold start, but Homebrew, and with it this
+     daemon, only starts about 50 s in: on the C4 Aurora came to the front 62 s after power-on. The activity manager is
+     up at about 38 s and restores persisted activities, so aurorad keeps one that launches Aurora at the next cold start:
+     it fires while the boot is not finished (boot-done is set at about 67 s on the C4; a wake from standby keeps it set,
+     so the activity does not fire then). A fired activity is gone; it is armed again once the TV has finished starting
+     and every time the TV goes to standby. Activities are found by id (state.json): each luna-send is another creator. */
+  let arming = null;
+  function armBootLaunch() {
+    if (arming) return arming;
+    arming = (async () => {
+      const status = await luna('luna://com.webos.bootManager/getBootStatus', {}, 3000);
+      // Created during a boot it would fire at once.
+      if (!status || !status.signals || status.signals['boot-done'] !== true) return;
+      if (Number.isSafeInteger(state.bootActivity)) {
+        await luna('luna://com.webos.service.activitymanager/cancel', { activityId: state.bootActivity }, 3000);
+        delete state.bootActivity; saveState();
+      }
+      if (!cfg.launchLauncherOnBoot || settings.startOnLauncher === false) return;
+      const created = await luna('luna://com.webos.service.activitymanager/create', { activity: {
+        name: 'com.aurora.launcher.boot', description: 'Open Aurora early at a cold start',
+        type: { foreground: true, persist: true },
+        trigger: { method: 'luna://com.webos.bootManager/getBootStatus', params: { subscribe: true },
+          where: { prop: ['signals', 'boot-done'], op: '=', val: false } },
+        callback: { method: 'luna://com.webos.applicationManager/launch',
+          params: { id: launcherId(), params: { home: true, coldStart: true }, keepAlive: true } }
+      }, start: true, replace: true }, 4000);
+      if (created && created.returnValue === true && Number.isSafeInteger(created.activityId)) {
+        state.bootActivity = created.activityId; saveState();
+      } else log('cold start launch not armed:', created && created.errorText);
+    })().catch(err => log('cold start launch:', err.message)).then(() => { arming = null; });
+    return arming;
+  }
+  setTimeout(armBootLaunch, coldPending ? 120000 : 5000);
   function updatePower(reply) {
     pixelCleaning.observe(reply);
     if (typeof reply.state !== 'string' || reply.state === tvPower) return;
@@ -1756,6 +2004,7 @@ server.listen(cfg.port, '127.0.0.1', function () { log('listening on 127.0.0.1:'
     noteActivity(false);
     clearTimeout(wakeTimer);
     checkSsh();
+    if (before === 'Active' && tvPower !== 'Active') armBootLaunch();
     if (tvPower !== 'Active') return;
     checkPlexRoute();
     wallpapers.checkDaily().catch(err => log('daily wallpaper:', err.message));

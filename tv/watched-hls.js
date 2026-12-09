@@ -1,7 +1,9 @@
 'use strict';
 
-// Watched's box providers: m., eu., east., west. and iris.voltality.xyz, and the m.brightside.rest mirror.
-const BOX_HOST = /^(?:[a-z\d](?:[a-z\d-]{0,38}[a-z\d])?\.)?(?:voltality\.xyz|brightside\.rest)$/i;
+// Watched's box providers: m., eu., east., west., streamed. and iris. on voltality.xyz or brightside.rest (the site
+// rewrites every box to brightside.rest since December 2026), and clubpenguin.quest, where the site reaches Raf's
+// regional boxes (/eu/g, /east/g, /west/g).
+const BOX_HOST = /^(?:(?:[a-z\d](?:[a-z\d-]{0,38}[a-z\d])?\.)?(?:voltality\.xyz|brightside\.rest)|clubpenguin\.quest)$/i;
 function boxHost(hostname) { return typeof hostname === 'string' && BOX_HOST.test(hostname); }
 const LIMIT = 128 * 1024;
 

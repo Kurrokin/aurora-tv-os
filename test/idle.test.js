@@ -78,3 +78,21 @@ test('idle application browsing needs two empty snapshots and resets on foregrou
   now = 10000;
   assert.equal(confirm(empty, [], 'netflix', 2), true);
 });
+
+test('a paused title in the app in front gets the shorter screensaver delay; playback anywhere does not', () => {
+  const { mediaPaused, mediaActive } = mediaIdle;
+  const report = items => ({ returnValue: true, foregroundAppInfo: items });
+  assert.strictEqual(mediaPaused(report([{ appId: 'youtube.leanback.v4', playState: 'paused', mediaId: 'a' }]), 'youtube.leanback.v4'), true);
+  assert.strictEqual(mediaPaused(report([{ appId: 'com.aurora.pcplayer', playState: 'playstate_paused' }]), 'com.aurora.pcplayer'), true);
+  assert.strictEqual(mediaPaused(report([{ appId: 'com.aurora.launcher', playing: false }]), 'com.aurora.launcher'), true);
+  // another app's paused media, playback anywhere, an ended title, no media, an input or a failed reply: no
+  assert.strictEqual(mediaPaused(report([{ appId: 'netflix', playState: 'paused' }]), 'youtube.leanback.v4'), false);
+  assert.strictEqual(mediaPaused(report([{ appId: 'youtube.leanback.v4', playState: 'paused' },
+    { appId: 'youtube.leanback.v4', playState: 'playing' }]), 'youtube.leanback.v4'), false);
+  assert.strictEqual(mediaPaused(report([{ appId: 'youtube.leanback.v4', playState: 'ended' }]), 'youtube.leanback.v4'), false);
+  assert.strictEqual(mediaPaused(report([]), 'youtube.leanback.v4'), false);
+  assert.strictEqual(mediaPaused(report([{ appId: 'com.webos.app.hdmi3', playState: 'paused' }]), 'com.webos.app.hdmi3'), false);
+  assert.strictEqual(mediaPaused({ returnValue: false }, 'youtube.leanback.v4'), false);
+  assert.strictEqual(mediaActive(report([{ appId: 'netflix', playState: 'buffering' }])), true);
+  assert.strictEqual(mediaActive(report([{ appId: 'netflix', playState: 'paused' }])), false);
+});

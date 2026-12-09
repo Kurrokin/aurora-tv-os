@@ -163,7 +163,7 @@ module.exports = function createWallpapers(options) {
   }
   function deleteFiles(item) {
     if (!ID.test(item.id)) return;
-    for (const suffix of ['.uhd.jpg', '.preview.jpg', '.splash.png']) {
+    for (const suffix of ['.uhd.jpg', '.screen.jpg', '.preview.jpg', '.splash.png']) {
       try { fs.unlinkSync(path.join(dir, item.id + suffix)); }
       catch (err) { if (err.code !== 'ENOENT') log('wallpaper cleanup:', err.message); }
     }
@@ -176,7 +176,7 @@ module.exports = function createWallpapers(options) {
     return evicted;
   }
   function current() {
-    return meta ? { id: meta.date, url: '/wallpaper.jpg?id=' + encodeURIComponent(meta.date),
+    return meta ? { id: meta.date, url: '/wallpaper.jpg?size=screen&id=' + encodeURIComponent(meta.date),
       title: meta.title, copyright: meta.copyright } : { id: '', url: '', pending: !explicitlyEmpty };
   }
   function snapshot() {
