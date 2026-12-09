@@ -24,6 +24,9 @@ Native PC player integration uses the complete pinned upstream client with a sep
 Its final settings-isolation build and remaining hardware checks are tracked explicitly in [TASKS.md](TASKS.md).
 The private GitHub updater is implemented; its TV credential setup is deferred at the owner's request.
 
+Aurora **2.5.2** (2026-12-09) stops the TV running out of memory from the watched.cx browser (a memory guard and trips that close
+the browser first), screens after 15 seconds of a paused title, and adds **Watch on watched.cx** to the TV submenu's playback settings.
+Aurora **2.5.1** keeps the screen in place under the screensaver and fixes Quick Settings and PC Stop (2.5.1 notes in ARCHITECTURE.md).
 Aurora **2.1.1** requests bilingual anime streams and prefers sources with both Japanese and English. The TV tab
 relays HLS playlists, segments and keys for the LG native player and can reopen the selected audio rendition at the current
 position. Pointer seeking survives native range controls releasing capture, and skip requests recover from stale native seek acknowledgements.
@@ -119,7 +122,10 @@ To run it by hand: `sh /var/lib/webosbrew/init.d/aurora --inputhook` over SSH. I
 App switches, input changes and TV wake restart the countdown. Change the delay in **Aurora settings → Screensaver → Screensaver
 starts after** or in the Fireworks panel. Automatic fireworks skip HDMI and other live inputs. In other apps, the TV
 requires explicit idle playback state and confirms the foreground before the saver appears. Remote activity dismisses
-the overlay. **Screen off** blanks the panel once, and Home restores the picture if the TV still reports Screen Off.
+the overlay. The saver keeps the screen you are on: the TV submenu, the PC submenu and a title stay in place under it (2.5.1). **Screen off** blanks the panel once, and Home restores the picture if the TV still reports Screen Off.
+**Paused media (2.5.2).** When the app in front has paused its media and nothing plays, the saver starts **15 seconds** after the last key
+press, in every app (the TV submenu's player, the PC player, YouTube). `pausedIdleSeconds` in `settings.json` or `tv/config.json` sets
+it; 0 turns it off.
 Choose **0 fireworks · black screen** in the Fireworks panel for a static black screen. The default shows one firework at a time.
 Tap **Fireworks** in Quick Settings or press the dedicated Movies button to toggle it. Hold the Quick Settings shortcut to choose its speed.
 LG's own clock screensaver is switched off by aurorad
@@ -170,6 +176,7 @@ Fireworks, Wallpaper (OK picks a random wallpaper), Eco, Launcher settings, Game
 **Aurora settings → Quick Settings → Quick settings buttons**, including the optional **Do Not Disturb** shortcut. Hold OK on a button to Move or Remove it.
 Screen off and profiles are in the header. Press Screen off to turn off the panel. Hold it to open the restart confirmation.
 **Launcher settings** opens in the overlay when Quick Settings is over another app or input.
+Quick Settings also opens over the TV submenu and over a playing title (2.5.1). BACK or the Settings button closes only the drawer.
 
 **Sleep** schedules a full TV shutdown. Open the picker and choose **Cancel sleep timer**, or hold OK on the Sleep
 tile and choose the same action from its menu. The picker also offers **Turn TV off now**. With a remote, press Right
@@ -211,7 +218,7 @@ It downloads image files from Bing when selected and verifies a minimum resoluti
 
 Use **All**, **Nature**, **Animals**, **City**, **Others**, or the **★** favorites filter. Hold OK on a wallpaper to mark it
 as a favorite or remove it from the library. Removed images stay out after a refresh. At the 150-item limit Aurora clears
-the oldest eligible entries and their cached images, preserving favorites and the wallpaper on screen.
+the oldest eligible entries and their cached images, preserving favorites and the wallpaper on screen. Each picture also gets a 1920x1080 copy for Home (2.5.1); the gallery keeps 4K.
 
 **Rotation** saves its interval, category, and sequential or random order. Intervals range from one minute to one day.
 The timer runs on the TV independently of the launcher screen.
@@ -223,7 +230,9 @@ and press OK to save. **Home & header → Header tabs** shows or hides PC, TV, A
 ### PC (Plex) tab
 Select **PC** in the header or in Quick Settings to open PlxNative. The native app provides Plex sign-in, libraries,
 profiles, search, watchlist and hardware-decoded playback. **Launcher settings → PC → PC appearance** can restore the
-saved Aurora PC theme for browsing libraries. Back from a title selected there returns to the PC catalog. The
+saved Aurora PC theme for browsing libraries. The saved PC theme sets only the layout; its colours and glass follow the
+launcher's theme (Aurora layout: neutral dark; Glass layout: the dock's glass). Back from a title selected there returns to
+the PC catalog. The
 catalog's **Settings** item guides you to PlxNative's gear. The native release exposes direct launch links for titles.
 [PlxNative launch links](https://github.com/plxnative/plx-native/blob/v0.10.1/docs/launch-links.md)
 
@@ -237,10 +246,15 @@ Aurora refreshes this saved route as the TV reconnects. Use PlxNative for playba
 
 **Resume (2.3.0, not yet checked on the TV).** Opening the PC player again should resume a film where you stopped. Aurora sends
 the resume setting with each launch that names no title, so the TV does not replay an older launch.
-**Stop question and Green (pending install).** In the Aurora build of the PC player, Back during playback asks **Stop watching?**
-with **Keep watching** (selected) and **Stop**. **Stop** and a paused film leave at once. **Green** closes an open player menu;
-otherwise it shows or hides the playback bar, and it never leaves the film. These are in the native build that is still being
-built and is not installed on the TV yet.
+**Back during a film (2.5.0, checked on the C4 in 2.5.1).** With the themed PC catalog, Back while a film is open goes to the player,
+which asks **Stop watching?** while it plays; a paused film leaves. Before 2.5.0 aurorad ended the film at once. On the player's
+own screens Back returns to the PC catalog.
+
+**Stop question and Green (installed, not yet checked with the owner).** In the Aurora build of the PC player (installed on the
+C4, `plxnative` SHA-256 `8b3b38c2…`), Back during playback asks **Stop watching?** with **Keep watching** (selected) and **Stop**.
+**Stop** and a paused film leave at once. After Stop (or Back on a paused film) Aurora opens its PC submenu, the one the film came
+from, and closes the player (2.5.1). **Green** closes an open player menu; otherwise it shows or hides the playback bar, and it
+never leaves the film.
 
 ### Watched and the TV tab
 
@@ -257,6 +271,24 @@ titles and poster rows with the remote. The catalog and player option lists hide
 Wheel input eases to its destination, and Up and Down move between poster rows. In a shelf, pressing Right past the last poster
 focuses **View all**. The layout respects the system’s reduced-motion preference.
 The webOS port supports on-demand movies and series. Account sync and live TV are outside this release.
+
+**TV submenu (2.5.0).** **Refresh** reads every catalog, title and season again, then the library, and looks for new episodes;
+the rail shows "Refreshing…" until it is done. **Hold OK** (or hold the pointer) on any title card, including Continue watching,
+adds the title to the Watchlist or takes it off; a note says which, and saved titles show a bookmark. If none of Aurora's servers
+has an episode, the player says so and offers **Play on watched.cx**, which opens that episode in the TV's web browser. Some
+anime episodes cannot play through Aurora yet: Watched's anime providers do not carry them, or Watched's own player has them behind
+its browser check. The player's note says watched.cx may first ask to confirm a human; Aurora does not answer it. Press Home in the
+browser (BACK stays in the browser): within 30 minutes Aurora returns to the same submenu and player, which asks again (2.5.1).
+Details: [docs/verification/2.5.0.md](docs/verification/2.5.0.md).
+
+**Watch on watched.cx (2.5.2).** The TV submenu player's Playback settings (⚙) end with **Watch on watched.cx**. It pauses the
+film and opens the title's page in the TV's browser; Home brings back the same player.
+
+**Browser trips and memory (2.5.2).** Every watched.cx page Aurora opens (the TV tab in Browser mode, "Play on watched.cx", "Watch on
+watched.cx") starts a fresh browser, closes heavy background apps first, and closes the browser 3 s after you leave it. A memory guard
+checks the TV every 2 s. When the TV is about to run out of memory with the browser in front, it closes the browser and opens Aurora
+with a note. The 2.5.2 crash was the kernel running out of memory with the browser at about 950 MB. Watched in Aurora (the TV submenu)
+uses far less memory than the browser; the TV tab's Browser mode is the heavy one. Details: [docs/verification/2.5.2.md](docs/verification/2.5.2.md).
 
 **Layout (2.3.0).** The TV submenu follows Watched's TV site. A left rail holds **Home**, **Search**, **Movies**, **Shows**,
 **Anime**, **Watchlist**, **Refresh** and **Back**; it widens with labels when focused. The spotlight at the top shows the
@@ -307,9 +339,18 @@ Both need your own free TMDB key: see `tv/TMDB_KEY.txt`. The key stays on your P
 This product uses the TMDB API but is not endorsed or certified by TMDB. Where-to-watch data comes from JustWatch.
 
 ## Troubleshooting
-* Backend log: `ssh root@10.0.0.6 tail -f /tmp/aurorad.log`
+* Backend log: `ssh root@10.0.0.6 tail -f /tmp/aurorad.log`. For a black screen or a jump to Home, look for `front: a -> b` (each app
+  change), `launcher error` or `rejection`, and `memory low` (2.5.1). For 2.5.2 also look for `network:` (Wi-Fi and internet
+  changes), `watched.cx in the browser: ... | MemAvailable ...`, `closed <app> (<why>)`, `paused 15s in <app> -> screensaver`, and
+  `memory low: ... MB swap free`.
+* TV turned off or restarted by itself: the kernel's last fault log is in `/var/spool/klog-formatter/previous_fault_kernel_logs.tar.gz`.
+  The 2.5.2 crash was out of memory (`vm.panic_on_oom=1`) while the LG browser was on watched.cx.
+* SSH not answering while the TV is on Wi-Fi: open item (2.5.2, `docs/verification/2.5.2.md` section 4). Check `network:` in the log.
 * Test a button action: `ssh root@10.0.0.6 /media/developer/aurora/tvctl.sh eco`
 * After changing `app/`, run `sh build.sh` in Git Bash (it builds both packages), then `.\deploy.ps1`. Deploying never changes what is
   on screen: if an input or app is in front, Aurora is reloaded in the background.
+* Slow start: a real restart of the LG C4 showed Aurora at 41.9 s (2.5.1; it was 62.3 s before 2.5.0). webOS shows its first app at
+  13 s, so under 10 s is not reachable with the files available. The measured boot log is in `docs/verification/2.5.1.md`
+  (section 7) and `docs/verification/2.5.0.md`.
 * BACK stopped working: `ssh root@10.0.0.6 /media/developer/aurora/tvctl.sh back` should print nothing; check `/tmp/aurorad.log` for
   `could not send BACK`. Removing "412" from `tv/keybinds.json` and deploying hands BACK back to webOS.

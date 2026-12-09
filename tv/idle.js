@@ -87,7 +87,26 @@ function emptyConfirmation(clock = () => performance.now()) {
   };
 }
 
+/* Paused media in the app in front (2.5.2): the TV's own media report names the app and says "paused" (or playing:
+   false), and nothing anywhere says playing. Used for the shorter screensaver delay after a pause (aurorad
+   pausedIdleSeconds, 15 s). The pipelines are not asked: a paused player keeps its decoders, which made mediaIdle() see
+   playback, so a paused title (the PC player, an app, the TV submenu's player) never got the screensaver. */
+const paused = /^pause[ds]?$/i;
+function mediaPaused(media, foreground) {
+  if (!foreground || isInput(foreground) || !media || media.returnValue !== true || !Array.isArray(media.foregroundAppInfo)) return false;
+  const list = media.foregroundAppInfo.filter(Boolean);
+  if (list.some(item => item.playing === true || active.test(playbackState(item)))) return false;
+  return list.some(item => (!item.appId || item.appId === foreground) &&
+    (paused.test(playbackState(item)) || (item.playing === false && !playbackState(item))));
+}
+function mediaActive(media) {
+  return !!media && media.returnValue === true && Array.isArray(media.foregroundAppInfo) &&
+    media.foregroundAppInfo.some(item => item && (item.playing === true || active.test(playbackState(item))));
+}
+
 module.exports = mediaIdle;
+module.exports.mediaPaused = mediaPaused;
+module.exports.mediaActive = mediaActive;
 module.exports.isInput = isInput;
 module.exports.readyToStart = readyToStart;
 module.exports.emptyConfirmation = emptyConfirmation;

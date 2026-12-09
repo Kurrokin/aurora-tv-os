@@ -3,11 +3,21 @@ const { isIPv4 } = require('net');
 
 // Keep the installer-configured route attached to the interface that can reach its gateway.
 // The TV may move between Ethernet and Wi-Fi without rebooting.
-module.exports = function createPlexRoute(readConfig, ip, log) {
-  let checking = null;
+// The server's address can change too (DHCP): on the C4 the PC moved from 10.0.0.4 to 10.0.0.5 and the PC player fell back
+// to Plex's relay, where a film stops after it starts. serverHost() gives the server's current home address (from Plex);
+// when it is on the gateway's network, the route follows it (2.5.0).
+function sameNetwork(a, b) { return a.split('.').slice(0, 3).join('.') === b.split('.').slice(0, 3).join('.'); }
+module.exports = function createPlexRoute(readConfig, ip, log, serverHost) {
+  let checking = null, followed = '';
   async function ensure() {
-    const [host, gateway, extra] = readConfig().trim().split(/\s+/);
+    let [host, gateway, extra] = readConfig().trim().split(/\s+/);
     if (!isIPv4(host) || !isIPv4(gateway) || extra) return false;
+    const moved = serverHost ? String(serverHost() || '') : '';
+    if (isIPv4(moved) && moved !== host && moved !== gateway && sameNetwork(moved, gateway)) {
+      if (followed !== moved) log('Plex server is at ' + moved + ' now (configured ' + host + '): the route follows it');
+      followed = moved;
+      host = moved;
+    }
 
     const defaults = await ip(['-4', 'route', 'show', 'default']);
     if (defaults === null) return false;

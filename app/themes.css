@@ -3,6 +3,8 @@
 /* ---------- layers ---------- */
 #layers { position: absolute; inset: 0; z-index: 18; pointer-events: none; }
 #layers > * { pointer-events: auto; }
+/* Quick Settings opened over a screen (main.js syncCcStack): that screen stays, under the drawer (#cc is z-index 15). */
+body.ccOver #layers { z-index: 14; }
 .panel, .full, .backdrop, .shelf { position: absolute; }
 .panel h3, .dialog h3, .shelf h3, .search h3 { font-size: 24px; font-weight: 500; margin-bottom: 16px; }
 .help { margin-top: 14px; font-size: 15px; opacity: .65; text-align: center; min-height: 18px; }
@@ -209,6 +211,8 @@ body[data-theme="glass"] #appGrid .face { border-radius: 24px; }
 body[data-theme="glass"] #appGrid .label { opacity: 0; }
 body[data-theme="glass"] #appGrid .focus .label { opacity: 1; }
 body[data-theme="glass"] #viewWalls .gridWrap { top: 208px; }
+/* a scrolling list inside a panel keeps the panel's own insets (the rule above is for the full-screen grids) */
+body[data-theme="glass"] .panel:not(.inputPicker) > .gridWrap.panelWrap { top: 84px; bottom: 60px; left: 22px; right: 22px; }
 
 /* ============================================================ motion: transform + opacity only (composited, no layout) */
 .view.enter { animation: viewIn .2s var(--ease-in) both; }
@@ -423,6 +427,8 @@ body.bakedGlass #layers .inputPicker.liquidMaterial {
   background-size: 100% 100%, 100% 100%, 1920px 1080px; background-repeat: no-repeat;
 }
 html.overlay body[data-theme="glass"]:not(.bakedGlass) #cc { background: linear-gradient(var(--glass-color), var(--glass-color)), var(--liquid-plain) !important; }
+/* Over the TV submenu or another full screen the wallpaper is not behind the drawer: the plain glass material instead. */
+body.ccOver[data-theme="glass"] #cc { background: linear-gradient(var(--glass-color), var(--glass-color)), var(--liquid-plain) !important; }
 /* Fullscreen screens (settings, recents) lie on the blurred wallpaper under a neutral scrim. */
 body[data-theme="glass"] #layers > .full:not(.streamSurface):not(.cinemaMode):not(.plexPlayer),
 body[data-settings-glass="on"] #layers > .settings.full {

@@ -385,7 +385,8 @@
   function ssLabel(s) { var t = SS_TIMES.filter(function (x) { return x[0] === s; })[0]; return t ? t[1] : s + ' s'; }
   function ssHelp() {
     var s = ssSeconds();
-    return (s ? 'Starts after ' + ssLabel(s) + ' with no media playing. HDMI is excluded. ' : 'Never starts by itself. ') + 'The Movies button starts and stops it.';
+    return (s ? 'Starts after ' + ssLabel(s) + ' with no media playing, and 15 seconds after a title is paused (in any app, ' +
+      'the TV submenu and the PC player). HDMI is excluded. ' : 'Never starts by itself. ') + 'The Movies button starts and stops it.';
   }
   function ssTimePanel(after) {
     var p = listPanel('Screensaver starts after'), L, cur = ssSeconds();
@@ -1244,7 +1245,7 @@
         }],
         ['TV settings', '›', function () { A.launchFirst(['com.palm.app.settings'], 'Settings'); }],
         ['Update launcher', '›', launcherUpdate],
-        ['Aurora version', '2.4.1', function () { A.toast('Aurora 2.4.1'); }]
+        ['Aurora version', '2.5.2', function () { A.toast('Aurora 2.5.2'); }]
       ]; }
     };
     function category(id) {

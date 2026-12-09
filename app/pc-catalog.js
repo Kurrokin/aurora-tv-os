@@ -140,7 +140,7 @@
     var request = ++revision;
     selected = section; count = 0; total = 0; loading = false; lastTitle = null;
     view.textContent = '';
-    var rail = el('nav', 'pills pcLibraries'), wrapper = el('div', 'gridWrap pcPosters');
+    var rail = el('nav', 'pills pcLibraries viewGlass'), wrapper = el('div', 'gridWrap pcPosters');
     sections.forEach(function (entry) {
       rail.appendChild(button('pillBtn' + (entry.key === selected ? ' on' : ''), entry.title, function () { select(entry.key); }));
     });
@@ -149,6 +149,7 @@
     more = button('btn pcMore', 'Loading…', function () { page(request); });
     list.appendChild(more); wrapper.appendChild(list);
     view.appendChild(rail); view.appendChild(wrapper);
+    if (A.placeGlass) A.placeGlass();             // the rail's glass lines up with the wallpaper (pc-appearance.css)
     focus(rail.querySelector('.on')); page(request);
   }
   function open() {
