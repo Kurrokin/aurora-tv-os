@@ -210,11 +210,26 @@
   }
 
   /* ------------------------------------------------------------ on-screen keyboard (English) */
+  // Caps (2.5.3): a toggle for capital letters (picture preset names, search); the letter keys show the case they type.
   function keyboard(onKey) {
-    var kb = el('div', 'keyboard');
+    var kb = el('div', 'keyboard'), caps = false, letters = [];
     ['abcdefghijklm', 'nopqrstuvwxyz', '1234567890'].forEach(function (chars, r) {
       var row = el('div', 'kbRow');
-      chars.split('').forEach(function (c) { row.appendChild(button('key', c, function () { onKey(c); })); });
+      chars.split('').forEach(function (c) {
+        var key = button('key', c, function () { onKey(caps && /[a-z]/.test(c) ? c.toUpperCase() : c); });
+        if (/[a-z]/.test(c)) letters.push([key, c]);
+        row.appendChild(key);
+      });
+      if (r === 1) {
+        var capsKey = button('key wide capsKey', 'Caps', function () {
+          caps = !caps;
+          capsKey.classList.toggle('on', caps);
+          capsKey.setAttribute('aria-pressed', caps ? 'true' : 'false');
+          letters.forEach(function (item) { item[0].textContent = caps ? item[1].toUpperCase() : item[1]; });
+        });
+        capsKey.setAttribute('aria-pressed', 'false');
+        row.appendChild(capsKey);
+      }
       if (r === 2) {
         row.appendChild(button('key wide', 'space', function () { onKey(' '); }));
         row.appendChild(button('key', '⌫', function () { onKey('\b'); }));
@@ -1000,6 +1015,24 @@
       A.api('/reboot', {}).then(function () { A.toast('Restarting the TV…'); }).catch(A.needBackend);
     });
   }
+  /* 2.5.3: a report for fixing bugs (aurorad /report, tv/report.js). The repository is public, so the report is cleaned on the
+     TV before it leaves. Without a GitHub token on the TV it is kept there and filed from the PC (deploy.ps1). */
+  function sendReport() {
+    confirmBox('Send a report to GitHub?', 'Send', function () {
+      A.toast('Preparing the report…');
+      A.api('/report', { kind: 'report' }, 40000).then(function (r) {
+        A.toast(r.sent ? 'Report sent to GitHub' + (r.number ? ' (issue #' + r.number + ')' : '') :
+          'Report kept on the TV; it goes to GitHub with the next deploy from the PC');
+      }).catch(function () { A.toast('Could not make the report'); });
+    }, 'The repository is public. The report holds Aurora\'s version, the TV\'s memory, the app in front and the recent ' +
+      'log, with addresses, titles and keys removed. A restart after a kernel fault sends one by itself.');
+  }
+  // 2.5.3: every open app is closed first (nothing is left running in standby), then the TV turns off (aurorad /power-off).
+  function turnOffTv() {
+    confirmBox('Turn the TV off now?', 'Turn off', function () {
+      A.api('/power-off', {}).then(function () { A.toast('Closing the apps and turning the TV off…'); }).catch(A.needBackend);
+    }, 'Every open app is closed first (the browser, the PC player, streaming apps), so nothing is left running.');
+  }
   function settingChoices(label, values, selected, change, hold, help) {
     var p = listPanel(label), L;
     function close() { A.popLayer(L); }
@@ -1111,10 +1144,10 @@
     card.appendChild(el('h2', '', 'Aurora settings')); card.appendChild(list); box.appendChild(card);
     var onOff = function (v) { return v ? 'On' : 'Off'; };
     var tmdb = 'Checking…', mediaRow;
-    var labels = { appearance: 'Appearance', home: 'Home & header', quick: 'Quick Settings', inputs: 'Inputs',
+    var labels = { appearance: 'Appearance', home: 'Home & header', quick: 'Quick Settings', inputs: 'Inputs', remote: 'Remote buttons',
       streaming: 'TV & streaming', pc: 'PC', apps: 'Apps', screensaver: 'Screensaver',
       profiles: 'Profiles', privacy: 'Privacy', system: 'System' };
-    var ico = { appearance: 'image', home: 'home', quick: 'sliders', inputs: 'input', streaming: 'play', pc: 'plex',
+    var ico = { appearance: 'image', home: 'home', quick: 'sliders', inputs: 'input', remote: 'sliders', streaming: 'play', pc: 'plex',
       apps: 'apps', screensaver: 'spark', profiles: 'user', privacy: 'dnd', system: 'settings' };
     var pages = {
       appearance: function (draw) { return [
@@ -1239,15 +1272,37 @@
         // The Privacy screen's script loads on first use (it is not needed to start the launcher).
         A.loadAsset('privacy-ui.js').then(function () { if (hooks.privacy) hooks.privacy(); }, A.needBackend);
       }]]; },
+      /* Remote buttons (2.5.3, aurorad /remote, tv/remote.js): Aurora's button preset, all at once or one button at a
+         time; each row says which button it is and what Aurora makes it do. Off gives the button back to the TV. */
+      remote: function (draw) {
+        if (!remoteState) {
+          A.api('/remote').then(function (r) { remoteState = r; draw(); }, function () { remoteState = { error: true, buttons: [] }; draw(); });
+          return [['Reading the remote buttons…', '', function () {}]];
+        }
+        if (remoteState.error || !remoteState.available) return [['Remote buttons need the Aurora backend and its button preset', '', function () {
+          remoteState = null; draw();
+        }]];
+        function change(body, label) {
+          A.api('/remote', body).then(function (r) { remoteState = r; draw(label); }, function () { A.toast('Could not change the remote buttons'); });
+        }
+        var all = remoteState.on === remoteState.total ? 'All on' : remoteState.on ? remoteState.on + ' of ' + remoteState.total + ' on' : 'All off';
+        return [['All remote buttons', all, function () { change({ all: remoteState.on < remoteState.total }, 'All remote buttons'); }]]
+          .concat(remoteState.buttons.map(function (b) {
+            var label = b.button + ': ' + b.does;
+            return [label, b.on ? 'On' : 'Off', function () { change({ code: b.code, on: !b.on }, label); }, undefined, 'rowWrap'];
+          }));
+      },
       system: function () { return [
         ['Start on Aurora at power-on', onOff(cfg.startOnLauncher !== false), function () {
           save({ startOnLauncher: cfg.startOnLauncher === false });
         }],
         ['TV settings', '›', function () { A.launchFirst(['com.palm.app.settings'], 'Settings'); }],
         ['Update launcher', '›', launcherUpdate],
-        ['Aurora version', '2.5.2', function () { A.toast('Aurora 2.5.2'); }]
+        ['Send a report to GitHub', '›', sendReport],
+        ['Aurora version', '2.5.3', function () { A.toast('Aurora 2.5.3'); }]
       ]; }
     };
+    var remoteState = null;
     function category(id) {
       var page = el('div', 'full settings settingsCategory'), content = el('section', 'settingsCard');
       var rows = el('div', 'rows'), layer;
@@ -1260,6 +1315,7 @@
         rows.textContent = '';
         pages[id](draw).filter(Boolean).forEach(function (d) {
           var r = row(d[0], d[1], function () { d[2](); if (A.topLayer() === layer) draw(d[0]); }, d[3]);
+          if (d[4]) r.classList.add(d[4]);      // 'rowWrap': a label that may take two lines (Remote buttons)
           if (d[0] === 'Search & Cinema Mode') mediaRow = r.querySelector('.rValue');
           rows.appendChild(r);
           if (focus === d[0]) A.setFocus(r);
@@ -1312,6 +1368,7 @@
       var edit = row('Reorder categories', '›', reorder);
       list.appendChild(edit);
       list.appendChild(row('Restart the TV', '›', restartTv));
+      list.appendChild(row('Turn off the TV', '›', turnOffTv));
       return edit;
     }
     drawIndex();

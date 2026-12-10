@@ -66,6 +66,8 @@ node --check "$SRC/tv/home.js" || { echo "home.js has a syntax error - nothing c
 node --check "$SRC/tv/idle.js" || { echo "idle.js has a syntax error - nothing changed"; exit 1; }
 node --check "$SRC/tv/wallpapers.js" || { echo "wallpapers.js has a syntax error - nothing changed"; exit 1; }
 node --check "$SRC/tv/tv-settings-glass.js" || exit 1
+node --check "$SRC/tv/remote.js" || exit 1
+node --check "$SRC/tv/report.js" || exit 1
 cp "$SRC/tv/aurorad.js" "$SRC/tv/media.js" "$SRC/tv/tvctl.sh" "$SRC/tv/hosts-block.txt" "$SRC/tv/plex.js" "$SRC/tv/plex-route.js" "$SRC/tv/home.js" "$BASE/"
 cp "$SRC/tv/idle.js" "$SRC/tv/watched.js" "$SRC/tv/watched-media.js" "$SRC/tv/watched-hls.js" "$SRC/tv/watched-library.js" "$SRC/tv/wallpapers.js" "$BASE/"
 cp "$SRC/tv/wallpaper.py" "$BASE/"
@@ -74,9 +76,12 @@ cp "$SRC/tv/privacy.js" "$SRC/tv/services.js" "$SRC/tv/privacyctl.sh" "$BASE/"
 cp "$SRC/tv/connectivity.js" "$SRC/tv/ssh.js" "$SRC/tv/pixel-cleaning.js" "$BASE/"
 cp "$SRC/tv/picture-presets.js" "$SRC/tv/tv-settings-glass.js" "$SRC/tv/tv-settings-glass.css" "$BASE/"
 cp "$SRC/tv/updater.js" "$SRC/tv/updater-worker.js" "$SRC/tv/apply-update.sh" "$SRC/tv/release.json" "$BASE/"
+# Remote buttons (Launcher settings > Remote buttons) and bug reports (2.5.3)
+cp "$SRC/tv/remote.js" "$SRC/tv/report.js" "$BASE/"
+cp "$SRC/tv/keybinds.json" "$BASE/keybinds-aurora.json"
 RECOVERY=/var/lib/webosbrew/aurora-backend
 mkdir -p -m 700 "$RECOVERY"
-for file in aurorad.js idle.js media.js watched.js watched-media.js watched-hls.js watched-library.js wallpapers.js plex.js plex-route.js home.js privacy.js services.js connectivity.js ssh.js pixel-cleaning.js picture-presets.js tv-settings-glass.js tv-settings-glass.css updater.js updater-worker.js apply-update.sh release.json; do
+for file in aurorad.js idle.js media.js watched.js watched-media.js watched-hls.js watched-library.js wallpapers.js plex.js plex-route.js home.js privacy.js services.js connectivity.js ssh.js pixel-cleaning.js picture-presets.js tv-settings-glass.js tv-settings-glass.css updater.js updater-worker.js apply-update.sh release.json remote.js report.js; do
   cp "$BASE/$file" "$RECOVERY/$file.new"
   mv "$RECOVERY/$file.new" "$RECOVERY/$file"
 done
@@ -89,6 +94,11 @@ else
 fi
 # Your own TMDB key for search and Cinema Mode (optional, never committed)
 if [ -f "$SRC/tv/tmdb.key" ]; then tr -d '\r\n' < "$SRC/tv/tmdb.key" > "$BASE/tmdb.key"; chmod 600 "$BASE/tmdb.key"; fi
+# A GitHub token for bug reports (fine-grained, this repository only, Issues: read and write), never committed (2.5.3)
+if [ -f "$SRC/tv/github-report-token" ]; then
+  (umask 077; tr -d "\r\n" < "$SRC/tv/github-report-token" > "$BASE/github-report-token.new")
+  mv "$BASE/github-report-token.new" "$BASE/github-report-token"
+fi
 if [ -f "$SRC/tv/watched.token" ]; then
   (umask 077; cat "$SRC/tv/watched.token" > "$BASE/watched.token.new")
   mv "$BASE/watched.token.new" "$BASE/watched.token"

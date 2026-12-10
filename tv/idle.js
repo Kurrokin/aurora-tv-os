@@ -60,12 +60,15 @@ function mediaIdle(media, pipelines, foreground) {
 }
 
 // Recheck the foreground after the media requests, which can outlive an app switch or a remote press.
-async function readyToStart(expected, readForeground, readMedia, stillIdle, requireForegroundState = false, confirmEmpty) {
+async function readyToStart(expected, readForeground, readMedia, stillIdle, requireForegroundState = false, confirmEmpty, refused) {
   if (!expected || !stillIdle() || await readForeground() !== expected || !stillIdle()) return false;
   const [power, foregroundMedia, pipelines] = await readMedia();
   if (!power || power.returnValue !== true || power.state !== 'Active' || !mediaIdle(foregroundMedia, pipelines, expected)) return false;
   if (requireForegroundState && !hasForegroundState(foregroundMedia, pipelines, expected) &&
-      !confirmEmpty?.(foregroundMedia, pipelines, expected)) return false;
+      !confirmEmpty?.(foregroundMedia, pipelines, expected)) {
+    refused?.('no media state yet', foregroundMedia, pipelines);
+    return false;
+  }
   return stillIdle() && await readForeground() === expected && stillIdle();
 }
 

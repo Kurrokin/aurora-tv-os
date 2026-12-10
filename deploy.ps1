@@ -51,3 +51,6 @@ Remove-Item $bundle -ErrorAction SilentlyContinue
 
 if ($p.ExitCode -eq 0) { Write-Host "`nAurora installed." -ForegroundColor Green }
 else { Write-Host "`nInstall failed (ssh exit code $($p.ExitCode))." -ForegroundColor Red; exit $p.ExitCode }
+
+# Bug reports the TV kept (no GitHub token on the TV): filed as GitHub issues with this PC's GitHub CLI (2.5.3).
+try { & (Join-Path $PSScriptRoot "tools\upload-reports.ps1") -Tv $Tv } catch { Write-Host "Reports not filed: $($_.Exception.Message)" -ForegroundColor Yellow }

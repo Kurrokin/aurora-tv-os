@@ -620,7 +620,9 @@ function create(opts) {
     if (!/^\d{1,20}$/.test(key)) throw Object.assign(new Error('key must be a number'), { status: 400 });
     const s = await server();
     if (!s.id) throw Object.assign(new Error('Plex server identity is unavailable'), { status: 409 });
-    return { plex: { server: s.id, ratingKey: key, action: q.action === 'open' ? 'open' : 'play' } };
+    // aurora.returnOnStop (2.5.3, native/pc-return.patch): when its film ends the PC player quits and Aurora is back,
+    // and until the film is up its screen stays black (no PC player Home in between).
+    return { plex: { server: s.id, ratingKey: key, action: q.action === 'open' ? 'open' : 'play' }, aurora: { returnOnStop: true } };
   }
 
   /* ---------------- playback ---------------- */
