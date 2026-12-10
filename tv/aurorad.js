@@ -194,7 +194,7 @@ function toast(msg, important) {
 const SETTINGS_FILE = path.join(BASE, 'settings.json');
 const RUDY_FILE = path.join(BASE, 'rudy-theme.json');
 const SETTING_TYPES = { theme: 'string', intro: 'boolean', notifications: 'boolean', dnd: 'boolean', profiles: 'object', activeProfile: 'string',
-  fwSpeed: 'string', ccOrder: 'object', weather: 'object', idleSeconds: 'number', pausedIdleSeconds: 'number', ccShown: 'object', ccApps: 'object', profilesOff: 'boolean',
+  fwSpeed: 'string', ccOrder: 'object', weather: 'object', idleSeconds: 'number', pausedIdleSeconds: 'number', blueHold: 'boolean', ccShown: 'object', ccApps: 'object', profilesOff: 'boolean',
   plexLibs: 'object', tvLaunchMode: 'string', tvAppId: 'string', plexPlayer: 'string', pcTheme: 'string', pcAppearance: 'string',
   headerHidden: 'object', ccGridShown: 'object', ccGridWidths: 'object', hiddenLauncherApps: 'object', settingsOrder: 'object',
   overallTheme: 'string', inputPickerTheme: 'string', inputPickerSize: 'string', streamingTheme: 'string',
@@ -207,7 +207,7 @@ const TIME_ZONE = /^(?:|UTC|[A-Z][A-Za-z_]+(?:\/[A-Z][A-Za-z_+-]+){1,2})$/;
 const PC_THEMES = ['aurora', 'classic', 'native', 'cinema', 'fusion', 'showcase'];
 const OPTIONAL_TABS = ['plex', 'tv', 'apps', 'walls'];
 const LARGE_SHORTCUTS = ['pictureCycle', 'wifi', 'bluetooth', 'sleep', 'dashboard', 'wallpaperCycle', 'pixelCleaningBig'];
-const SETTINGS_CATEGORIES = ['appearance', 'home', 'quick', 'inputs', 'streaming', 'pc', 'apps', 'screensaver', 'profiles', 'privacy', 'system'];
+const SETTINGS_CATEGORIES = ['appearance', 'home', 'quick', 'inputs', 'remote', 'streaming', 'pc', 'apps', 'screensaver', 'profiles', 'privacy', 'system'];
 // Screensaver start time: the launcher's setting (seconds, 0 = never) wins over config.json
 function idleSecs() {
   const s = settings.idleSeconds;
@@ -850,7 +850,7 @@ function blueKey(state) {
   clearTimeout(blueTimer); blueTimer = 0;
   if (state !== 1) return;
   const bindings = readJSON(KEYBINDS, {});
-  if (!Object.keys(bindings).some(function (key) { return /aurora\/tvctl\.sh/.test(bindings[key].command || ''); })) return;
+  if (settings.blueHold === false || !Object.keys(bindings).some(function (key) { return /aurora\/tvctl\.sh/.test(bindings[key].command || ''); })) return;
   blueTimer = setTimeout(function () { blueTimer = 0; log('blue held -> Game Optimizer'); toggleGame(); }, 600);
 }
 // The log is watched (inotify: a press is seen at once, which a short BACK now waits for) and also read every 100 ms
@@ -971,6 +971,19 @@ function updateForeground(m) {
   // Every change of the app in front, for the crash audit (a black screen, a jump to Home): what came in front, when.
   log('front:', (previousWindow || '-') + ' -> ' + (actualForeground || '-'));
   siteTripForeground(previousWindow, actualForeground);
+  /* 2.5.3: the PC player quits by itself when a film Aurora started ends (native/pc-return.patch). webOS then shows
+     the card below it, usually Aurora; if it shows anything else (an input, LG's own screen), Aurora's PC submenu
+     is opened, as the BACK path does. Only for a film Aurora started (pcReturn arrived), and only when the player has
+     really quit: a player the viewer sent to the background (the Input button, Home) is left alone. */
+  if (previousWindow === PC_PLAYER && pcReturn?.arrived && actualForeground && actualForeground !== CC_APP &&
+      !isLauncher(actualForeground)) {
+    const shown = actualForeground;
+    setTimeout(async () => {
+      if (actualForeground !== shown || (await runningApps()).includes(PC_PLAYER)) return;
+      log('PC player quit after its film:', shown, 'in front -> Aurora\'s PC submenu');
+      launch(launcherId(), { view: 'plex', resumePc: true }).catch(err => log('PC return:', err.message));
+    }, 700);
+  }
   if (pcReturn && actualForeground && actualForeground !== CC_APP) {
     if (actualForeground === PC_PLAYER && performance.now() <= pcReturn.expires) pcReturn.arrived = true;
     else if (actualForeground !== PC_PLAYER || !pcReturn.arrived) pcReturn = null;
@@ -1053,6 +1066,25 @@ function pausedSecs() {
   return typeof s === 'number' && s >= 0 && s <= 7200 ? s : 15;
 }
 let pausedCheckAt = -Infinity;
+/* Why the screensaver did not start although nobody pressed a key (2.5.3): once per app every 5 minutes, what the TV's
+   media report and pipelines said. Owner report of 2026-12-10: no screensaver in Apple TV and YouTube while browsing or
+   paused. The lines show whether an app keeps a preview or a paused pipeline busy. */
+const noScreensaverLogged = new Map();
+function mediaSummary(media, pipelines) {
+  const fg = (media?.foregroundAppInfo || []).filter(Boolean).map(item =>
+    (item.appId || '?') + ':' + (item.playState || item.playbackState || item.mediaState || (item.playing === true ? 'playing' : item.playing === false ? 'not playing' : '?')));
+  const list = Array.isArray(pipelines) ? pipelines : pipelines?.pipelines || [];
+  const pl = list.filter(Boolean).map(item => (item.currentAppId || '?') + ':' + (item.type || '?') +
+    (item.is_foreground ? ':front' : '') + ':' + (Array.isArray(item.resource) ? item.resource.length + 'res' : '?') +
+    (item.playState || item.pipelineState || item.state ? ':' + (item.playState || item.pipelineState || item.state) : ''));
+  return 'media [' + fg.join(', ') + '] pipelines [' + pl.join(', ') + ']';
+}
+function noScreensaver(app, why, media, pipelines) {
+  const last = noScreensaverLogged.get(app) || -Infinity;
+  if (performance.now() - last < 300000) return;
+  noScreensaverLogged.set(app, performance.now());
+  log('no screensaver in ' + app + ' (' + why + '):', mediaSummary(media, pipelines));
+}
 function pausedDue(app) {
   return canAutoScreensave(app) && app !== failedSaverApp && !ssActive && !ssStarting && !fwApp && !panelRequest && !isPictureOff(tvPower) &&
     idleSecs() > 0 && pausedSecs() > 0 && performance.now() - lastInput >= pausedSecs() * 1000 &&
@@ -1093,11 +1125,15 @@ setInterval(async function () {
       luna('luna://com.webos.media/getActivePipelines', {}, 3000)
     ]).then(values => {
       // Start the idle interval after playback, rather than immediately covering a paused app.
-      if (!mediaIdle(values[1], values[2], expected)) resetIdle();
+      if (!mediaIdle(values[1], values[2], expected)) { noScreensaver(expected, 'media reported busy', values[1], values[2]); resetIdle(); }
       return values;
     });
     if (await mediaIdle.readyToStart(expected, readForeground, readMedia, stillIdle, !isLauncher(expected),
-      (media, pipelines, foreground) => confirmEmptyMedia(media, pipelines, foreground, revision))) {
+      (media, pipelines, foreground) => confirmEmptyMedia(media, pipelines, foreground, revision),
+      (why, media, pipelines) => {
+        const list = Array.isArray(pipelines) ? pipelines : pipelines?.pipelines || [];
+        if (media?.foregroundAppInfo?.length || list.some(item => item?.currentAppId === expected)) noScreensaver(expected, why, media, pipelines);
+      })) {
       log('idle ' + idleSecs() + 's in ' + expected + ' -> screensaver');
       await startScreensaver(true);
     }
@@ -1382,6 +1418,16 @@ const media = require('./media')({ base: BASE, get: get, region: cfg.tmdbRegion,
 const watched = require('./watched')(BASE);
 const watchedMedia = require('./watched-media')();
 const watchedLibrary = require('./watched-library')(BASE);
+// Remote buttons and bug reports (2.5.3): tv/remote.js, tv/report.js
+let remoteButtons = null, reports = null;
+try { remoteButtons = require('./remote')({ base: BASE, log, settings, saveSettings }); }
+catch (e) { log('remote buttons unavailable:', e.message); }
+try {
+  reports = require('./report')({ base: BASE, log, version: readJSON(path.join(BASE, 'release.json'), { version: '?' }).version,
+    foreground: () => actualForeground, memory: () => ({ available: memAvailableMB(), swapFree: swapFreeMB() }) });
+  // a kernel fault before this start (the TV restarted itself) becomes a report, once the network is up
+  setTimeout(() => { reports.checkFault().catch(e => log('report:', e.message)); }, 90000);
+} catch (e) { log('reports unavailable:', e.message); }
 const updater = require('./updater')({ base: BASE, version: readJSON(path.join(BASE, 'release.json'), { version: '2.1.1' }).version,
   startWorker: () => {
     const output = fs.openSync(path.join(BASE, 'update.log'), 'a', 0o600);
@@ -1836,6 +1882,25 @@ const server = http.createServer(async function (req, res) {
     }
     // "Restart the TV" in launcher settings: a full restart (everything closes, the TV starts again); nothing is deleted.
     // Answered first, then the restart 1.5 s later (LG's tvpower reboot; the system's reboot if that is refused).
+    /* "Turn off the TV" in launcher settings (next to Restart, 2.5.3): every app that is open is closed first (the browser,
+       the PC player, LG's preloaded apps, the apps in Recently opened), so nothing is left running in standby, then the TV
+       turns off. Answered first, the work follows 1.5 s later. */
+    if (u.pathname === '/power-off' && req.method === 'POST') {
+      log('turn off requested from the launcher');
+      setTimeout(async function () {
+        try {
+          // the apps a viewer opens (the app list) and the heavy ones LG preloads; not Aurora, the inputs or LG's system parts
+          const [running, apps] = await Promise.all([runningApps(), listApps()]);
+          const closable = new Set(apps.map(app => app.id).concat(HEAVY_BACKGROUND));
+          for (const id of running.filter(id => closable.has(id) && !isLauncher(id) && id !== HOME_ID && id !== CC_APP &&
+            !INPUT_ID.test(id))) await closeApp(id, 'turning the TV off');
+          removeRecent(recent.slice());
+        } catch (e) { log('turn off: closing apps:', e.message); }
+        const r = await requestPowerOff('remoteKey');
+        if (!r.returnValue) log('turn off refused:', r.errorText || '?');
+      }, 1500);
+      return send(res, 200, { ok: true });
+    }
     if (u.pathname === '/reboot' && req.method === 'POST') {
       log('restart requested from the launcher');
       setTimeout(async function () {
@@ -1851,6 +1916,28 @@ const server = http.createServer(async function (req, res) {
       const clean = value => String(value == null ? '' : value).replace(/[\r\n\t]+/g, ' ').slice(0, 300);
       if (launcherEvents++ < 200) log('launcher', clean(b.event), clean(b.detail), '| MemAvailable', memAvailableMB() + ' MB');
       return send(res, 200, { ok: true });
+    }
+    // Launcher settings > Remote buttons (2.5.3, tv/remote.js): Aurora's button preset, all or one button at a time.
+    if (u.pathname === '/remote' && req.method === 'GET') {
+      if (!remoteButtons) return send(res, 503, { error: 'Remote buttons are unavailable' });
+      return send(res, 200, remoteButtons.status());
+    }
+    if (u.pathname === '/remote' && req.method === 'POST') {
+      const b = await readBody(req) || {};
+      if (!remoteButtons) return send(res, 503, { error: 'Remote buttons are unavailable' });
+      try {
+        if (typeof b.all === 'boolean') return send(res, 200, remoteButtons.setAll(b.all));
+        if (typeof b.code === 'string' && typeof b.on === 'boolean') return send(res, 200, remoteButtons.setOne(b.code, b.on));
+      } catch (e) { return send(res, 409, { error: e.message }); }
+      return send(res, 400, { error: 'expected {all} or {code, on}' });
+    }
+    // Launcher settings > System > Send a report to GitHub (2.5.3, tv/report.js).
+    if (u.pathname === '/report' && req.method === 'GET') return send(res, 200, reports ? reports.status() : { available: false });
+    if (u.pathname === '/report' && req.method === 'POST') {
+      const b = await readBody(req) || {};
+      if (!reports) return send(res, 503, { error: 'Reports are unavailable' });
+      try { return send(res, 200, await reports.send({ note: typeof b.note === 'string' ? b.note : '', kind: b.kind })); }
+      catch (e) { log('report:', e.message); return send(res, 502, { error: e.message }); }
     }
     if (u.pathname === '/home') return send(res, 200, {
       taken: homeTaken, enabled: independentHome || !!cfg.homeTakeover, launcherId: launcherId(),

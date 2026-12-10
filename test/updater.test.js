@@ -10,7 +10,7 @@ const create = require('../tv/updater');
 function fixture(t, overrides = {}) {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'aurora-update-test-'));
   t.after(() => fs.rmSync(base, { recursive: true, force: true }));
-  fs.writeFileSync(path.join(base, 'github-update-token'), 'test-read-access', { mode: 0o600 });
+  if (!overrides.public) fs.writeFileSync(path.join(base, 'github-update-token'), 'test-read-access', { mode: 0o600 });
   const bytes = Buffer.from('test-update-payload');
   const manifest = { version: '2.2.0', file: 'aurora-update-2.2.0.tar.gz', size: bytes.length,
     sha256: crypto.createHash('sha256').update(bytes).digest('hex'), ...overrides.manifest };
@@ -62,4 +62,13 @@ test('release version ordering handles multi-digit parts and rejects invalid ver
   assert.equal(create.compare('2.2.0', '2.2.0'), 0);
   assert.equal(create.compare('2.1.1', '2.2.0'), -1);
   assert.throws(() => create.compare('v2.2.0', '2.2.0'));
+});
+
+test('the public repository updates without a token and sends no Authorization at all', async t => {
+  const f = fixture(t, { public: true });
+  assert.equal(f.update.status().configured, true);
+  assert.equal((await f.update.check()).available, true);
+  await f.update.install();
+  assert.equal(f.update.status().phase, 'complete');
+  assert.ok(f.calls.every(call => call.options.headers.Authorization === undefined));
 });

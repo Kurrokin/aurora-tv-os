@@ -24,11 +24,16 @@ module.exports = function updater({ base, version, fetchRelease = fetch, run, st
   function status() {
     let state;
     try { state = JSON.parse(fs.readFileSync(stateFile, 'utf8')); } catch (_) {}
-    return { configured: fs.existsSync(tokenFile), current: version, ...state };
+    // The repository is public (2026-12-10): releases are read without a token. A token file, if there is one,
+    // is still used (a higher GitHub rate limit); a broken one is ignored rather than blocking updates.
+    return { configured: true, current: version, ...state };
+  }
+  function readToken() {
+    try { const token = fs.readFileSync(tokenFile, 'utf8').trim(); return token && !/\s/.test(token) ? token : ''; }
+    catch (_) { return ''; }
   }
   async function download(url, limit, file) {
-    const token = fs.readFileSync(tokenFile, 'utf8').trim();
-    if (!token || /\s/.test(token)) throw Error('GitHub update access is not configured');
+    const token = readToken();
     for (let redirects = 0; redirects < 5; redirects++) {
       const target = new URL(url);
       const api = target.origin === 'https://api.github.com';
@@ -38,7 +43,7 @@ module.exports = function updater({ base, version, fetchRelease = fetch, run, st
       if (api && !target.pathname.startsWith('/repos/' + REPO + '/')) throw Error('Unexpected update repository');
       const response = await fetchRelease(target.href, { redirect: 'manual', signal: AbortSignal.timeout(120000),
         headers: { Accept: api && !target.pathname.includes('/assets/') ? 'application/vnd.github+json' : 'application/octet-stream',
-          'User-Agent': 'Aurora-launcher-updater', ...(api && { Authorization: 'Bearer ' + token }) } });
+          'User-Agent': 'Aurora-launcher-updater', ...(api && token && { Authorization: 'Bearer ' + token }) } });
       if ([301, 302, 303, 307, 308].includes(response.status)) {
         await response.body?.cancel();
         const location = response.headers.get('location');

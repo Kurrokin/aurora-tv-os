@@ -18,7 +18,7 @@ function client(id) {
 test('PlxNative launch scopes playback to the server without passing Plex credentials', async () => {
   const [status, params] = await client('my-server').handle('native', { key: '12345' });
   assert.equal(status, 200);
-  assert.deepEqual(params, { plex: { server: 'my-server', ratingKey: '12345', action: 'play' } });
+  assert.deepEqual(params, { plex: { server: 'my-server', ratingKey: '12345', action: 'play' }, aurora: { returnOnStop: true } });
   const [, details] = await client('my-server').handle('native', { key: '12345', action: 'open' });
   assert.deepEqual(details.plex, { server: 'my-server', ratingKey: '12345', action: 'open' });
 });

@@ -169,4 +169,7 @@ edit(file, '    fn fx_names(fx: &[Fx<AppHost>]) -> Vec<String> {',
 subprocess.run(['git', 'apply', '--ignore-space-change', '--whitespace=error', str(pathlib.Path(__file__).with_name('pc-audio.patch').resolve())], cwd=root, check=True)
 # Aurora's playback controls: a BACK that would end a playing film asks first, and GREEN shows or hides the transport.
 subprocess.run(['git', 'apply', '--ignore-space-change', '--whitespace=error', str(pathlib.Path(__file__).with_name('pc-controls.patch').resolve())], cwd=root, check=True)
-print('Prepared isolated PC player with local language settings, the stop question and the Green key. Dolby Vision remains upstream Auto. Native layouts and engines preserved.')
+# Aurora 2.5.3: a film Aurora's PC submenu started (parameters.aurora.returnOnStop) goes back to Aurora when it ends (the
+# app quits), and the screen stays black between Aurora and the film, so the player's own Home never shows in between.
+subprocess.run(['git', 'apply', '--ignore-space-change', '--whitespace=error', str(pathlib.Path(__file__).with_name('pc-return.patch').resolve())], cwd=root, check=True)
+print('Prepared isolated PC player with local language settings, the stop question, the Green key and the return to Aurora. Dolby Vision remains upstream Auto. Native layouts and engines preserved.')

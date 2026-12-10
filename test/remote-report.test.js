@@ -1,0 +1,61 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const remote = require('../tv/remote');
+const reports = require('../tv/report');
+
+function tmp(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aurora-remote-test-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+const exec = cmd => ({ action: 'exec', command: '/media/developer/aurora/tvctl.sh ' + cmd });
+
+test('remote buttons switch Aurora\'s preset off and on, one or all, and leave other bindings alone', t => {
+  const base = tmp(t), file = path.join(base, 'hook', 'keybinds.json'), settings = {};
+  fs.writeFileSync(path.join(base, 'keybinds-aurora.json'), JSON.stringify({ 773: exec('launcher'), 412: exec('back'), 787: { action: 'ignore' } }));
+  fs.mkdirSync(path.dirname(file));
+  fs.writeFileSync(file, JSON.stringify({ 773: exec('launcher'), 412: exec('back'), 999: { action: 'ignore' } }));
+  fs.writeFileSync(path.join(base, 'keybinds-before-aurora.json'), JSON.stringify({ 412: { action: 'passthrough' } }));
+  const r = remote({ base, file, log: () => {}, settings, saveSettings: change => Object.assign(settings, change) });
+  let s = r.status();
+  assert.deepEqual(s.buttons.map(b => [b.code, b.on]), [['773', true], ['412', true], ['787', false], ['blue-hold', true]]);
+  assert.match(s.buttons[0].does, /Aurora's Home/);
+  r.setOne('773', false);
+  let now = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.equal(now[773], undefined, 'Home goes back to the TV');
+  assert.deepEqual(now[999], { action: 'ignore' }, 'a binding that is not Aurora\'s stays');
+  r.setOne('412', false);
+  now = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.deepEqual(now[412], { action: 'passthrough' }, 'the binding from before Aurora comes back');
+  s = r.setAll(true);
+  assert.equal(s.on, s.total);
+  s = r.setAll(false);
+  assert.equal(s.on, 0);
+  assert.equal(settings.blueHold, false);
+  now = JSON.parse(fs.readFileSync(file, 'utf8'));
+  assert.deepEqual(Object.keys(now).sort(), ['412', '999']);
+});
+
+test('a report is cleaned for the public repository, kept without a token and sent with one', async t => {
+  const base = tmp(t);
+  const cleaned = reports.clean('front: 10.0.0.6 -> https://watched.cx/tv/324502?s=1&e=10 token ghp_abcdefghijklmnopqrstuvwxyz0123 "Boy Kills World" 14:7f:67:d3:37:82');
+  assert.doesNotMatch(cleaned, /10\.0\.0\.6|324502|ghp_|Boy Kills|14:7f/);
+  const sent = [];
+  const make = request => reports({ base, log: () => {}, version: '2.5.3', foreground: () => 'youtube.leanback.v4',
+    memory: () => ({ available: 400, swapFree: 300 }), run: async () => '', request });
+  const kept = await make(async () => { throw new Error('offline'); }).send({ note: 'black screen at 10.0.0.6' });
+  assert.equal(kept.sent, false);
+  assert.equal(kept.pending, 1);
+  const text = fs.readFileSync(path.join(base, 'reports', kept.kept), 'utf8');
+  assert.match(text, /Aurora 2\.5\.3/);
+  assert.doesNotMatch(text, /10\.0\.0\.6/);
+  fs.writeFileSync(path.join(base, 'github-report-token'), 'github_pat_' + 'x'.repeat(40));
+  const ok = await make(async (token, issue) => { sent.push([token, issue]); return { html_url: 'https://github.com/x/y/issues/7', number: 7 }; }).send({});
+  assert.equal(ok.sent, true);
+  assert.equal(ok.number, 7);
+  assert.deepEqual(sent[0][1].labels, ['crash-report']);
+});
