@@ -46,7 +46,7 @@ jobs:
           path: |
             pc-player/rust-modules/target
             ~/.cache/plxnative
-          key: pc-player-linux-arm64-f1fdf6b-${{ hashFiles('aurora/native/prepare-pc-player.py', 'aurora/native/pc-audio.patch', 'aurora/native/pc-controls.patch', 'aurora/native/pc-return.patch') }}
+          key: pc-player-linux-arm64-f1fdf6b-${{ hashFiles('aurora/native/prepare-pc-player.py', 'aurora/native/pc-audio.patch', 'aurora/native/pc-controls.patch', 'aurora/native/pc-return.patch', 'aurora/native/pc-next.patch') }}
           restore-keys: pc-player-linux-arm64-f1fdf6b-
       - name: Build complete native client
         working-directory: pc-player
@@ -65,6 +65,7 @@ jobs:
               'audioPatch': hashlib.sha256(pathlib.Path('aurora/native/pc-audio.patch').read_bytes()).hexdigest(),
               'controlsPatch': hashlib.sha256(pathlib.Path('aurora/native/pc-controls.patch').read_bytes()).hexdigest(),
               'returnPatch': hashlib.sha256(pathlib.Path('aurora/native/pc-return.patch').read_bytes()).hexdigest(),
+              'nextPatch': hashlib.sha256(pathlib.Path('aurora/native/pc-next.patch').read_bytes()).hexdigest(),
               'ipk': artifact.name, 'sha256': hashlib.sha256(artifact.read_bytes()).hexdigest()
           }))
           PY
