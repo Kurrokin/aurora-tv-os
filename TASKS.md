@@ -2,7 +2,22 @@
 
 Status: ✅ done and verified on the TV · 🟡 done in code, not deployed or not verified · 🔨 in progress · ⬜ not started · ⏸ deferred at the owner's request · ⛔ declined
 
-## Open tasks — consolidated 2026-12-07 (updated 2026-12-11, Aurora 2.5.3)
+## Open tasks — consolidated 2026-12-07 (updated 2026-12-11, Aurora 2.5.3; new items 2026-12-11)
+
+### New from the owner — 2026-12-11 (after Aurora 2.5.3)
+
+Nothing below is started yet. Items marked "reopened" were already on the list and the owner reports them again.
+
+- ⬜ **SSH not reachable (reopened).** Same report as the SSH item above, from 2026-12-11. Check the `network:` log lines in aurorad first.
+- ⬜ **Screensaver does not start after paused media (reopened).** The Screensaver setting says it should open after the chosen time, but a paused film or show does not open it. The 2.5.2 fix (`pausedIdleSeconds`) and the 2.5.3 logging (`no screensaver in <app>`) are the starting points. Check on the C4 with the log open.
+- ⬜ **Pixel Cleaning quick-menu description: last successful run.** Hovering the Pixel Cleaning item in the quick menu shows the date and time it last completed (from the TV's last completion timestamp).
+- ⬜ **Launcher settings: merge Restart and Turn off into one entry.** One settings item named Power with two sub-settings: Restart the TV and Turn off the TV.
+- ⬜ **Quick launcher: remove "Reorganize" and allow free moving.** Remove the reorganize settings. Long press an item to pick it up and move it freely, the same way Quick Settings works.
+- ⬜ **PC player shows a black screen after exiting media.** Reproduce: play in the PC player, exit, and the screen stays black.
+- ⬜ **Picture mode shows renamed presets (bug).** When Dolby Vision is active, Cinemabright is renamed to Dolby Vision in the list but the picture mode still shows Cinemabright as the name and as the default. The display name and the chosen default must match the new name.
+- ⬜ **Picture mode: show or hide all presets.** An option to show every preset, including those not available for the current signal (for example, in SDR show the Dolby Vision and HDR presets too), and to hide the ones not wanted.
+- ⬜ **Remote buttons in Quick Settings: picture of the remote.** Replace the list with a picture of the remote. Hovering a button shows what it is mapped to; pressing it lets the owner remap it.
+- ⬜ **Launcher settings submenus: redesign.** Redesign every submenu. The main Launcher settings menu stays as it is. Add an option in Appearance to switch back to the current design.
 
 ### New from the owner — 2026-12-10 (Aurora 2.5.3)
 
