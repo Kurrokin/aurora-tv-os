@@ -66,3 +66,4 @@ module.exports = function sshRecovery({ fs, run, log, probe = async () => await 
     }
   };
 };
+module.exports.banner = banner;

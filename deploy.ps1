@@ -17,8 +17,12 @@ if ($PlexServerAddress -or $PlexGatewayAddress) {
 }
 
 if (-not (Test-NetConnection $Tv -Port 22 -InformationLevel Quiet -WarningAction SilentlyContinue)) {
-  Write-Host "SSH (port 22) on $Tv is closed. On the TV: Homebrew Channel > Settings > enable 'SSH Server', then retry." -ForegroundColor Yellow
-  exit 1
+  # A TV in standby (Quick Start+) is suspended and answers nothing until it is woken (2.5.4: tools\wake-tv.ps1).
+  & (Join-Path $PSScriptRoot "tools\wake-tv.ps1") -Tv $Tv
+  if ($LASTEXITCODE -ne 0) {
+    Write-Host "SSH (port 22) on $Tv is closed. Turn the TV on, or on the TV: Homebrew Channel > Settings > enable 'SSH Server', then retry." -ForegroundColor Yellow
+    exit 1
+  }
 }
 
 $ssh = "$env:WINDIR\System32\OpenSSH\ssh.exe"
