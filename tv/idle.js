@@ -9,6 +9,15 @@ function playbackState(item) {
     .replace(/^playstate_/i, '');
 }
 function pipelineId(item) { return String(item.mediaId || item.id || ''); }
+/* The pipelines as a list. The C4 answers a bare array; a wrapped {pipelines: [...]} is unwrapped; and a successful reply
+   that says there is none ({"returnValue": true, "data": "pipeline empty"}, webOS OSE, and a TV with nothing decoding)
+   is an empty list (2.5.3: before, that reply read as "busy" and no screensaver could start). null when the read failed. */
+function pipelineList(pipelines) {
+  if (Array.isArray(pipelines)) return pipelines;
+  if (pipelines && pipelines.returnValue === true && Array.isArray(pipelines.pipelines)) return pipelines.pipelines;
+  if (pipelines && pipelines.returnValue === true && /pipeline empty/i.test(String(pipelines.data || ''))) return [];
+  return null;
+}
 
 function isInput(id) {
   return /^com\.webos\.app\.(?:(?:ad|fooddelivery|nais|overlaycontainer)?hdmi|externalinput|tvpassthrough|livetv|camera)/i.test(id);
@@ -17,13 +26,13 @@ function isInput(id) {
 function hasForegroundState(media, pipelines, foreground) {
   return !!media?.foregroundAppInfo?.some(item => item &&
     (typeof item.playing === 'boolean' || inactive.test(playbackState(item)) || active.test(playbackState(item)))) ||
-    (Array.isArray(pipelines) ? pipelines : pipelines?.pipelines || []).some(item => item?.currentAppId === foreground &&
+    (pipelineList(pipelines) || []).some(item => item?.currentAppId === foreground &&
       (typeof item.playing === 'boolean' || inactive.test(playbackState(item)) || active.test(playbackState(item))));
 }
 
 function mediaIdle(media, pipelines, foreground) {
   if (isInput(foreground || '')) return false;
-  if (pipelines && pipelines.returnValue === true && Array.isArray(pipelines.pipelines)) pipelines = pipelines.pipelines;
+  pipelines = pipelineList(pipelines);
   if (!media || media.returnValue !== true || !Array.isArray(media.foregroundAppInfo) || !Array.isArray(pipelines)) return false;
   const idleMedia = new Set();
   if (media.foregroundAppInfo.some(function (item) {
@@ -77,7 +86,7 @@ async function readyToStart(expected, readForeground, readMedia, stillIdle, requ
 function emptyConfirmation(clock = () => performance.now()) {
   let previous = null;
   return (media, pipelines, foreground, revision) => {
-    const list = Array.isArray(pipelines) ? pipelines : pipelines?.pipelines;
+    const list = pipelineList(pipelines);
     if (!mediaIdle(media, pipelines, foreground) || media.foregroundAppInfo.length ||
         !Array.isArray(list) || list.some(item => item.currentAppId === foreground)) {
       previous = null; return false;
@@ -111,5 +120,6 @@ module.exports = mediaIdle;
 module.exports.mediaPaused = mediaPaused;
 module.exports.mediaActive = mediaActive;
 module.exports.isInput = isInput;
+module.exports.pipelineList = pipelineList;
 module.exports.readyToStart = readyToStart;
 module.exports.emptyConfirmation = emptyConfirmation;

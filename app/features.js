@@ -1471,6 +1471,7 @@
     var startedAt = revision;
     return settingWrites.then(function () { return A.api('/settings'); }).then(function (remote) {
       if (startedAt === revision) applyRemoteSettings(remote);
+      A.cfgLoaded = true;           // the backend's settings are in (main.js openPlex waits for them, 2.5.3)
     }).catch(function () {});
   }
   reloadSettings();

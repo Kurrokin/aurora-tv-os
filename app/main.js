@@ -905,17 +905,36 @@
     }).then(function () { pcModule = null; }, function (error) { pcModule = null; throw error; });
     return pcModule;
   }
+  /* 2.5.3: which PC submenu to open is the saved PC appearance. Until the backend's settings are in (a page that has just
+     started, the overlay app with its own empty cache) the default ("native") used to open the PC player's own menu now
+     and then instead of Aurora's PC submenu. The choice waits for the settings now (at most 2.5 s). */
+  var pcChoiceRead = null;
+  function knownPcChoice() {
+    if (window.Aurora && window.Aurora.cfgLoaded) return Promise.resolve();
+    if (!pcChoiceRead) pcChoiceRead = api('/settings', undefined, 2500).then(function (s) {
+      if (s && typeof s.pcAppearance === 'string' && window.Aurora && window.Aurora.cfg) window.Aurora.cfg.pcAppearance = s.pcAppearance;
+    }).catch(function () {}).then(function () { pcChoiceRead = null; });
+    return pcChoiceRead;
+  }
   function openPlex(resume) {
+    if (!(window.Aurora && window.Aurora.cfgLoaded) && !direct) return knownPcChoice().then(function () {
+      if (window.Aurora) window.Aurora.cfgLoaded = true;
+      return openPlex(resume);
+    });
     if (!prefersThemedPc() || OVERLAY) return openNativePlex();
     if (S.view !== 'plex') showView('plex', true, resume === true);
     if (resume === true && window.Aurora.pcCatalog) return window.Aurora.pcCatalog.resume();
     if (window.Aurora.pcCatalog) return window.Aurora.pcCatalog.open();
     var view = $('viewPlex');
     view.textContent = '';
-    return preparePc().then(function () {
+    // A catalog script that did not load is asked for again once; the PC player's own menu is no longer opened in its
+    // place (2.5.3: the owner wants Aurora's PC submenu only, without the player's menu in between).
+    return preparePc().catch(function () {
+      return new Promise(function (r) { setTimeout(r, 800); }).then(preparePc);
+    }).then(function () {
       if (S.view === 'plex') window.Aurora.pcCatalog.open();
     }).catch(function () {
-      if (S.view === 'plex') { showView('home', false, true); openNativePlex(); }
+      if (S.view === 'plex') { showView('home', false, true); toast('Could not open the PC submenu. Try again.'); }
     });
   }
   // Scripts and stylesheets loaded on first use, once each (in order for scripts).
@@ -2375,7 +2394,8 @@
       };
     };
     ACTIONS.apps = toLauncher({ view: 'apps' }); ACTIONS.walls = toLauncher({ view: 'walls' });
-    ACTIONS.plex = function () { return prefersThemedPc() ? toLauncher({ view: 'plex' })() : openNativePlex(); };
+    // the saved PC appearance first (2.5.3, knownPcChoice): an empty cache opened the PC player's menu instead
+    ACTIONS.plex = function () { return knownPcChoice().then(function () { return prefersThemedPc() ? toLauncher({ view: 'plex' })() : openNativePlex(); }); };
     ACTIONS.recent = function () { cmd('recents'); };
     ['search', 'cinema'].forEach(function (n) { ACTIONS[n] = toLauncher({ open: n }); });
     window.Aurora.loadOverlayApps = function () {
