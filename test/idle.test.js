@@ -96,3 +96,10 @@ test('a paused title in the app in front gets the shorter screensaver delay; pla
   assert.strictEqual(mediaActive(report([{ appId: 'netflix', playState: 'buffering' }])), true);
   assert.strictEqual(mediaActive(report([{ appId: 'netflix', playState: 'paused' }])), false);
 });
+
+test('a reply that says no pipeline exists is an empty list, a failed reply is not', () => {
+  const empty = { returnValue: true, foregroundAppInfo: [] };
+  assert.deepStrictEqual(mediaIdle.pipelineList({ returnValue: true, data: 'pipeline empty' }), []);
+  assert.strictEqual(mediaIdle(empty, { returnValue: true, data: 'pipeline empty' }, 'com.apple.appletv'), true);
+  assert.strictEqual(mediaIdle.pipelineList({ returnValue: false, errorText: 'timeout' }), null);
+});

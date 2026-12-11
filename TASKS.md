@@ -2,7 +2,22 @@
 
 Status: ✅ done and verified on the TV · 🟡 done in code, not deployed or not verified · 🔨 in progress · ⬜ not started · ⏸ deferred at the owner's request · ⛔ declined
 
-## Open tasks — consolidated 2026-12-07 (updated 2026-12-09, Aurora 2.5.2)
+## Open tasks — consolidated 2026-12-07 (updated 2026-12-11, Aurora 2.5.3)
+
+### New from the owner — 2026-12-10 (Aurora 2.5.3)
+
+Evidence: [docs/verification/2.5.3.md](docs/verification/2.5.3.md). Deployed to the C4 at about 18:25 UTC. The PC player CI check failed (see the evidence).
+
+- 🟡 **Screensaver in apps without media and after a pause (Apple TV, YouTube).** The reason is now logged (`no screensaver in <app>`); empty pipeline replies count as no media. Verify on the C4.
+- 🟡 **Turn off the TV** next to Restart (closes open apps first). Built; not run on the TV.
+- 🟡 **Caps key** on the launcher keyboard. Checked in Chromium; not checked on the C4 screen.
+- 🟡 **Remote buttons page** (all or one, with what each does). Checked on the emulator and in Chromium.
+- 🟡 **Send a report to GitHub**, and the GitHub side (label `crash-report`, issue template, triage workflow). Built; the TV keeps reports until a PC files them (`deploy.ps1`).
+- 🟡 **Launcher updater** for the public repository. Built; no 2.5.3 release exists yet.
+- 🟡 **PC submenu transitions** (no PC player menu flash). Built; verify on the C4.
+- ⬜ **Next episode button in the PC submenu player bar.** Not started.
+- 🟡 **Film from the PC submenu returns to Aurora when it ends** (`native/pc-return.patch`). Installed; the PC player CI check failed (a `plx_base` test TMPDIR leftover) and must be cleared before the package counts as verified.
+- ⬜ **SSH reachability** (from 2.5.2): not reproduced; the TV was off for part of this round.
 
 ### New from the owner — 2026-12-09 (Aurora 2.5.2 round, deployed to the C4)
 

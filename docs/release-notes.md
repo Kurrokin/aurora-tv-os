@@ -1,19 +1,17 @@
-# Aurora 2.4.0
+# Aurora 2.5.3
 
-- **TV submenu rebuilt** on the same layout (rail, spotlight, titled rows, title pages with episodes, Search, Watchlist) and
-  the same Watched API. Rows and pages glide with composited transforms, artwork loads near the screen, and pages seen in a
-  session open at once; Watched's Home is read in the background after the launcher starts.
-- **Liquid Glass, one material**: panels, dialogs, settings, menus, notes, the input picker and the TV submenu use the same
-  glass as Quick Settings and the dock (blurred wallpaper under a neutral tint; neutral graphite over apps and HDMI).
-- **Second clock and temperature** beside the Home and Quick Settings clocks (21 cities).
-- **Faster, smoother Quick Settings and panels**: shorter entrances, exits that fade and slide, and a sliding drawer in the
-  overlay over HDMI and apps.
-- **Glass TV settings**: a Quick Settings button that gives Aurora's settings and the TV's own Settings app the Liquid Glass
-  look (bind-mounted, reversible, nothing in the firmware changes).
-- **Always start on Aurora** after a restart or when the TV turns on, instead of the last HDMI input.
-- **Faster launcher start**: no PC catalog or Plex reads unless the previous PC appearance is chosen, the TV header no longer
-  waits for Watched, scripts load in idle moments, and the boot-time privacy pass yields the CPU.
-- **PC player**: the upstream checks now match its Small subtitle default and local language settings; the package carries the
-  Stop question and the Green key.
+- **Turn off the TV** in Launcher settings, next to Restart: every open app (the browser, the PC player, streaming apps)
+  is closed first, so nothing is left running.
+- **Remote buttons** in Launcher settings: Aurora's button layout on or off, all at once or one button at a time, and each
+  button says what Aurora makes it do. Off gives the button back to the TV.
+- **Send a report to GitHub** (Launcher settings > System), and a report by itself after the TV restarted from a kernel
+  fault. Reports are cleaned for the public repository (addresses, titles, keys removed).
+- **Caps key** on the launcher keyboard (picture preset names).
+- **Updater** reads releases without a token now that the repository is public.
+- **PC player**: a film started from Aurora's PC submenu goes back there when it ends, and the screen stays black between
+  Aurora and the film (no PC player Home in between).
+- **Since 2.5.0**: Quick Settings over the TV submenu, the screensaver keeps the screen and starts 15 s after a pause,
+  Watch on watched.cx, a memory guard against the out-of-memory restarts, captions through the backend, a 1920x1080
+  wallpaper copy, a faster cold start (about 42 s).
 
-Physical checks still open on the C4 are listed in TASKS.md.
+Checks on the LG C4 are in docs/verification/ and TASKS.md.

@@ -28,7 +28,8 @@ function clean(text) {
     .replace(/https?:\/\/watched\.cx\/[^\s|)"']*/gi, 'watched.cx/<page>')
     .replace(/\/library\/metadata\/\d+[^\s"')]*/g, '/library/metadata/<item>')
     .replace(/\b(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|[A-Za-z0-9_-]{32,})\b/g, '<secret>')
-    .replace(/"[^"\n]{3,120}"/g, '"<text>"');
+    // quoted text with a space in it (a title, a name); JSON keys and values without spaces stay readable
+    .replace(/"[^"\n:,{}\[\]]*\s[^"\n:,{}\[\]]*"/g, '"<text>"');
 }
 
 module.exports = function reports({ base, log, version, foreground, memory, run = defaultRun, request = defaultRequest }) {

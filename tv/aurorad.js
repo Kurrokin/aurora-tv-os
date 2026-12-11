@@ -1073,7 +1073,7 @@ const noScreensaverLogged = new Map();
 function mediaSummary(media, pipelines) {
   const fg = (media?.foregroundAppInfo || []).filter(Boolean).map(item =>
     (item.appId || '?') + ':' + (item.playState || item.playbackState || item.mediaState || (item.playing === true ? 'playing' : item.playing === false ? 'not playing' : '?')));
-  const list = Array.isArray(pipelines) ? pipelines : pipelines?.pipelines || [];
+  const list = mediaIdle.pipelineList(pipelines) || [];
   const pl = list.filter(Boolean).map(item => (item.currentAppId || '?') + ':' + (item.type || '?') +
     (item.is_foreground ? ':front' : '') + ':' + (Array.isArray(item.resource) ? item.resource.length + 'res' : '?') +
     (item.playState || item.pipelineState || item.state ? ':' + (item.playState || item.pipelineState || item.state) : ''));
@@ -1131,7 +1131,7 @@ setInterval(async function () {
     if (await mediaIdle.readyToStart(expected, readForeground, readMedia, stillIdle, !isLauncher(expected),
       (media, pipelines, foreground) => confirmEmptyMedia(media, pipelines, foreground, revision),
       (why, media, pipelines) => {
-        const list = Array.isArray(pipelines) ? pipelines : pipelines?.pipelines || [];
+        const list = mediaIdle.pipelineList(pipelines) || [];
         if (media?.foregroundAppInfo?.length || list.some(item => item?.currentAppId === expected)) noScreensaver(expected, why, media, pipelines);
       })) {
       log('idle ' + idleSecs() + 's in ' + expected + ' -> screensaver');

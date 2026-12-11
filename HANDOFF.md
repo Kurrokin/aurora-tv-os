@@ -1,12 +1,18 @@
 # Handoff: Aurora TV OS
 
-_Last updated 2026-12-09 (end of round): Aurora 2.5.2 on the C4; records updated; not committed_
+_Last updated 2026-12-11: Aurora 2.5.3 on the C4 (deployed 2026-12-10); records updated; committed and pushed_
 
 This file tells whoever picks this up next (a person or an AI session) where things stand.
 **Read [RULES.md](RULES.md) first.** For current status, see [TASKS.md](TASKS.md). For how the parts
 fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [README.md](README.md).
 
 ## Start here (next session)
+
+**Latest (2026-12-10, Aurora 2.5.3).** Deployed to the C4 at about 18:25 UTC. Evidence: `docs/verification/2.5.3.md`.
+- The PC player check on GitHub (`Check PC player`, run 48612291607) FAILED on a `plx_base` test TMPDIR leftover. Fix or confirm it before trusting the PC package (it carries `native/pc-return.patch`).
+- The TV was off for part of the round; it answered SSH only after Wake-on-LAN. The screensaver and turn-off paths are not verified on the TV.
+- Reports: the TV keeps them in `/media/developer/aurora/reports/`; `deploy.ps1` files them with the GitHub CLI.
+- Next: Next episode in the PC submenu player bar (not started); the owner's checks in TASKS.md.
 
 **Where the last session stopped (2026-12-09, about 16:19 UTC).** Aurora 2.5.2 is deployed to the C4 and is what runs.
 Nothing is half-edited. Everything since commit `72feb0b` (2.4.1 fourth batch to 2.5.2) is committed and pushed to GitHub branch `aurora-2.4` (2026-12-09; see `git log`).
