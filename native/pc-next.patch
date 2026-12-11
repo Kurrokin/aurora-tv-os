@@ -102,10 +102,10 @@ index e887d3d..75f9544 100644
      fn hands_the_argument_over_once() {
          let _serial = plx_base::testlock::serial();
 diff --git a/rust-modules/src/app/deeplink.rs b/rust-modules/src/app/deeplink.rs
-index d500927..0329763 100644
+index d500927..aeb9f4a 100644
 --- a/rust-modules/src/app/deeplink.rs
 +++ b/rust-modules/src/app/deeplink.rs
-@@ -101,8 +101,56 @@ fn note_aurora(v: &serde_json::Value) {
+@@ -101,8 +101,57 @@ fn note_aurora(v: &serde_json::Value) {
      AURORA_RETURN.store(back, Relaxed);
      if back && v.pointer("/parameters/plex/action").and_then(|a| a.as_str()) == Some("play") { curtain_on(); }
      else if !back { CURTAIN.store(false, Relaxed); }
@@ -129,10 +129,11 @@ index d500927..0329763 100644
 +    (!key.is_empty() && key.len() <= 20 && key.bytes().all(|b| b.is_ascii_digit())).then_some(key)
  }
  
-+/// Aurora: the ratingKeys of `parameters.aurora.next`, in order, digits only, at most 200.
++/// Aurora: the ratingKeys of `parameters.aurora.next`, in order, digits only (Aurora's launcher sends the episodes after
++/// the started one; the launch payload bounds how many).
 +fn aurora_next_list(v: &serde_json::Value) -> Vec<String> {
 +    v.pointer("/parameters/aurora/next").and_then(|n| n.as_array())
-+        .map(|list| list.iter().filter_map(|k| key_text(Some(k))).take(200).collect())
++        .map(|list| list.iter().filter_map(|k| key_text(Some(k))).collect())
 +        .unwrap_or_default()
 +}
 +
@@ -162,7 +163,7 @@ index d500927..0329763 100644
  /// Aurora: the black curtain is up from now (see [`AURORA_RETURN`]).
  pub(crate) fn curtain_on() {
      use std::sync::atomic::Ordering::Relaxed;
-@@ -125,8 +173,13 @@ pub(crate) fn curtain(now: u32) -> bool {
+@@ -125,8 +174,13 @@ pub(crate) fn curtain(now: u32) -> bool {
  pub(crate) fn curtain_lift() { CURTAIN.store(false, std::sync::atomic::Ordering::Relaxed); }
  
  /// Aurora: the player's leave ritual ran. A film Aurora started quits the app (the next loop turn) behind the curtain.
@@ -177,7 +178,7 @@ index d500927..0329763 100644
      if AURORA_RETURN.swap(false, Relaxed) {
          curtain_on();
          AURORA_QUIT.store(true, Relaxed);
-@@ -594,6 +647,20 @@ mod tests {
+@@ -594,6 +648,20 @@ mod tests {
          assert!(!link.step(LinkEvent::Frame, &e).open_settings);
      }
  
