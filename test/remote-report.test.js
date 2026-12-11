@@ -22,8 +22,10 @@ test('remote buttons switch Aurora\'s preset off and on, one or all, and leave o
   fs.writeFileSync(path.join(base, 'keybinds-before-aurora.json'), JSON.stringify({ 412: { action: 'passthrough' } }));
   const r = remote({ base, file, log: () => {}, settings, saveSettings: change => Object.assign(settings, change) });
   let s = r.status();
-  assert.deepEqual(s.buttons.map(b => [b.code, b.on]), [['773', true], ['412', true], ['787', false], ['blue-hold', true]]);
+  assert.deepEqual(s.buttons.filter(b => b.on !== null).map(b => [b.code, b.on]),
+    [['773', true], ['412', true], ['787', false], ['blue-hold', true]]);
   assert.match(s.buttons[0].does, /Aurora's Home/);
+  assert.equal(s.buttons.find(b => b.code === '400').action, 'tv', 'a button the preset leaves alone is the TV\'s');
   r.setOne('773', false);
   let now = JSON.parse(fs.readFileSync(file, 'utf8'));
   assert.equal(now[773], undefined, 'Home goes back to the TV');
@@ -38,6 +40,35 @@ test('remote buttons switch Aurora\'s preset off and on, one or all, and leave o
   assert.equal(settings.blueHold, false);
   now = JSON.parse(fs.readFileSync(file, 'utf8'));
   assert.deepEqual(Object.keys(now).sort(), ['412', '999']);
+});
+
+test('a remote button is mapped to an action, to nothing or back to the TV; BACK only to BACK or the TV', t => {
+  const base = tmp(t), file = path.join(base, 'hook', 'keybinds.json'), settings = {};
+  fs.writeFileSync(path.join(base, 'keybinds-aurora.json'), JSON.stringify({ 402: exec('bright-up'), 412: exec('back') }));
+  fs.mkdirSync(path.dirname(file));
+  fs.writeFileSync(file, JSON.stringify({ 402: exec('bright-up'), 412: exec('back') }));
+  const r = remote({ base, file, log: () => {}, settings, saveSettings: change => Object.assign(settings, change) });
+  let s = r.map('402', 'screensaver');
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8'))[402], exec('screensaver'));
+  assert.equal(s.buttons.find(b => b.code === '402').action, 'screensaver');
+  assert.equal(s.buttons.find(b => b.code === '402').on, false, 'no longer Aurora\'s preset');
+  r.map('400', 'none');
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8'))[400], { action: 'ignore' });
+  s = r.map('400', 'tv');
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8'))[400], undefined);
+  assert.equal(s.buttons.find(b => b.code === '400').does, "The TV's own (LG)");
+  assert.throws(() => r.map('412', 'screensaver'), /cannot/);
+  assert.throws(() => r.map('116', 'launcher'), /Not a button/);
+  // a "before" copy taken while Aurora's preset was already on (Aurora's own "switched off" binding) is not the TV's
+  fs.writeFileSync(path.join(base, 'keybinds-aurora.json'), JSON.stringify({ 402: exec('bright-up'), 412: exec('back'), 787: { action: 'ignore' } }));
+  fs.writeFileSync(path.join(base, 'keybinds-before-aurora.json'), JSON.stringify({ 787: { action: 'ignore' }, 412: exec('back') }));
+  r.map('787', 'tv');
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8'))[787], undefined, 'Channel List goes back to the TV');
+  r.map('blue-hold', 'tv');
+  assert.equal(settings.blueHold, false);
+  s = r.setAll(true);
+  assert.equal(s.on, s.total);
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8'))[402], exec('bright-up'));
 });
 
 test('a report is cleaned for the public repository, kept without a token and sent with one', async t => {

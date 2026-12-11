@@ -1,3 +1,20 @@
+# Aurora 2.5.4
+
+- **PC player**: when a film ends and nothing is in front, Aurora opens its PC submenu instead of staying black. An input in front
+  makes Aurora wait for the player to quit first.
+- **Screensaver after a pause**: moving the pointer no longer restarts the wait. New setting **After a title is paused** (15 s to 10 min,
+  or the same as the screensaver delay). BACK while the screensaver is up only ends it.
+- **Launcher settings**: one **Power** entry with Restart the TV and Turn off the TV. Hold OK on a category to move it (Reorder
+  categories removed).
+- **Picture mode**: the name follows the preset you chose. **Show all presets** lists every kind of picture; presets can be hidden.
+- **Remote buttons**: a picture of the remote. Hover a button to see what it does; OK changes it (the TV's own, nothing, or an Aurora action).
+- **Pixel Cleaning**: the quick-menu hint shows when it last completed.
+- **Logs**: `logs/aurorad.log` on the TV keeps the power, network and SSH lines across restarts. `tools/wake-tv.ps1` wakes a TV in
+  standby from `deploy.ps1`.
+
+Evidence: docs/verification/2.5.4.md. Not verified there: the SSH failure itself, a pause with the remote held, other apps than the
+PC player, Wake-on-LAN on the C4, a real press on a remapped button, and Dolby Vision on screen.
+
 # Aurora 2.5.3
 
 - **Turn off the TV** in Launcher settings, next to Restart: every open app (the browser, the PC player, streaming apps)

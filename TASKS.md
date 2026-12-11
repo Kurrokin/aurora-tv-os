@@ -2,28 +2,28 @@
 
 Status: ✅ done and verified on the TV · 🟡 done in code, not deployed or not verified · 🔨 in progress · ⬜ not started · ⏸ deferred at the owner's request · ⛔ declined
 
-## Open tasks — consolidated 2026-12-07 (updated 2026-12-11, Aurora 2.5.3; new items 2026-12-11)
+## Open tasks — consolidated 2026-12-07 (updated 2026-12-11, Aurora 2.5.4; new items 2026-12-11)
 
 ### New from the owner — 2026-12-11 (after Aurora 2.5.3)
 
-Nothing below is started yet. Items marked "reopened" were already on the list and the owner reports them again.
+Status after Aurora 2.5.4 (2026-12-11, about 21:40 to 22:25 UTC, deployed to the C4): see [docs/verification/2.5.4.md](docs/verification/2.5.4.md). Items marked "reopened" were already on the list and the owner reports them again.
 
-- ⬜ **SSH not reachable (reopened).** Same report as the SSH item above, from 2026-12-11. Check the `network:` log lines in aurorad first.
-- ⬜ **Screensaver does not start after paused media (reopened).** The Screensaver setting says it should open after the chosen time, but a paused film or show does not open it. The 2.5.2 fix (`pausedIdleSeconds`) and the 2.5.3 logging (`no screensaver in <app>`) are the starting points. Check on the C4 with the log open.
-- ⬜ **Pixel Cleaning quick-menu description: last successful run.** Hovering the Pixel Cleaning item in the quick menu shows the date and time it last completed (from the TV's last completion timestamp).
-- ⬜ **Launcher settings: merge Restart and Turn off into one entry.** One settings item named Power with two sub-settings: Restart the TV and Turn off the TV.
-- ⬜ **Quick launcher: remove "Reorganize" and allow free moving.** Remove the reorganize settings. Long press an item to pick it up and move it freely, the same way Quick Settings works.
-- ⬜ **PC player shows a black screen after exiting media.** Reproduce: play in the PC player, exit, and the screen stays black.
-- ⬜ **Picture mode shows renamed presets (bug).** When Dolby Vision is active, Cinemabright is renamed to Dolby Vision in the list but the picture mode still shows Cinemabright as the name and as the default. The display name and the chosen default must match the new name.
-- ⬜ **Picture mode: show or hide all presets.** An option to show every preset, including those not available for the current signal (for example, in SDR show the Dolby Vision and HDR presets too), and to hide the ones not wanted.
-- ⬜ **Remote buttons in Quick Settings: picture of the remote.** Replace the list with a picture of the remote. Hovering a button shows what it is mapped to; pressing it lets the owner remap it.
-- ⬜ **Launcher settings submenus: redesign.** Redesign every submenu. The main Launcher settings menu stays as it is. Add an option in Appearance to switch back to the current design.
+- 🟡 **SSH not reachable (reopened).** Not reproduced: the TV answered SSH all round. Logs now persist in `/media/developer/aurora/logs/aurorad.log` (`power:`, `network:`, `SSH on <address>`, `front:`, screensaver and PC player lines survive restarts). `tools/wake-tv.ps1`, run by `deploy.ps1` when port 22 is closed, wakes a TV in standby (Quick Start+ suspends it). Next: read `logs/aurorad.log` after the next failure.
+- 🟡 **Screensaver does not start after paused media (reopened).** Checked on the C4: a paused PC film got the screensaver 15 s after the pause. Fixed: pointer motion no longer restarts the paused wait; new setting "After a title is paused" (`pausedIdleSeconds`, 0 = same as "starts after"); BACK while the screensaver overlay is up only ends it; the overlay closes whatever is in front. Not checked: a remote held in the hand, other apps.
+- ✅ **Pixel Cleaning quick-menu description: last successful run.** Checked on the C4: "Pixel Cleaning · last completed Dec 11, 11:13 PM · hold OK to move".
+- ✅ **Launcher settings: merge Restart and Turn off into one entry.** Power entry with Restart the TV and Turn off the TV. Checked in Chromium and on the C4 screen; Turn off itself not run.
+- 🟡 **Quick launcher: remove "Reorganize" and allow free moving** (covers the hold-to-move settings categories and the removed "Reorder categories"). Hold OK picks a category up; ◀ ▶ ▲ ▼ or the pointer moves it; OK saves; BACK puts it back. Checked in Chromium against the C4 backend (the owner's order restored afterwards); seen on the C4 screen.
+- ✅ **PC player shows a black screen after exiting media.** Reproduced and fixed on the C4: an empty foreground opens Aurora's PC submenu after 1.2 s; an input in front makes Aurora wait up to 5 s for the player to quit. Evidence section 3.
+- 🟡 **Picture mode shows renamed presets (bug).** Fixed: the preset you chose names the picture (`presetId`), or one with the TV's mode. Checked in Chromium with the launcher state set by hand; no Dolby Vision picture was on screen.
+- 🟡 **Picture mode: show or hide all presets.** "Show all presets" and Hide / Show in each preset's hold menu. Checked in Chromium against the C4 backend (settings put back); seen on the C4 screen.
+- 🟡 **Remote buttons in Quick Settings: picture of the remote.** Checked in Chromium against the C4 backend (Yellow → Nothing → the TV's own) and on the C4 screen. A real press on a remapped button not tried.
+- ⬜ **Launcher settings submenus: redesign.** Not started; left out by the owner in this round. Add an option in Appearance to switch back to the current design.
 
 ### New from the owner — 2026-12-10 (Aurora 2.5.3)
 
 Evidence: [docs/verification/2.5.3.md](docs/verification/2.5.3.md). Deployed to the C4 at about 18:25 UTC. The PC player CI check failed (see the evidence).
 
-- 🟡 **Screensaver in apps without media and after a pause (Apple TV, YouTube).** The reason is now logged (`no screensaver in <app>`); empty pipeline replies count as no media. Verify on the C4.
+- 🟡 **Screensaver in apps without media and after a pause (Apple TV, YouTube).** The reason is now logged (`no screensaver in <app>`); empty pipeline replies count as no media. Idle in YouTube with no media worked on the C4 in 2.5.4 (`idle 60s in youtube.leanback.v4 -> screensaver`); see [docs/verification/2.5.4.md](docs/verification/2.5.4.md) (section 2). Still 🟡: a paused title with the remote held was not checked.
 - 🟡 **Turn off the TV** next to Restart (closes open apps first). Built; not run on the TV.
 - 🟡 **Caps key** on the launcher keyboard. Checked in Chromium; not checked on the C4 screen.
 - 🟡 **Remote buttons page** (all or one, with what each does). Checked on the emulator and in Chromium.

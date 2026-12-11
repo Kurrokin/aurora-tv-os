@@ -1,6 +1,6 @@
 # Handoff: Aurora TV OS
 
-_Last updated 2026-12-11: Aurora 2.5.3 on the C4 (deployed 2026-12-10); records updated; committed and pushed_
+_Last updated 2026-12-11: Aurora 2.5.4 on the C4 (deployed 2026-12-11, about 21:40 to 22:25 UTC); records updated; not committed_
 
 This file tells whoever picks this up next (a person or an AI session) where things stand.
 **Read [RULES.md](RULES.md) first.** For current status, see [TASKS.md](TASKS.md). For how the parts
@@ -8,7 +8,15 @@ fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [R
 
 ## Start here (next session)
 
-**Latest (2026-12-10, Aurora 2.5.3).** Deployed to the C4 at about 18:25 UTC. Evidence: `docs/verification/2.5.3.md`.
+**Latest (2026-12-11, Aurora 2.5.4).** Deployed to the C4 in several runs between about 21:40 and 22:25 UTC, with `.\deploy.ps1`. The PC player package was left out of those runs (the same build was already installed). Evidence: `docs/verification/2.5.4.md`, including its "Not verified" list.
+- Checked on the C4: the PC player black screen after exiting media (an empty foreground opens Aurora's PC submenu after 1.2 s); the screensaver 15 s after a paused PC film; the Pixel Cleaning last-completed hint ("last completed Dec 11, 11:13 PM"); the Power entry (Restart and Turn off; Turn off itself not run).
+- Checked in Chromium against the C4 backend, and seen on the C4 screen: hold-to-move settings categories, Show all presets and Hide, the Remote buttons picture (Yellow → Nothing → the TV's own). The picture preset names were checked with the launcher state set by hand; no Dolby Vision picture was on screen.
+- SSH not reachable: not reproduced (the TV answered SSH from 21:43 to 22:25 UTC). Logs persist in `/media/developer/aurora/logs/aurorad.log`; `tools/wake-tv.ps1` runs from `deploy.ps1` when port 22 is closed.
+- Node 86 of 86 on the C4 (Node v20.12.2); every `.js` file passed `node --check` there.
+- Not committed. The owner did not ask for an upload.
+- The first deploy of the round filed the old kept report `report-1796927042787.md` as GitHub issue https://github.com/Kurrokin/aurora-tv-os/issues/2 (existing `deploy.ps1` behaviour from 2.5.3).
+
+**Previous (2026-12-10, Aurora 2.5.3).** Deployed to the C4 at about 18:25 UTC. Evidence: `docs/verification/2.5.3.md`.
 - The PC player check on GitHub (`Check PC player`, run 48612291607) FAILED on a `plx_base` test TMPDIR leftover. Fix or confirm it before trusting the PC package (it carries `native/pc-return.patch`).
 - The TV was off for part of the round; it answered SSH only after Wake-on-LAN. The screensaver and turn-off paths are not verified on the TV.
 - Reports: the TV keeps them in `/media/developer/aurora/reports/`; `deploy.ps1` files them with the GitHub CLI.
@@ -25,8 +33,10 @@ Nothing is half-edited. Everything since commit `72feb0b` (2.4.1 fourth batch to
 - Evidence: `docs/verification/2.5.2.md` (sections 1 to 4, and "Not verified"). The owner's checks are under "Next work" below.
 
 **State of the LG C4 (`10.0.0.6`).**
-- Aurora 2.5.2 runs (`release.json`, `appinfo.json` and Launcher settings > System read 2.5.2). 81 of 81 Node tests passed on
-  the C4's Node v20.12.2.
+- Aurora 2.5.4 runs (`release.json`, `appinfo.json` and Launcher settings > System read 2.5.4). 86 of 86 Node tests passed on the
+  C4's Node v20.12.2 (2.5.4). The TV was left on HDMI 3, the owner's input. Deployed 2.5.4 hashes (first 12): `app/main.js`
+  0adf7fecf1ed, `app/features.js` 7759e914a644, `app/themes.css` 98036b02ba88, `tv/aurorad.js` 1dffcb0dc119, `tv/remote.js`
+  476f498f0d50, `tv/ssh.js` 031b2303f864.
 - TV tab mode is **Browser** (`tvLaunchMode: browser`, the owner's choice after the 2.5.2 crash check). Browser mode opens
   watched.cx/tvui in the LG browser, which is the heavy part. Watched in Aurora (the TV submenu) uses far less memory. Ask the
   owner before changing this.
@@ -63,35 +73,34 @@ Nothing is half-edited. Everything since commit `72feb0b` (2.4.1 fourth batch to
   - Deploy refuses while the launcher is in front ("The foreground launcher is in use"). Switch the TV to HDMI 3 first.
   - Deploy command last used: `.\deploy.ps1 -PlexServerAddress 10.0.0.5 -PlexGatewayAddress 10.0.0.138`. A plain
     `.\deploy.ps1` leaves `plex-lan-route` as it is.
+  - PC title test (2.5.4): `POST /launch {id:com.aurora.pcplayer, returnToPc:true, params}` with Aurora in front, where `params`
+    come from `GET /plex/native?key=1`. BACK through the hook-log lines works (see above). Keep tests short: the owner is often
+    using the TV.
 
-**Git.** This round's work (2.5.2, and everything since commit `72feb0b`: the 2.4.1 fourth batch, 2.5.0, 2.5.1 and 2.5.2) is
-committed and pushed to GitHub branch `aurora-2.4` on 2026-12-09 at the owner's request, with the git-sync
-agent (one commit; see `git log`). Not merged to `main`, no PR.
-Commit, push or open a PR only when the owner asks (RULES.md 14).
+**Git.** Branch `aurora-2.4`. The last commit is `10d52e6` (see `git log`). Uncommitted since `10d52e6`: `app/appinfo.json`,
+`app/features.js`, `app/main.js`, `app/themes.css`, `deploy.ps1`, `test/remote-report.test.js`, `tv/aurorad.js`, `tv/release.json`,
+`tv/remote.js`, `tv/ssh.js`, `tv/tvctl.sh`, the new `tools/wake-tv.ps1` and `docs/verification/2.5.4.md`. Nothing is merged to
+`main`, and there is no PR. Commit, push or open a PR only when the owner asks (RULES.md 14).
 Deployed 2.5.0 hashes (first 12, for the record): `watched-player.js` 4ed34754d58b, `tv-submenu.js` 70a3b7f926f5,
 `streaming.css` 909082aef42e, `main.js` 1dc9b79f3e5e, `watched.js` bbdfecc9970b, `aurorad.js` 1afa6ba8970f, `watched-hls.js`
 3e4ef31ccefc. The 2.5.1 hashes above replace them.
 
 **Next work, in order.**
-1. SSH reachability (the owner's 2.5.2 task, TASKS.md). Not reproduced. Read `/tmp/aurorad.log` for `network:` and the SSH
-   keeper's lines first, and ask the owner before any change on the TV (RULES.md 3). Facts and the Wi-Fi channel are in
-   `docs/verification/2.5.2.md` (section 4).
-2. The memory guard's last resort (browser closed with the note) is unverified. Test only with the owner's agreement, since it
-   needs the TV near its memory limit.
-3. Owner checks on the C4 (the owner watches; the TV is on HDMI 3 unless a check needs it):
-   - Quick Settings over the TV submenu and over a playing title: the look was not judged on the screen.
-   - The player's no-source note on screen ("watched.cx may ask to confirm a human; Aurora does not answer it").
-   - The PC submenu after Stop (2.5.1 returns there; the owner's task said "TV submenu"). Owner to confirm.
-   - Crashes and slow Home: use the launcher normally and read `/tmp/aurorad.log` if a black screen or a Home reload comes
-     back. No page restart was seen in 2.5.1.
-   - Wake from standby: Aurora in front (the "Always start on the launcher" item in TASKS.md).
-4. With the owner: Green key, Small subtitles and PC-only language choices in the PC player; a Dolby Vision Profile 8 title;
-   picture-preset editing (external picture-mode refresh and HDMI connection refresh).
-5. Privacy: the owner decides whether to block `ngfts.lge.com` (live, an LG platform server). `homeprv.lge.com` and
-   `rdl.lge.com` no longer resolve. Nothing has been changed. The owner's choice on the TV tab's Browser mode is open too.
-6. Kitsune when its segments stop answering 502 (both anime audio languages). Overgeared S1E11 still has no server. Tanuki
-   and Prism are behind Cloudflare Turnstile and stay out of Aurora; the viewer completes that check on watched.cx.
-7. Commit and push only when the owner asks.
+1. Owner checks on the C4 from 2.5.4 (the owner watches; the TV is on HDMI 3 unless a check needs it; keep tests short, RULES.md 3):
+   - A pause with the remote held in the hand (pointer motion), and in other apps (Netflix, Apple TV, the TV submenu's player).
+   - A real press on a remapped button (Yellow → Nothing → the TV's own).
+   - The Dolby Vision preset name on screen (the owner's "Dolby vision" is Cinema Home at backlight 33).
+   - Turn off the TV (not run yet; it closes open apps first).
+2. SSH reachability (the owner's task, TASKS.md). Not reproduced (`docs/verification/2.5.4.md`, section 1). After the next failure, read `/media/developer/aurora/logs/aurorad.log` for `power:` (standby), `network:` and `SSH on` lines around that time. Ask the owner before any change on the TV (RULES.md 3).
+3. Launcher settings submenus redesign (TASKS.md). The owner left it out of 2.5.4; start it only when the owner asks.
+4. Next episode button in the PC submenu player bar (from 2.5.3; not started).
+5. The `Check PC player` CI failure from 2.5.3 (run 48612291607, a `plx_base` test TMPDIR leftover). Fix or confirm it before trusting the PC package.
+6. The memory guard's last resort (browser closed with the note) is unverified. Test only with the owner's agreement, since it needs the TV near its memory limit.
+7. Older checks still open from 2.5.1 and 2.5.2: Quick Settings over the TV submenu and over a playing title (the look was not judged on the screen); the player's no-source note on screen; the PC submenu after Stop (owner to confirm); crashes and slow Home (read the log if they come back); wake from standby with Aurora in front.
+8. With the owner: Green key, Small subtitles and PC-only language choices in the PC player; a Dolby Vision Profile 8 title; picture-preset editing (external picture-mode refresh and HDMI connection refresh).
+9. Privacy: the owner decides whether to block `ngfts.lge.com` (live, an LG platform server). `homeprv.lge.com` and `rdl.lge.com` no longer resolve. Nothing has been changed. The owner's choice on the TV tab's Browser mode is open too.
+10. Kitsune when its segments stop answering 502 (both anime audio languages). Overgeared S1E11 still has no server. Tanuki and Prism are behind Cloudflare Turnstile and stay out of Aurora; the viewer completes that check on watched.cx.
+11. Commit and push only when the owner asks.
 
 **Emulator (for checks that must not touch the TV).**
 - Start the VM: `"C:\Program Files\Oracle\VirtualBox\VBoxManage.exe" startvm aurora-ose-2.28 --type headless`.
@@ -109,7 +118,15 @@ Deployed 2.5.0 hashes (first 12, for the record): `watched-player.js` 4ed34754d5
 
 ## Where things stand (latest first)
 
-* **2026-12-09 (latest): Aurora 2.5.2, deployed to the C4 (last deploy about 16:19 UTC), not committed.** The owner's report
+* **2026-12-11 (latest): Aurora 2.5.4, deployed to the C4 (about 21:40 to 22:25 UTC), not committed.** Round of the owner's
+  2026-12-11 list (TASKS.md, "New from the owner — 2026-12-11"). Checked on the C4: the PC player black screen after exiting media
+  (fixed in `tv/aurorad.js`: an empty foreground opens Aurora's PC submenu after 1.2 s), the screensaver 15 s after a paused PC
+  film, the Pixel Cleaning last-completed hint, and the Power entry. Checked in Chromium against the C4 backend: hold-to-move
+  categories, picture preset names, Show all presets and Hide, and the Remote buttons picture with remap (`POST /remote {code,
+  action}`). SSH: not reproduced; logs persist in `logs/aurorad.log`. Node 86/86 on the C4. Not done: the launcher submenu
+  redesign (left out by the owner). Evidence: `docs/verification/2.5.4.md`.
+
+* **2026-12-09: Aurora 2.5.2, deployed to the C4 (last deploy about 16:19 UTC), not committed.** The owner's report
   "my TV crashed today" was a kernel out-of-memory panic (`vm.panic_on_oom=1`) at 07:41 TV clock: the LG browser on watched.cx
   held about 950 MB, and the TV tab had been set to Browser mode two minutes before. Fixed in `tv/aurorad.js`: `openSiteTrip()`
   for every watched.cx trip, and a memory guard every 2 s that closes heavy background apps, or the browser when the TV is about

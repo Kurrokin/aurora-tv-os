@@ -29,7 +29,7 @@ const WP_DIR = path.join(BASE, 'wallpaper');
 const DEFAULTS = {
   port: 7777,
   idleSeconds: 15,
-  pausedIdleSeconds: 15,               // the screensaver this long after a title is paused (2.5.2); 0 = only idleSeconds
+  pausedIdleSeconds: 15,               // the screensaver this long after a title is paused (2.5.2); 0 = idleSeconds (2.5.4)
   screensaver: 'aurora',               // 'aurora' = Aurora fireworks (closes on any key), 'native' = LG app
   nativeScreensaverId: 'com.webos.app.screensaver',
   launcherId: 'com.aurora.launcher',
@@ -73,7 +73,34 @@ cfg.weather = Object.assign({}, DEFAULTS.weather, cfg.weather || {});
 
 function log() {
   const args = Array.prototype.slice.call(arguments);
-  console.log(new Date().toISOString(), '[aurorad]', args.join(' '));
+  const line = new Date().toISOString() + ' [aurorad] ' + args.join(' ');
+  console.log(line);
+  keepLine(args.join(' '), line);
+}
+/* /tmp/aurorad.log is gone after every TV restart, and the owner's reports of 2026-12-11 (SSH not answering, no
+   screensaver after a pause) came after one. Lines about the network, power, SSH, the screensaver and the PC player are
+   also kept in BASE/logs/aurorad.log (2.5.4), which survives a restart: two files of 256 KB at most (aurorad.log and
+   aurorad.log.1), written in the background, at most a few lines a minute. */
+const KEEP_LOG = path.join(BASE, 'logs', 'aurorad.log');
+const KEEP_LINES = /^(?:network:|power:|SSH|Homebrew SSH|Restarting unresponsive|Restored the configured|listening on|paused |no screensaver|idle \d|screensaver|closing LG screensaver|PC player|memory low|front:|nothing in front|Aurora opened|TV power-off|sleep timer|picture mode)/;
+let keepQueue = [], keepWriting = false, keepWritten = 0;
+function keepLine(text, line) {
+  if (!KEEP_LINES.test(text) || keepQueue.length > 200) return;
+  keepQueue.push(line + '\n');
+  if (!keepWriting) flushKeep();
+}
+function flushKeep() {
+  if (!keepQueue.length) { keepWriting = false; return; }
+  keepWriting = true;
+  const chunk = keepQueue.join(''); keepQueue = [];
+  fs.mkdir(path.dirname(KEEP_LOG), { recursive: true }, () => {
+    const rotate = keepWritten++ % 50 === 0;
+    fs.stat(KEEP_LOG, (statError, st) => {
+      const next = () => fs.appendFile(KEEP_LOG, chunk, () => flushKeep());
+      if (rotate && !statError && st.size > 256 * 1024) fs.rename(KEEP_LOG, KEEP_LOG + '.1', next);
+      else next();
+    });
+  });
 }
 /* Memory for the crash audit. The C4 has 2 GB and often under 100 MB available (Netflix and the inputs preloaded, the
    PC player kept in the background); webOS then ends apps it does not need. A low moment is logged at most every 10
@@ -201,7 +228,7 @@ const SETTING_TYPES = { theme: 'string', intro: 'boolean', notifications: 'boole
   ccFeatureButtonsManaged: 'boolean', ccPixelButtonsManaged: 'boolean', picturePresets: 'object',
   clockZone: 'string', clockTemp: 'boolean', ccClockZone: 'string', ccTemp: 'boolean', glassTvSettings: 'boolean',
   ccGlassButtonManaged: 'boolean', startOnLauncher: 'boolean', glassTint: 'string', glassTintStrength: 'string',
-  hdmiStyle: 'string' };
+  hdmiStyle: 'string', pictureShowAll: 'boolean', pictureHidden: 'object' };
 // A second clock's time zone: an IANA name such as America/New_York, or '' for none.
 const TIME_ZONE = /^(?:|UTC|[A-Z][A-Za-z_]+(?:\/[A-Z][A-Za-z_+-]+){1,2})$/;
 const PC_THEMES = ['aurora', 'classic', 'native', 'cinema', 'fusion', 'showcase'];
@@ -261,6 +288,10 @@ function saveSettings(change) {
   if (settings.weather && !validWeather(settings.weather)) delete settings.weather;
   const presets = require('./picture-presets')(settings.picturePresets);
   if (presets) settings.picturePresets = presets; else delete settings.picturePresets;
+  // Picture presets hidden from the list and the picture cycle (2.5.4): preset ids
+  if (Array.isArray(settings.pictureHidden))
+    settings.pictureHidden = [...new Set(settings.pictureHidden.filter(id => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(id)))].slice(0, 80);
+  else delete settings.pictureHidden;
   writeJSON(SETTINGS_FILE, settings);
   return settings;
 }
@@ -381,9 +412,14 @@ async function getGameOptimizer() {
   const value = mode && typeof mode === 'object' ? mode[input] : mode;
   return { mode: mode, input: input, value: value };
 }
+/* The preset the viewer chose last (2.5.4): two presets can share a picture mode (the owner's "Dolby vision" is
+   Cinema Home with backlight 33), and the TV's backlight can differ from the preset's. The launcher shows this preset's
+   name while the TV is still in its mode. Kept in memory only. */
+let chosenPreset = null;
 async function getPicture() {
   const [pic, optimizer] = await Promise.all([getPicturePreset(), getGameOptimizer()]);
-  return Object.assign(pic, { gameOptimizerActive: optimizer.value === 'on' });
+  return Object.assign(pic, { gameOptimizerActive: optimizer.value === 'on',
+    presetId: chosenPreset && chosenPreset.mode === pic.pictureMode && chosenPreset.range === pic.range ? chosenPreset.id : '' });
 }
 async function getPicturePreset() {
   const r = await luna('luna://com.webos.settingsservice/getSystemSettings',
@@ -399,7 +435,20 @@ async function getPicturePreset() {
   const current = baseMode(raw);
   if (current && modes.indexOf(current) < 0) modes.push(current);
   return { backlight: parseInt(s.backlight, 10), pictureMode: current, raw: raw,
-    range: prefix === 'dolbyHdr' ? 'dolby' : prefix || 'sdr', modes: modes };
+    range: prefix === 'dolbyHdr' ? 'dolby' : prefix || 'sdr', modes: modes, allModes: modesByRange(known) };
+}
+/* Every range's picture modes (2.5.4, Picture mode > Show all presets): the TV lists the SDR, HDR and Dolby Vision
+   modes together (getSystemSettingDesc arrayExt), so the launcher can show the presets of the other kinds of picture too
+   (marked, and not selectable until such a picture is on screen). Only the modes LG's own menu offers. */
+const MENU_MODES = ['vivid', 'standard', 'eco', 'cinemaBright', 'cinema', 'sports', 'game', 'filmMaker', 'expert1', 'expert2'];
+function modesByRange(known) {
+  const out = { sdr: [], hdr: [], dolby: [] };
+  known.forEach(function (value) {
+    const range = pictureModeRange(value), key = range === 'dolbyHdr' ? 'dolby' : range || 'sdr', base = baseMode(value);
+    if (MENU_MODES.includes(base) && !out[key].includes(base)) out[key].push(base);
+  });
+  Object.keys(out).forEach(key => out[key].sort((a, b) => MENU_MODES.indexOf(a) - MENU_MODES.indexOf(b)));
+  return out;
 }
 // `mode` is a base name (eco, cinema...); returns {returnValue:false} without changing anything if this picture lacks it
 async function setPictureMode(mode, quiet) {
@@ -533,8 +582,10 @@ async function pcFilmOpen() {
    sent STOP here, which ended the film at once and the question never showed. On the player's own screens (no film
    open) BACK comes back to Aurora's PC catalog. */
 async function returnFromPcTitle() {
-  if (await pcFilmOpen() !== false) {
+  const open = await pcFilmOpen();
+  if (open !== false) {
     const sent = await sendBack();
+    log('PC player: BACK passed to the film (' + (open ? 'open' : 'state unknown') + ')' + (sent.returnValue === false ? ', not sent' : ''));
     watchPcStop();
     return sent;
   }
@@ -647,8 +698,11 @@ async function stopScreensaver() {
   const app = fwApp;
   clearFireworks();
   resetIdle();
-  if (app === CC_APP) return actualForeground === CC_APP
-    ? luna('luna://com.webos.applicationManager/closeByAppId', { id: app }) : { ok: true };
+  /* The overlay screensaver over an app (2.5.4): the overlay window lies above the app in front, which stays the
+     foreground app, so it is closed whatever is in front. Before, it was closed only when webOS named the overlay as
+     the app in front, which it does not: BACK, Home or the Movies button left the black overlay on the screen while the
+     app below went on (C4, 2026-12-11: a paused PC film, its screensaver, then Stop: the screen stayed black). */
+  if (app === CC_APP) return luna('luna://com.webos.applicationManager/closeByAppId', { id: app });
   if (await readForeground() !== app || fwApp) return { ok: true, wasShowing: false };
   return launch(app, { stopFireworks: true });
 }
@@ -697,8 +751,13 @@ function setSleep(minutes) {
 
 /* ---------------------------------------------------------- input / idle */
 let lastInput = performance.now(), idleRevision = 0, userActivity = 0;
-function resetIdle() {
+/* lastPress: the last button press or change on screen, without the pointer (2.5.4). The paused-media screensaver
+   waits from it: a Magic Remote held in the hand sends pointer motion all the time, and that kept a paused title from
+   ever getting the screensaver (owner report of 2026-12-11). The general idle time still counts the pointer. */
+let lastPress = performance.now(), pressRevision = 0;
+function resetIdle(pointer = false) {
   lastInput = performance.now();
+  if (!pointer) { lastPress = lastInput; pressRevision++; }
   idleRevision++;
   ssActive = false;
 }
@@ -707,16 +766,17 @@ const EVSIZE = (process.arch === 'arm64' || process.arch === 'x64') ? 24 : 16;
 const TYPE_OFF = EVSIZE - 8; // type(u16) code(u16) value(s32) at the end of the struct
 
 function onInputChunk(buf) {
-  let activity = false, wake = false;
+  let press = false, pointer = false, wake = false;
   for (let off = 0; off + EVSIZE <= buf.length; off += EVSIZE) {
     const type = buf.readUInt16LE(off + TYPE_OFF);
     if (type === 1 && buf.readInt32LE(off + TYPE_OFF + 4) === 1) {
-      activity = true;
+      press = true;
       if (keyDismissesScreensaver(buf.readUInt16LE(off + TYPE_OFF + 2))) wake = true;
     }
-    if (type === 2) activity = true;  // EV_REL: pointer or wheel
+    if (type === 2) pointer = true;  // EV_REL: pointer or wheel
   }
-  if (activity) noteActivity(wake);
+  if (press) noteActivity(wake);
+  else if (pointer) noteActivity(false, true);
 }
 function scanInputs() {
   let names = [];
@@ -741,11 +801,15 @@ scanInputs();
 setInterval(scanInputs, 10000); // Magic Remote reconnects create new devices
 
 // The user did something: restart the idle timer
-function noteActivity(key = true) {
-  resetIdle();
+function noteActivity(key = true, pointer = false) {
+  resetIdle(pointer);
+  // Pointer motion is not a choice of the viewer's: it does not count as activity for the guards that compare
+  // userActivity (a screensaver that is starting, the power-on guard). A held remote moves all the time (2.5.4).
+  if (pointer) return;
   userActivity++;
   if (key) failedSaverApp = '';
-  if (key && fwApp && fwApp === actualForeground && performance.now() - fwShownAt >= 350) {
+  // The overlay screensaver (fwApp CC_APP) lies over the app in front, so it is closed whatever is in front (2.5.4).
+  if (key && fwApp && (fwApp === actualForeground || fwApp === CC_APP) && performance.now() - fwShownAt >= 350) {
     stopScreensaver().catch(err => log('screensaver dismiss:', err.message));
   }
 }
@@ -776,7 +840,7 @@ function openRecents(hold) {
  * and went back to HDMI 3 within 0.5 s, with no line in the hook log. Removing 412 from keybinds.json gives BACK back to
  * webOS; backTaken() reads that file, so the two never disagree. If aurorad is not running, tvctl.sh sends the BACK. */
 const KEYBINDS = '/home/root/.config/lginputhook/keybinds.json';
-let kbStamp = '', kbTaken = false, kbScreensaver = new Set();
+let kbStamp = '', kbTaken = false, kbScreensaver = new Set(), kbOverlay = new Set();
 function readKeybinds() {
   try {
     const st = fs.statSync(KEYBINDS), stamp = st.mtimeMs + ':' + st.size;
@@ -787,8 +851,11 @@ function readKeybinds() {
       kbTaken = !!(b && b.action && b.action !== 'passthrough');
       kbScreensaver = new Set(Object.keys(bindings).filter(code => bindings[code]?.action === 'exec' &&
         /(?:^|\/)tvctl\.sh\s+screensaver\s*$/.test(bindings[code].command || '')).map(Number));
+      // buttons that open Aurora's overlay (Quick Settings, the input picker, Recently opened): its page ends the screensaver
+      kbOverlay = new Set(Object.keys(bindings).filter(code => bindings[code]?.action === 'exec' &&
+        /(?:^|\/)tvctl\.sh\s+(?:control-center|inputs|recents)\s*$/.test(bindings[code].command || '')).map(Number));
     }
-  } catch (e) { kbStamp = ''; kbTaken = false; kbScreensaver.clear(); }
+  } catch (e) { kbStamp = ''; kbTaken = false; kbScreensaver.clear(); kbOverlay.clear(); }
 }
 function backTaken() {
   readKeybinds();
@@ -799,7 +866,10 @@ function keyDismissesScreensaver(code) {
   if (!fwApp) return true;
   readKeybinds();
   // The bound toggle performs the dismissal itself. Doing it here first would restart the saver.
-  return !kbScreensaver.has(code);
+  if (kbScreensaver.has(code)) return false;
+  // Over an app the overlay shows the screensaver; a button that opens the overlay again (Quick Settings, inputs) ends it
+  // there, and closing the overlay here as well could close what that button just opened.
+  return !(fwApp === CC_APP && kbOverlay.has(code));
 }
 function sendBack() {
   return luna('luna://com.webos.service.networkinput/sendSpecialKey', { key: 'BACK' }, 2000).then(function (r) {
@@ -824,7 +894,9 @@ function backRelease() {
   const short = !!backTimer;
   clearTimeout(backTimer); backTimer = 0;
   if (short && backTaken()) {
-    if (fwApp && actualForeground === fwApp) stopScreensaver().catch(err => log('screensaver dismiss:', err.message));
+    // Any screensaver: BACK only ends it (2.5.4). Over an app the overlay is not the app in front, and the BACK used to go
+    // on to the app below (a paused PC film left the film behind the black overlay).
+    if (fwApp) stopScreensaver().catch(err => log('screensaver dismiss:', err.message));
     else if (actualForeground === PC_PLAYER && pcReturn?.arrived) returnFromPcTitle().catch(err => log('PC return:', err.message));
     else sendBack();
   }
@@ -975,15 +1047,25 @@ function updateForeground(m) {
      the card below it, usually Aurora; if it shows anything else (an input, LG's own screen), Aurora's PC submenu
      is opened, as the BACK path does. Only for a film Aurora started (pcReturn arrived), and only when the player has
      really quit: a player the viewer sent to the background (the Input button, Home) is left alone. */
+  /* 2.5.4: the player can take several seconds to quit after it left the screen (C4, 2026-12-11: HDMI 2 came in front 8 s
+     after Stop, the player still listed as running 0.7 s later, and the viewer was left on HDMI 2). It is asked again
+     every 0.5 s for 5 s; a key pressed meanwhile (the viewer chose what is on screen) or a player still running then
+     (sent to the background) leaves the screen alone. */
   if (previousWindow === PC_PLAYER && pcReturn?.arrived && actualForeground && actualForeground !== CC_APP &&
       !isLauncher(actualForeground)) {
-    const shown = actualForeground;
-    setTimeout(async () => {
-      if (actualForeground !== shown || (await runningApps()).includes(PC_PLAYER)) return;
+    const shown = actualForeground, activity = userActivity;
+    let tries = 0;
+    const check = async () => {
+      if (actualForeground !== shown || userActivity !== activity) return;
+      if ((await runningApps()).includes(PC_PLAYER)) { if (++tries < 10) setTimeout(check, 500); return; }
+      if (actualForeground !== shown || userActivity !== activity) return;
+      pcReturn = null;
       log('PC player quit after its film:', shown, 'in front -> Aurora\'s PC submenu');
       launch(launcherId(), { view: 'plex', resumePc: true }).catch(err => log('PC return:', err.message));
-    }, 700);
+    };
+    setTimeout(check, 700);
   }
+  watchEmptyFront(previousWindow);
   if (pcReturn && actualForeground && actualForeground !== CC_APP) {
     if (actualForeground === PC_PLAYER && performance.now() <= pcReturn.expires) pcReturn.arrived = true;
     else if (actualForeground !== PC_PLAYER || !pcReturn.arrived) pcReturn = null;
@@ -994,7 +1076,10 @@ function updateForeground(m) {
   const prev = fgApp;
   fgApp = actualForeground;
   if (fgApp && fgApp !== failedSaverApp) failedSaverApp = '';
-  if (fwApp && (previousWindow === CC_APP || fgApp !== prev)) clearFireworks();
+  // Another app (or nothing) in front while the overlay shows the screensaver over an app: the overlay is closed too,
+  // or it would stay black over what came (2.5.4). The overlay itself leaving only clears the state.
+  if (fwApp === CC_APP && previousWindow !== CC_APP && fgApp !== prev) stopScreensaver().catch(err => log('screensaver dismiss:', err.message));
+  else if (fwApp && (previousWindow === CC_APP || fgApp !== prev)) clearFireworks();
   // during a BACK hold that opened Recently opened: note it if something else takes the screen (logged, to see what webOS does)
   if (backDown && holdOpened) {
     log('during the BACK hold:', prev || '?', '->', fgApp, '(' + (Date.now() - holdOpened) + ' ms after opening recent apps)');
@@ -1013,18 +1098,50 @@ function updateForeground(m) {
   }
 }
 subscribe(FOREGROUND_URI, {}, updateForeground);
+/* Nothing in front (2.5.4). When the app in front quits and webOS puts nothing in its place, the TV shows a black screen.
+   On the C4 (2026-12-11) the PC player quit after Stop on a film Aurora had started (native/pc-return.patch) and the screen
+   stayed black (no app in front, 25 s until another input was chosen): the 2.5.3 return waited for an app to come in
+   front. Now, after 1.2 s with nothing in front while the TV is on, Aurora opens: its PC submenu after a film from there,
+   Home otherwise. A TV turning off is left alone (the power state is read again first). */
+let emptyFrontTimer = 0;
+function watchEmptyFront(previousWindow) {
+  clearTimeout(emptyFrontTimer);
+  if (actualForeground || !previousWindow || tvPower !== 'Active') return;
+  const fromPcFilm = previousWindow === PC_PLAYER && !!pcReturn?.arrived;
+  emptyFrontTimer = setTimeout(async () => {
+    if (actualForeground || tvPower !== 'Active' || poweringOff) return;
+    const [power, front] = await Promise.all([luna(POWER_URI, {}, 3000), readForeground().catch(() => null)]);
+    if (front !== '' || !power || power.state !== 'Active' || power.processing || tvPower !== 'Active') return;
+    log('nothing in front after ' + previousWindow + ' -> Aurora' + (fromPcFilm ? '\'s PC submenu' : ''));
+    if (fromPcFilm) pcReturn = null;
+    const result = await launch(launcherId(), fromPcFilm ? { view: 'plex', resumePc: true } : { home: true });
+    if (result.returnValue !== true) log('Aurora did not open over the empty screen:', result.errorText || '?');
+  }, 1200);
+}
 /* For the SSH reachability task (2.5.2, open): every change of the TV's connection (Wi-Fi state, address, channel,
    internet) is logged, so a time when SSH did not answer can be matched with what the TV's network did. The C4's Wi-Fi
    was on channel 60 (5300 MHz, a DFS channel the router must leave when it detects radar) on 2026-12-09. */
-let networkState = '';
+let networkState = '', networkAddress = '';
 subscribe('luna://com.webos.service.connectionmanager/getStatus', {}, function (m) {
   if (!m || m.returnValue === false || !m.wifi) return;
   const wifi = m.wifi, wired = m.wired || {};
+  networkAddress = (wired.state === 'connected' && wired.ipAddress) || (wifi.state === 'connected' && wifi.ipAddress) || '';
   const state = 'wifi ' + (wifi.state || '?') + (wifi.ipAddress ? ' ' + wifi.ipAddress : '') +
     (wifi.connectedChannel ? ' ch ' + wifi.connectedChannel : '') + ', wired ' + (wired.state || '?') +
     ', internet ' + (m.isInternetConnectionAvailable === true ? 'yes' : m.isInternetConnectionAvailable === false ? 'no' : '?');
   if (state !== networkState) { networkState = state; log('network:', state); }
 });
+/* SSH on the TV's own network address (2.5.4): the keeper below checks 127.0.0.1; this checks the address the PC uses,
+   once a minute while the TV is on, and logs only a change ("SSH on 10.0.0.6: answers" / "does not answer"). With the
+   kept log (logs/aurorad.log) the next "SSH not reachable" can be matched with the network, power and SSH lines. */
+let sshOutside = '';
+async function checkSshOutside() {
+  if (!networkAddress) return;
+  const address = networkAddress;
+  const ok = await require('./ssh').banner(address);
+  const state = address + (ok ? ': answers' : ': does not answer');
+  if (state !== sshOutside) { sshOutside = state; log('SSH on', state); }
+}
 async function readForeground() {
   const revision = foregroundRevision;
   const result = await luna(FOREGROUND_URI, {}, 3000);
@@ -1065,6 +1182,8 @@ function pausedSecs() {
   const s = settings.pausedIdleSeconds ?? cfg.pausedIdleSeconds;
   return typeof s === 'number' && s >= 0 && s <= 7200 ? s : 15;
 }
+// 0 (2.5.4: "Same as Screensaver starts after" in the launcher): a paused title waits the general idle time
+function pausedWait() { return pausedSecs() || idleSecs(); }
 let pausedCheckAt = -Infinity;
 /* Why the screensaver did not start although nobody pressed a key (2.5.3): once per app every 5 minutes, what the TV's
    media report and pipelines said. Owner report of 2026-12-10: no screensaver in Apple TV and YouTube while browsing or
@@ -1087,19 +1206,19 @@ function noScreensaver(app, why, media, pipelines) {
 }
 function pausedDue(app) {
   return canAutoScreensave(app) && app !== failedSaverApp && !ssActive && !ssStarting && !fwApp && !panelRequest && !isPictureOff(tvPower) &&
-    idleSecs() > 0 && pausedSecs() > 0 && performance.now() - lastInput >= pausedSecs() * 1000 &&
+    idleSecs() > 0 && performance.now() - lastPress >= pausedWait() * 1000 &&
     performance.now() - pausedCheckAt >= 4000;
 }
 // true when it acted (the screensaver started, or playback was seen and the wait restarted)
 async function pausedScreensaver(expected) {
   pausedCheckAt = performance.now();
-  const revision = idleRevision;
+  const revision = pressRevision;     // pointer motion does not count here (see lastPress)
   const [power, media] = await Promise.all([luna(POWER_URI, {}, 3000), luna('luna://com.webos.media/getForegroundAppInfo', {}, 3000)]);
-  if (idleRevision !== revision || actualForeground !== expected) return true;
+  if (pressRevision !== revision || actualForeground !== expected) return true;
   if (mediaIdle.mediaActive(media)) { resetIdle(); return true; }
   if (!power || power.returnValue !== true || power.state !== 'Active' || !mediaIdle.mediaPaused(media, expected)) return false;
-  if (await readForeground() !== expected || idleRevision !== revision || fwApp || ssStarting) return true;
-  log('paused ' + pausedSecs() + 's in ' + expected + ' -> screensaver');
+  if (await readForeground() !== expected || pressRevision !== revision || fwApp || ssStarting) return true;
+  log('paused ' + pausedWait() + 's in ' + expected + ' -> screensaver');
   await startScreensaver(true);
   return true;
 }
@@ -1736,7 +1855,12 @@ const server = http.createServer(async function (req, res) {
         if (changed && changed.returnValue === false) return send(res, 409, { error: 'Picture mode is unavailable for this picture' });
       }
       if (typeof b.backlight === 'number') await queueBright(function () { return setBacklight(b.backlight); });
-      return send(res, 200, await getPicture());
+      const picture = await getPicture();
+      if (typeof b.presetId === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(b.presetId) && picture.pictureMode === baseMode(b.pictureMode || '')) {
+        chosenPreset = { id: b.presetId, mode: picture.pictureMode, range: picture.range };
+        picture.presetId = b.presetId;
+      }
+      return send(res, 200, picture);
     }
     if (u.pathname === '/status') {
       const w = await luna('luna://com.webos.service.connectionmanager/getStatus', {}, 3000);
@@ -1928,8 +2052,10 @@ const server = http.createServer(async function (req, res) {
       try {
         if (typeof b.all === 'boolean') return send(res, 200, remoteButtons.setAll(b.all));
         if (typeof b.code === 'string' && typeof b.on === 'boolean') return send(res, 200, remoteButtons.setOne(b.code, b.on));
+        // one button to one action (2.5.4: the remote picture in Launcher settings > Remote buttons)
+        if (typeof b.code === 'string' && typeof b.action === 'string') return send(res, 200, remoteButtons.map(b.code, b.action));
       } catch (e) { return send(res, 409, { error: e.message }); }
-      return send(res, 400, { error: 'expected {all} or {code, on}' });
+      return send(res, 400, { error: 'expected {all}, {code, on} or {code, action}' });
     }
     // Launcher settings > System > Send a report to GitHub (2.5.3, tv/report.js).
     if (u.pathname === '/report' && req.method === 'GET') return send(res, 200, reports ? reports.status() : { available: false });
@@ -2004,6 +2130,9 @@ server.listen(cfg.port, '127.0.0.1', function () { log('listening on 127.0.0.1:'
     if (tvPower === 'Active' || isPictureOff(tvPower) || /^screen saver$/i.test(tvPower)) return ensureSsh();
   };
   setInterval(checkSsh, 15000);
+  setInterval(() => {
+    if (tvPower === 'Active' || isPictureOff(tvPower)) checkSshOutside().catch(err => log('SSH check:', err.message));
+  }, 60000);
   const bootMarker = '/tmp/aurora-opened-on-boot';
   const returningFromStandby = /^(active standby|standby|suspend(?:ed)?|power off)$/i;
   let wakeTimer, foregroundBeforeOff = '';
@@ -2088,6 +2217,8 @@ server.listen(cfg.port, '127.0.0.1', function () { log('listening on 127.0.0.1:'
     const before = tvPower;
     if (before === 'Active') foregroundBeforeOff = actualForeground || '';
     tvPower = reply.state;
+    // Kept across restarts (logs/aurorad.log, 2.5.4): SSH cannot answer while the TV is in standby (Quick Start+ suspends it).
+    log('power:', (before || '-') + ' -> ' + tvPower + (reply.processing ? ' (' + reply.processing + ')' : ''));
     noteActivity(false);
     clearTimeout(wakeTimer);
     checkSsh();

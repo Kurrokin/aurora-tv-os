@@ -6,7 +6,7 @@
   var K = { LEFT: 37, UP: 38, RIGHT: 39, DOWN: 40, OK: 13, BACK: 461, ESC: 27, BKSP: 8 };
   var LONG_MS = 550;
   var PICTURE_MODES = ['standard', 'eco', 'cinema', 'filmMaker', 'game', 'sports', 'vivid'];
-  var MODE_NAMES = { standard: 'Standard', eco: 'Eco', cinema: 'Cinema', cinemaHome: 'Cinema Home', filmMaker: 'Filmmaker',
+  var MODE_NAMES = { standard: 'Standard', eco: 'Eco', cinema: 'Cinema', cinemaHome: 'Cinema Home', cinemaBright: 'Cinema Home', filmMaker: 'Filmmaker',
     game: 'Game Optimizer', sports: 'Sports', vivid: 'Vivid', expert1: 'Expert (Bright space)', expert2: 'Expert (Dark space)' };
 
   var S = {
@@ -337,6 +337,7 @@
     home: SVG('<path d="M4 11l8-7 8 7M6.5 9.5V20h11V9.5"/>'),
     plex: SVG('<path d="M8 4h4.5l5 8-5 8H8l5-8z"/>'),
     play: SVG('<path d="M8 5l11 7-11 7z"/>'),
+    remote: SVG('<rect x="7.5" y="2.5" width="9" height="19" rx="4.5"/><circle cx="12" cy="8.5" r="2.2"/><path d="M12 14h.01M12 17h.01"/>'),
     game: SVG('<path d="M7.500 7h9c3 0 4.500 3 5 7.500.3 2.500-.7 4-2.200 4-1.300 0-2.200-1.200-3.300-3H8c-1.100 1.800-2 3-3.300 3-1.500 0-2.500-1.500-2.200-4C3 10 4.500 7 7.500 7z"/><path d="M7.500 9.800v3.400M5.800 11.500h3.400M15.200 11.500h.01M17.800 11.500h.01"/>'),
     sync: SVG('<path d="M20 12a8 8 0 0 1-14.200 5M4 12a8 8 0 0 1 14.200-5"/><path d="M18.500 3v4.200h-4.200M5.500 21v-4.200h4.200"/>'),
     // Glass TV settings: a pane of glass with a highlight and a settings slider
@@ -1214,6 +1215,8 @@
   function ccHintFor(act) {
     if (CC_FEATURES[act]) return CC_FEATURES[act][0] + ' · ' + connectionHint(act) + CC_MOVABLE;
     var h = CC_HINTS[act] || '';
+    // Pixel Cleaning (2.5.4): when it last completed, from the TV's own record (aurorad /pixel-cleaning)
+    if (act === 'pixelCleaning' || act === 'pixelCleaningBig') h += ' · ' + pixelLastRun();
     return h && h.indexOf('hold') < 0 && act !== 'brightness' && act !== 'screenOff' && act !== 'profile' ? h + CC_MOVABLE : h;
   }
   function ccHint(act) {
@@ -1481,26 +1484,55 @@
     $('ccBrightVal').textContent = isNaN(b) ? '--' : b;
   }
   var picSeq = 0;             // replies that are older than the latest change are ignored
+  /* Picture presets (2.5.4). Every preset: your own list (Picture mode > hold OK to rename, hide or remove), or LG's modes
+   * of every kind of picture (SDR, HDR, Dolby Vision; aurorad lists them all). Each one says whether the picture on
+   * screen can use it (available), whether you hid it, and for which kinds of picture it exists (ranges). */
+  var RANGE_NAMES = { sdr: 'SDR', hdr: 'HDR', dolby: 'Dolby Vision' };
+  function allPicturePresets() {
+    var cfg = (window.Aurora && window.Aurora.cfg) || {}, modes = S.pic.modes || PICTURE_MODES, all = S.pic.allModes || {};
+    var hidden = Array.isArray(cfg.pictureHidden) ? cfg.pictureHidden : [], list;
+    if (Array.isArray(cfg.picturePresets)) list = cfg.picturePresets.slice();
+    else {
+      var seen = {};
+      list = [];
+      modes.concat(all.sdr || [], all.hdr || [], all.dolby || []).forEach(function (mode) {
+        if (seen[mode]) return;
+        seen[mode] = true;
+        list.push({ id: mode, mode: mode, name: MODE_NAMES[mode] || mode });
+      });
+    }
+    return list.map(function (preset) {
+      return Object.assign({}, preset, { available: modes.indexOf(preset.mode) >= 0, hidden: hidden.indexOf(preset.id) >= 0,
+        ranges: Object.keys(RANGE_NAMES).filter(function (range) { return (all[range] || []).indexOf(preset.mode) >= 0; }) });
+    });
+  }
+  // The presets the picture on screen can use, without the hidden ones: the picture cycle (◀ ▶) and the usual list.
   function picturePresets() {
-    var modes = S.pic.modes || PICTURE_MODES, cfg = window.Aurora && window.Aurora.cfg;
-    return (cfg && Array.isArray(cfg.picturePresets) ? cfg.picturePresets : modes.map(function (mode) {
-      return { id: mode, mode: mode, name: MODE_NAMES[mode] || mode };
-    })).filter(function (preset) { return modes.indexOf(preset.mode) >= 0; });
+    return allPicturePresets().filter(function (preset) { return preset.available && !preset.hidden; });
   }
   function selectPicturePreset(preset) {
     if (!preset) return Promise.resolve();
-    return setMode(preset.mode, preset.backlight);
+    return setMode(preset.mode, preset.backlight, preset.id);
   }
+  /* The preset the picture is in now: the one you chose last while the TV is still in its mode (the TV can change the
+   * backlight, and two presets can share a mode: the owner's "Dolby vision" preset is Cinema Home with its own
+   * backlight, which used to show as "cinemaBright"), else the one with this mode and backlight, else this mode's. */
   function currentPicturePreset(presets) {
-    presets = presets || picturePresets();
-    return presets.find(function (p) { return p.mode === S.pic.pictureMode && p.backlight === S.pic.backlight; }) ||
-      presets.find(function (p) { return p.mode === S.pic.pictureMode && p.backlight === undefined; });
+    presets = presets || allPicturePresets().filter(function (preset) { return preset.available; });
+    var same = presets.filter(function (p) { return p.mode === S.pic.pictureMode; });
+    if (!same.length) return undefined;
+    return (S.pic.presetId && same.find(function (p) { return p.id === S.pic.presetId; })) ||
+      same.find(function (p) { return p.backlight === S.pic.backlight; }) ||
+      same.find(function (p) { return p.backlight === undefined; }) ||
+      same.slice().sort(function (a, b) { return Math.abs(a.backlight - S.pic.backlight) - Math.abs(b.backlight - S.pic.backlight); })[0];
   }
   var pictureRead = null;
   function applyPicture(seq, p) {
     if (seq !== picSeq || !p) return;
     S.pic = { backlight: parseInt(p.backlight, 10), pictureMode: p.pictureMode || '',
       modes: Array.isArray(p.modes) && p.modes.length ? p.modes : PICTURE_MODES,
+      allModes: p.allModes && typeof p.allModes === 'object' ? p.allModes : S.pic.allModes,
+      presetId: typeof p.presetId === 'string' ? p.presetId : '',
       gameOptimizerActive: p.gameOptimizerActive, range: p.range || 'sdr' };
     paintPicture();
     hook('pictureUpdated');
@@ -1517,10 +1549,10 @@
   }, 2000);
   var brightT = 0;
   var modeRequest = Promise.resolve();
-  function setMode(want, backlight) {
+  function setMode(want, backlight, presetId) {
     var seq = ++picSeq;
-    S.pic.pictureMode = want; paintPicture();
-    modeRequest = modeRequest.then(function () { return api('/picture', { pictureMode: want, backlight: backlight }); }).then(function (p) {
+    S.pic.pictureMode = want; S.pic.presetId = presetId || ''; paintPicture();
+    modeRequest = modeRequest.then(function () { return api('/picture', { pictureMode: want, backlight: backlight, presetId: presetId }); }).then(function (p) {
       if (seq === picSeq && p && p.pictureMode !== want) toast('The TV did not accept ' + (MODE_NAMES[want] || want));
       applyPicture(seq, p);
     }).catch(needBackend);
@@ -1551,13 +1583,23 @@
     });
   }
   var pixelTime = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+  var pixelHistory = null;
+  function pixelLastRun() {
+    if (!pixelHistory) return 'last run: checking…';
+    var at = pixelHistory.finishedAt;
+    return typeof at === 'number' && isFinite(at) ? 'last completed ' + pixelTime.format(new Date(at)) : 'no completed run recorded';
+  }
   function paintPixelCleaning(history) {
     function format(at) { return typeof at === 'number' && isFinite(at) ? pixelTime.format(new Date(at)) : 'Not recorded'; }
+    pixelHistory = history || {};
     $('ccPixelActivated').textContent = 'Activated · ' + format(history.activatedAt);
     $('ccPixelFinished').textContent = 'Finished · ' + format(history.finishedAt);
+    var act = S.cc && S.focus && S.focus.dataset.act;
+    if (act === 'pixelCleaning' || act === 'pixelCleaningBig') ccHint(act);
   }
+  // Read whenever Quick Settings opens with a Pixel Cleaning button or tile: its hint names the last completed run.
   function refreshPixelCleaning() {
-    if (document.querySelector('#cc [data-act="pixelCleaningBig"].f')) {
+    if (document.querySelector('#cc [data-act="pixelCleaningBig"].f, #cc [data-act="pixelCleaning"].f')) {
       api('/pixel-cleaning').then(paintPixelCleaning).catch(function () {});
     }
   }
@@ -2361,7 +2403,8 @@
         if (!ok) { siteTrip = 0; toast('Could not open the web browser'); }
       });
     },
-    MODES: PICTURE_MODES, MODE_NAMES: MODE_NAMES, picturePresets: picturePresets, selectPicturePreset: selectPicturePreset,
+    MODES: PICTURE_MODES, MODE_NAMES: MODE_NAMES, RANGE_NAMES: RANGE_NAMES, picturePresets: picturePresets,
+    allPicturePresets: allPicturePresets, selectPicturePreset: selectPicturePreset,
     currentPicturePreset: currentPicturePreset,
     api: api, store: store, load: load, loadAsset: loadAsset, toast: toast, hint: hint, iconURL: iconURL, makeTile: makeTile, titleOf: titleOf,
     setFocus: setFocus, focusDock: focusDock, activeTab: activeTab, pushLayer: pushLayer, popLayer: popLayer, closeLayers: closeLayers, topLayer: topLayer,

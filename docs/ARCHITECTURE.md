@@ -1,5 +1,39 @@
 # Architecture
 
+## 2.5.4 changes
+
+**Power entry and hold-to-move (`app/features.js`, `app/themes.css`).** Launcher settings > Power holds Restart the TV and Turn off
+the TV in one entry. Hold OK on a settings category picks it up: ◀ ▶ ▲ ▼ or the pointer move it, OK saves, BACK puts it back.
+"Reorder categories" is removed.
+
+**Remote buttons picture (`app/features.js`, `app/themes.css`, `tv/remote.js`).** A picture of the remote. Hovering a button shows what
+it does now and Aurora's preset. `POST /remote {code, action}` sets a button to the TV's own binding, nothing, or one of Aurora's
+actions. BACK takes only Aurora's BACK or the TV's; the Blue hold takes Game Optimizer or nothing. A "before Aurora" copy that holds
+Aurora's own bindings is never taken for the TV's.
+
+**Picture mode names and all presets (`app/main.js`, `tv/aurorad.js`, `app/features.js`).** `currentPicturePreset` names the picture by
+the preset chosen last while the TV is still in its mode (`presetId` in `GET /picture`), else the one with this mode and backlight, else
+this mode's preset without a backlight, else the nearest backlight. `GET /picture` also returns `allModes` (read from the TV's mode list).
+"Show all presets" (`pictureShowAll`) lists presets of every kind of picture; Hide and Show in a preset's hold menu set `pictureHidden`.
+
+**Screensaver after a pause (`tv/aurorad.js`, `tv/idle.js`, `app/features.js`).** Pointer motion restarts only the general idle time; the
+paused wait counts button presses (`lastPress`). New setting "After a title is paused" (`pausedIdleSeconds`; 0 = the general time). BACK
+while the screensaver lies over an app only ends the saver. The overlay closes whatever is in front (Home, the Movies button, any key
+aurorad sees, another app coming in front).
+
+**Empty foreground after a PC film (`tv/aurorad.js`).** Nothing in front for 1.2 s while the TV is on: Aurora opens its PC submenu after
+a PC film, Home otherwise. The power state is read again first. An input in front after the player left: the player is asked again
+every 0.5 s for 5 s; once it has quit, the PC submenu opens unless a key was pressed meanwhile. New log lines:
+`nothing in front after com.aurora.pcplayer -> Aurora's PC submenu` and `PC player: BACK passed to the film (open)`.
+
+**Persistent log and wake (`tv/aurorad.js`, `tv/ssh.js`, `tools/wake-tv.ps1`, `deploy.ps1`).** `/media/developer/aurora/logs/aurorad.log`
+(two files of 256 KB at most) keeps the lines that matter across restarts: `network:`, `power:` (every power state change), the SSH keeper,
+`SSH on <address>: answers / does not answer` (a banner check on the TV's own address once a minute, logged on a change), `front:`,
+screensaver and PC player lines. `tools/wake-tv.ps1` sends Wake-on-LAN to the TV's Wi-Fi and wired addresses and waits for SSH;
+`deploy.ps1` runs it when port 22 is closed.
+
+Evidence: [docs/verification/2.5.4.md](docs/verification/2.5.4.md).
+
 ## 2.5.2 changes
 
 **Memory guard and watched.cx trips (`tv/aurorad.js` `openSiteTrip`, memory guard).** The cause of the 2.5.2 crash was the kernel's
@@ -327,7 +361,8 @@ No npm dependencies. Talks to webOS with `luna-send` subprocesses.
 | `GET /wallpapers` | categorized library, favorites, rotation settings and refresh status |
 | `POST /wallpapers` | refresh the catalog, favorite or remove a specific image, or save rotation preferences |
 | `POST /wallpaper` | select an ID, cycle by direction, or pick a random wallpaper |
-| `GET/POST /picture` | `{backlight, pictureMode}` |
+| `GET/POST /picture` | `{backlight, pictureMode}`; GET also returns `presetId` and `allModes` (2.5.4) |
+| `POST /remote {code, action}` | one remote button's binding: the TV's own, nothing, or an Aurora action (2.5.4; see the 2.5.4 changes) |
 | `GET /status` | network status and sleep timer for the control center |
 | `GET /sleep`, `POST /sleep {minutes}` | shutdown timer (max 1440 minutes, `0` cancels) |
 | `POST /sleep {powerOff: true}` | immediate TV shutdown |
@@ -351,7 +386,7 @@ No npm dependencies. Talks to webOS with `luna-send` subprocesses.
 | `POST /reboot` | restart the TV (tvpower reboot, else `/usr/sbin/reboot`) |
 
 `/settings` keys: theme, intro, notifications, dnd, profiles, activeProfile, profilesOff, fwSpeed, ccOrder, ccShown, ccApps, weather,
-idleSeconds, plexLibs. Picture modes are handled by base name (`eco`, `cinema`, `standard`, `game`...) and turned into the name for the
+idleSeconds, plexLibs, pausedIdleSeconds, pictureShowAll, pictureHidden (2.5.4). Picture modes are handled by base name (`eco`, `cinema`, `standard`, `game`...) and turned into the name for the
 picture on screen (`hdrEco`, `dolbyHdrCinema`...); `GET /picture` returns `{backlight, pictureMode (base), raw, range, modes}`.
 The frontend serializes mode writes. Advanced picture settings opens `com.palm.app.settings` with `{target:"AddOptions"}`,
 verified against the C4's installed settings router.

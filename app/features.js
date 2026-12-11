@@ -304,13 +304,29 @@
     var eco = document.querySelector('#cc [data-act="eco"]');
     if (eco) eco.classList.toggle('on', mode === 'eco');
   };
+  /* Picture mode (2.5.4): your presets for the picture on screen; "Show all presets" lists every preset, also those for
+     another kind of picture (in SDR the Dolby Vision and HDR ones; marked, chosen once such a picture is on screen) and
+     the hidden ones. Hold OK on a preset to rename, hide or remove it. */
   var picturePanel = function () {
     var p = scrollPanel('Picture mode'), L, last = '';
+    // the presets to keep (your own list, or LG's modes of every kind of picture), without the launcher's notes
     function allPresets() {
-      return Array.isArray(cfg.picturePresets) ? cfg.picturePresets.slice() : A.picturePresets().slice();
+      return (Array.isArray(cfg.picturePresets) ? cfg.picturePresets : A.allPicturePresets()).map(function (preset) {
+        var plain = { id: preset.id, name: preset.name, mode: preset.mode };
+        if (typeof preset.backlight === 'number') plain.backlight = preset.backlight;
+        return plain;
+      });
     }
     function changePresets(presets) {
       save({ picturePresets: presets }).then(function () { last = ''; draw(); A.refreshPicture(); });
+    }
+    function hiddenIds() { return Array.isArray(cfg.pictureHidden) ? cfg.pictureHidden : []; }
+    function setHidden(preset, hide) {
+      var ids = hiddenIds().filter(function (id) { return id !== preset.id; });
+      save({ pictureHidden: hide ? ids.concat(preset.id) : ids }).then(function () { last = ''; draw(); A.refreshPicture(); });
+    }
+    function rangesText(preset) {
+      return preset.ranges && preset.ranges.length ? preset.ranges.map(function (r) { return A.RANGE_NAMES[r]; }).join(' · ') : 'Not on this TV';
     }
     function edit(preset) {
       var panel = listPanel(preset.name), layer;
@@ -320,9 +336,13 @@
           changePresets(allPresets().map(function (p) { return p.id === preset.id ? Object.assign({}, p, { name: name }) : p; }));
         }, 48);
       }));
+      panel.list.appendChild(row(preset.hidden ? 'Show in the list' : 'Hide from the list', '›', function () {
+        A.popLayer(layer); setHidden(preset, !preset.hidden);
+      }));
       panel.list.appendChild(row('Remove preset', '›', function () {
         A.popLayer(layer); changePresets(allPresets().filter(function (p) { return p.id !== preset.id; }));
       }));
+      panel.box.appendChild(el('p', 'help', 'For ' + rangesText(preset) + ' pictures. A hidden preset stays out of the list and of ◀ ▶ on the Picture mode tile.'));
       layer = A.pushLayer({ el: panel.box });
     }
     var add = row('Add current picture as preset', '+', function () {
@@ -335,34 +355,48 @@
         }, 48);
       });
     });
+    add.dataset.mode = 'add';
+    var showAll = row('Show all presets', cfg.pictureShowAll ? 'On' : 'Off', function () {
+      save({ pictureShowAll: !cfg.pictureShowAll }).then(function () { last = ''; draw(); });
+    });
+    showAll.dataset.mode = 'showAll';
     var advanced = row('Advanced picture settings', '›', function () {
       A.closeLayers();
       A.tryLaunch('com.palm.app.settings', { target: 'AddOptions' })
         .then(function (ok) { if (!ok) A.toast('Could not open picture settings'); });
     });
+    advanced.dataset.mode = 'advanced';
     function draw() {
-      var presets = A.picturePresets(), signature = JSON.stringify(presets) + ':' + S.pic.pictureMode + ':' + S.pic.backlight;
+      var all = A.allPicturePresets(), presets = cfg.pictureShowAll ? all : all.filter(function (preset) { return preset.available && !preset.hidden; });
+      var signature = JSON.stringify(presets) + ':' + S.pic.pictureMode + ':' + S.pic.backlight + ':' + S.pic.presetId + ':' + !!cfg.pictureShowAll;
       if (signature === last) return;
       last = signature;
       var focus = S.focus && S.focus.dataset.mode;
-      var focusedAdvanced = S.focus === advanced;
       p.list.textContent = '';
-      var selected = A.currentPicturePreset(presets);
+      var selected = A.currentPicturePreset();
       presets.forEach(function (preset) {
         var current = selected && preset.id === selected.id;
-        var r = row(preset.name, current ? '✓' : '', function () { A.popLayer(L); A.selectPicturePreset(preset); }, function () { edit(preset); });
+        var value = current ? '✓' : !preset.available ? rangesText(preset) : preset.hidden ? 'Hidden' : '';
+        var r = row(preset.name, value, function () {
+          if (!preset.available) return A.toast(preset.name + ': only for ' + rangesText(preset) + ' pictures');
+          A.popLayer(L); A.selectPicturePreset(preset);
+        }, function () { edit(preset); });
         r.dataset.mode = preset.id;
         if (current) r.classList.add('current');
+        if (!preset.available) r.classList.add('presetUnavailable');
+        if (preset.hidden) r.classList.add('presetHidden');
         p.list.appendChild(r);
       });
+      showAll.querySelector('.rValue').textContent = cfg.pictureShowAll ? 'On' : 'Off';
       p.list.appendChild(add);
+      p.list.appendChild(showAll);
       p.list.appendChild(advanced);
-      if (L && A.topLayer() === L) A.setFocus((focusedAdvanced && advanced) ||
-        Array.prototype.find.call(p.list.children, function (node) { return focus && node.dataset.mode === focus; }) ||
-        p.list.querySelector('.current, .row'));
+      if (L && A.topLayer() === L) A.setFocus(Array.prototype.find.call(p.list.children, function (node) {
+        return focus && node.dataset.mode === focus;
+      }) || p.list.querySelector('.current, .row'));
     }
     draw();
-    p.box.appendChild(el('p', 'help', 'Hold OK on a preset to rename or remove it.'));
+    p.box.appendChild(el('p', 'help', 'Hold OK on a preset to rename, hide or remove it.'));
     hooks.pictureUpdated = draw;
     L = A.pushLayer({ el: p.box, first: '.current', onClose: function () { hooks.pictureUpdated = null; } });
     A.refreshPicture();
@@ -386,6 +420,10 @@
       ssTimePanel(function () { when.querySelector('.rValue').textContent = ssLabel(ssSeconds()); help.textContent = ssHelp(); });
     });
     p.list.appendChild(when);
+    var whenPaused = row('After a title is paused', pausedLabel(pausedSeconds()), function () {
+      pausedTimePanel(function () { whenPaused.querySelector('.rValue').textContent = pausedLabel(pausedSeconds()); help.textContent = ssHelp(); });
+    });
+    p.list.appendChild(whenPaused);
     p.list.appendChild(row('Start now', '›', function () { A.popLayer(L); A.startFireworks(); }));
     var help = el('p', 'help', ssHelp());
     p.box.appendChild(help);
@@ -398,16 +436,24 @@
     [600, '10 minutes'], [1800, '30 minutes'], [0, 'Never']];
   function ssSeconds() { return typeof cfg.idleSeconds === 'number' ? cfg.idleSeconds : 15; }
   function ssLabel(s) { var t = SS_TIMES.filter(function (x) { return x[0] === s; })[0]; return t ? t[1] : s + ' s'; }
+  /* After a pause (2.5.4): the screensaver this long after a title is paused (aurorad pausedIdleSeconds, 15 s unless
+     chosen); "Same as above" waits the general time. Only a button press restarts this wait, not the pointer. */
+  var PAUSE_TIMES = [[15, '15 seconds'], [30, '30 seconds'], [60, '1 minute'], [120, '2 minutes'], [300, '5 minutes'],
+    [600, '10 minutes'], [0, 'Same as “starts after”']];
+  function pausedSeconds() { return typeof cfg.pausedIdleSeconds === 'number' ? cfg.pausedIdleSeconds : 15; }
+  function pausedLabel(s) { var t = PAUSE_TIMES.filter(function (x) { return x[0] === s; })[0]; return t ? t[1] : s + ' s'; }
+  function pausedText(s) { return s ? pausedLabel(s) : ssLabel(ssSeconds()); }
   function ssHelp() {
-    var s = ssSeconds();
-    return (s ? 'Starts after ' + ssLabel(s) + ' with no media playing, and 15 seconds after a title is paused (in any app, ' +
-      'the TV submenu and the PC player). HDMI is excluded. ' : 'Never starts by itself. ') + 'The Movies button starts and stops it.';
+    var s = ssSeconds(), paused = pausedSeconds();
+    return (s ? 'Starts after ' + ssLabel(s) + ' with no media playing, and ' + pausedText(paused) +
+      ' after a title is paused (in any app, the TV submenu and the PC player; moving the pointer does not restart it)' +
+      '. HDMI is excluded. ' : 'Never starts by itself. ') + 'The Movies button starts and stops it.';
   }
-  function ssTimePanel(after) {
-    var p = listPanel('Screensaver starts after'), L, cur = ssSeconds();
-    SS_TIMES.forEach(function (t) {
+  function timePanel(title, times, cur, change, after) {
+    var p = listPanel(title), L;
+    times.forEach(function (t) {
       var r = row(t[1], t[0] === cur ? '✓' : '', function () {
-        save({ idleSeconds: t[0] });
+        change(t[0]);
         A.popLayer(L);
         if (after) after();
       });
@@ -415,6 +461,12 @@
       p.list.appendChild(r);
     });
     L = A.pushLayer({ el: p.box, first: '.current' });
+  }
+  function ssTimePanel(after) {
+    timePanel('Screensaver starts after', SS_TIMES, ssSeconds(), function (v) { save({ idleSeconds: v }); }, after);
+  }
+  function pausedTimePanel(after) {
+    timePanel('After a title is paused', PAUSE_TIMES, pausedSeconds(), function (v) { save({ pausedIdleSeconds: v }); }, after);
   }
 
   /* ------------------------------------------------------------ a tall panel whose list scrolls (long lists) */
@@ -1147,7 +1199,7 @@
     var labels = { appearance: 'Appearance', home: 'Home & header', quick: 'Quick Settings', inputs: 'Inputs', remote: 'Remote buttons',
       streaming: 'TV & streaming', pc: 'PC', apps: 'Apps', screensaver: 'Screensaver',
       profiles: 'Profiles', privacy: 'Privacy', system: 'System' };
-    var ico = { appearance: 'image', home: 'home', quick: 'sliders', inputs: 'input', remote: 'sliders', streaming: 'play', pc: 'plex',
+    var ico = { appearance: 'image', home: 'home', quick: 'sliders', inputs: 'input', remote: 'remote', streaming: 'play', pc: 'plex',
       apps: 'apps', screensaver: 'spark', profiles: 'user', privacy: 'dnd', system: 'settings' };
     var pages = {
       appearance: function (draw) { return [
@@ -1262,6 +1314,7 @@
       apps: function () { return [['Hidden apps', (cfg.hiddenLauncherApps || []).length || '›', hiddenAppsPanel]]; },
       screensaver: function (draw) { return [
         ['Screensaver starts after', ssLabel(ssSeconds()), function () { ssTimePanel(function () { draw('Screensaver starts after'); }); }],
+        ['After a title is paused', pausedLabel(pausedSeconds()), function () { pausedTimePanel(function () { draw('After a title is paused'); }); }],
         ['Fireworks', '›', function () { if (hooks.screensaverPanel) hooks.screensaverPanel(); }]
       ]; },
       profiles: function () { return [
@@ -1299,11 +1352,123 @@
         ['TV settings', '›', function () { A.launchFirst(['com.palm.app.settings'], 'Settings'); }],
         ['Update launcher', '›', launcherUpdate],
         ['Send a report to GitHub', '›', sendReport],
-        ['Aurora version', '2.5.3', function () { A.toast('Aurora 2.5.3'); }]
+        ['Aurora version', '2.5.4', function () { A.toast('Aurora 2.5.4'); }]
       ]; }
     };
     var remoteState = null;
+    /* Remote buttons (2.5.4): a picture of the remote instead of a list. Point at a button, or move to it with the
+       arrows, to read what it does now and what Aurora's preset makes it do; OK (or a click) changes it: an Aurora
+       action, nothing, or the TV's own. Power, volume, mute, the wheel, 123 and the Netflix and Prime Video buttons stay
+       the TV's (drawn dimmed). Positions follow the C4's Magic Remote (MR24), on a 300 x 780 drawing. */
+    var REMOTE_KEYS = [
+      ['power', 'svg:screenOff', 60, 46, 46, 46, 'round fixedKey powerKey', 'Power'], ['241', 'svg:input', 240, 46, 52, 40, 'round'],
+      ['123', '123', 60, 104, 46, 40, 'round fixedKey', 'Numbers'], ['428', 'svg:mic', 150, 104, 46, 40, 'round'],
+      ['139', 'svg:settings', 240, 104, 46, 40, 'round'],
+      ['volume', '+\nVOL\n−', 60, 232, 58, 132, 'rocker fixedKey', 'Volume'], ['mute', 'MUTE', 150, 182, 50, 36, 'round fixedKey smallKey', 'Mute'],
+      ['773', 'svg:home', 150, 244, 54, 54, 'round homeKey'], ['402', 'CH\n▲', 240, 198, 58, 64, 'rockerTop'],
+      ['403', '▼\nCH', 240, 266, 58, 64, 'rockerBottom'],
+      ['wheel', '', 150, 412, 168, 168, 'wheel fixedKey', 'Wheel and arrows'], ['ok', 'OK', 150, 412, 60, 60, 'round okKey fixedKey', 'OK'],
+      ['412', 'svg:back', 60, 540, 52, 40, 'round'], ['787', 'svg:list', 150, 540, 52, 40, 'round'], ['362', 'GUIDE', 240, 540, 58, 40, 'round smallKey'],
+      ['398', '', 60, 594, 50, 20, 'colour red'], ['399', '', 120, 594, 50, 20, 'colour green'],
+      ['400', '', 180, 594, 50, 20, 'colour yellow'], ['blue-hold', '', 240, 594, 50, 20, 'colour blue'],
+      ['netflix', 'NETFLIX', 95, 644, 100, 34, 'appKey fixedKey', 'Netflix'], ['prime', 'prime video', 205, 644, 100, 34, 'appKey fixedKey', 'Prime Video'],
+      ['1042', 'Disney+', 95, 690, 100, 34, 'appKey'], ['1043', 'LG Channels', 205, 690, 100, 34, 'appKey'],
+      ['1083', 'Movies', 95, 736, 100, 34, 'appKey'], ['1086', 'Alexa', 205, 736, 100, 34, 'appKey']
+    ];
+    function remotePage() {
+      var page = el('div', 'full settings settingsCategory remotePage'), card = el('section', 'settingsCard remoteCard');
+      var wrap = el('div', 'remoteWrap'), body = el('div', 'remoteBody'), info = el('div', 'remoteInfo');
+      var name = el('h3', 'remoteKeyName', 'Remote buttons'), now = el('p', 'remoteNow', 'Reading the remote buttons…');
+      var preset = el('p', 'help remotePreset', ''), note = el('p', 'help remoteNote',
+        'Point at a button, or move to it with the arrows. OK changes what it does.');
+      var nodes = {}, layer, shown = null;
+      card.appendChild(el('h2', '', 'Remote buttons'));
+      info.appendChild(name); info.appendChild(now); info.appendChild(preset); info.appendChild(note);
+      var allRow = row('All remote buttons', '', function () {
+        if (!remoteState || !remoteState.available) return;
+        change({ all: remoteState.on < remoteState.total });
+      });
+      allRow.classList.add('remoteAll');
+      info.appendChild(allRow);
+      wrap.appendChild(body); wrap.appendChild(info); card.appendChild(wrap); page.appendChild(card);
+      function buttonOf(code) {
+        return remoteState && remoteState.buttons ? remoteState.buttons.filter(function (b) { return b.code === code; })[0] : null;
+      }
+      function describe(key) {
+        shown = key;
+        var b = buttonOf(key[0]);
+        name.textContent = b ? b.button : key[7] || key[0];
+        if (!remoteState) return;
+        if (remoteState.error || !remoteState.available) {
+          now.textContent = 'Remote buttons need the Aurora backend and its button preset.'; preset.textContent = ''; return;
+        }
+        if (!b) {
+          now.textContent = 'The TV\'s own. Aurora cannot change this button.';
+          preset.textContent = '';
+          return;
+        }
+        now.textContent = 'Now: ' + b.does;
+        preset.textContent = 'Aurora\'s preset: ' + b.preset + (b.on === true ? ' (as now)' : '');
+      }
+      function paint() {
+        REMOTE_KEYS.forEach(function (key) {
+          var node = nodes[key[0]], b = buttonOf(key[0]);
+          if (!node) return;
+          node.classList.toggle('mapped', !!b && b.action !== 'tv');
+          node.classList.toggle('changed', !!b && b.on === false);
+        });
+        var all = !remoteState || !remoteState.available ? '' : remoteState.on === remoteState.total ? 'All on' :
+          remoteState.on ? remoteState.on + ' of ' + remoteState.total + ' as Aurora\'s preset' : 'All off';
+        allRow.querySelector('.rValue').textContent = all;
+        if (shown) describe(shown);
+      }
+      function change(body, focusCode) {
+        A.api('/remote', body).then(function (r) {
+          remoteState = r; paint();
+          if (focusCode && nodes[focusCode] && A.topLayer() === layer) A.setFocus(nodes[focusCode]);
+        }, function () { A.toast('Could not change the remote buttons'); });
+      }
+      function remap(key) {
+        var b = buttonOf(key[0]);
+        if (!b) { describe(key); now.textContent = 'The TV\'s own. Aurora cannot change this button.'; return; }
+        var p = scrollPanel(b.button + ': what it does'), choiceLayer;
+        b.choices.forEach(function (action) {
+          var label = (remoteState.actions || {})[action] || action;
+          if (action === b.presetAction) label += ' · Aurora\'s preset';
+          var r = row(label, action === b.action ? '✓' : '', function () {
+            A.popLayer(choiceLayer);
+            if (action !== b.action) change({ code: b.code, action: action }, b.code);
+          });
+          if (action === b.action) r.classList.add('current');
+          p.list.appendChild(r);
+        });
+        if (b.code === '773') p.box.appendChild(el('p', 'help', 'LG\'s own Home is blocked on this TV: with “The TV\'s own”, Home does nothing.'));
+        if (b.code === '412') p.box.appendChild(el('p', 'help', 'BACK is Aurora\'s (held: Recently opened) or the TV\'s own.'));
+        choiceLayer = A.pushLayer({ el: p.box, first: '.current' });
+      }
+      var KEY_ICONS = { mic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>',
+        back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 7 4.5 11.5 9 16"/><path d="M5 11.5h9a5 5 0 0 1 0 10h-2"/></svg>',
+        list: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 7h14M5 12h14M5 17h14"/></svg>' };
+      REMOTE_KEYS.forEach(function (key) {
+        var icon = /^svg:/.test(key[1]) ? key[1].slice(4) : '';
+        var node = button('remoteKey ' + key[6], icon ? '' : key[1], function () { remap(key); });
+        if (icon) node.innerHTML = KEY_ICONS[icon] || A.UI[icon] || '';
+        node.style.left = (key[2] - key[4] / 2) + 'px'; node.style.top = (key[3] - key[5] / 2) + 'px';
+        node.style.width = key[4] + 'px'; node.style.height = key[5] + 'px';
+        node.dataset.key = key[0];
+        node.onFocused = function () { describe(key); };
+        node.addEventListener('mouseenter', function () { describe(key); });
+        if (key[0] === 'wheel') node.classList.remove('f');    // the OK key in its middle is the one to point at
+        nodes[key[0]] = node;
+        body.appendChild(node);
+      });
+      layer = A.pushLayer({ el: page, instant: A.overlay, first: '[data-key="773"]' });
+      A.api('/remote').then(function (r) { remoteState = r; paint(); }, function () {
+        remoteState = { error: true, buttons: [] }; now.textContent = 'Remote buttons need the Aurora backend.';
+      });
+    }
     function category(id) {
+      if (id === 'remote') return remotePage();
       var page = el('div', 'full settings settingsCategory'), content = el('section', 'settingsCard');
       var rows = el('div', 'rows'), layer;
       content.appendChild(el('h2', '', labels[id])); content.appendChild(rows); page.appendChild(content);
@@ -1328,51 +1493,82 @@
       var ids = Object.keys(labels), saved = (cfg.settingsOrder || []).filter(function (id) { return labels.hasOwnProperty(id); });
       return saved.concat(ids.filter(function (id) { return saved.indexOf(id) < 0; }));
     }
-    function reorder() {
-      var p = scrollPanel('Reorder settings categories'), draft = order(), selected = '', layer;
-      var help = el('p', 'help', 'OK picks up a category. Use ▲ or ▼ to move it.'); p.box.appendChild(help);
-      function draw(focus) {
-        p.list.textContent = '';
-        draft.forEach(function (id) {
-          var item = row(labels[id], selected === id ? 'Moving' : '', function () {
-            if (selected === id) { selected = ''; save({ settingsOrder: draft.slice() }); }
-            else selected = id;
-            draw(id);
-          });
-          item.dataset.category = id;
-          p.list.appendChild(item);
-          if (focus === id) A.setFocus(item);
-        });
-        help.textContent = selected ? '▲ ▼ moves · OK saves · Back cancels move' : 'OK picks up a category. Use ▲ or ▼ to move it.';
-      }
-      draw();
-      layer = A.pushLayer({ el: p.box, onKey: function (direction) {
-        if (!selected) return false;
-        var index = draft.indexOf(selected), next = index + (direction === 'up' ? -1 : direction === 'down' ? 1 : 0);
-        if (next >= 0 && next < draft.length && next !== index) {
-          draft.splice(next, 0, draft.splice(index, 1)[0]); draw(selected);
-        }
-        return true;
-      }, onBack: function () {
-        if (!selected) return false;
-        var restore = selected; selected = ''; draft = order(); draw(restore); return true;
-      }, onClose: function () { if (A.topLayer() === L) layer.prev = drawIndex(); } });
+    /* Your own order of the categories (2.5.4, replaces "Reorder categories"): hold OK on a category (or hold the
+       pointer on it) to pick it up, as in Quick Settings; ▲ ▼ or the pointer move it, OK or a click puts it down and
+       saves the order, BACK puts it back where it was. */
+    var moving = null, movingFrom = null;
+    var indexHint = el('p', 'help settingsMoveHint', 'Hold OK on a category to move it.');
+    function categoryRows() { return Array.prototype.filter.call(list.children, function (node) { return node.dataset.category; }); }
+    function pickUp(r) {
+      if (moving) return putDown();
+      moving = r; movingFrom = categoryRows().map(function (node) { return node.dataset.category; });
+      r.classList.add('moving'); r.querySelector('.rValue').textContent = '✥';
+      indexHint.textContent = '◀ ▶ ▲ ▼ or the pointer move it · OK puts it here · BACK cancels';
+      A.setFocus(r);
+    }
+    function putDown(cancel) {
+      if (!moving) return false;
+      var r = moving; moving = null;
+      if (cancel) movingFrom.forEach(function (id) {
+        var node = list.querySelector('[data-category="' + id + '"]');
+        if (node) list.insertBefore(node, list.querySelector('.settingsPowerRow'));
+      });
+      else save({ settingsOrder: categoryRows().map(function (node) { return node.dataset.category; }) });
+      r.classList.remove('moving'); r.querySelector('.rValue').textContent = '›';
+      indexHint.textContent = 'Hold OK on a category to move it.';
+      A.setFocus(r);
+      return true;
+    }
+    // ◀ ▶ one place, ▲ ▼ one line of the grid (the index has two columns)
+    function columns() {
+      var rows = categoryRows(), top = rows.length ? rows[0].offsetTop : 0;
+      return Math.max(1, rows.filter(function (node) { return node.offsetTop === top; }).length);
+    }
+    function moveBy(step) {
+      var rows = categoryRows(), i = rows.indexOf(moving), j = i + step;
+      if (i < 0 || j < 0 || j >= rows.length) return;
+      list.insertBefore(moving, step > 0 ? rows[j].nextSibling : rows[j]);
+      A.setFocus(moving);
+      if (moving.scrollIntoView) moving.scrollIntoView({ block: 'nearest' });
+    }
+    list.addEventListener('mousemove', function (e) {
+      if (!moving) return;
+      var over = e.target.closest && e.target.closest('[data-category]');
+      if (!over || over === moving) return;
+      var rows = categoryRows();
+      list.insertBefore(moving, rows.indexOf(over) > rows.indexOf(moving) ? over.nextSibling : over);
+      A.setFocus(moving);
+    });
+    function powerPanel() {
+      var p = listPanel('Power'), layer;
+      p.list.appendChild(row('Restart the TV', '›', function () { A.popLayer(layer); restartTv(); }));
+      p.list.appendChild(row('Turn off the TV', '›', function () { A.popLayer(layer); turnOffTv(); }));
+      p.box.appendChild(el('p', 'help', 'Turn off closes the open apps first, so nothing is left running in standby.'));
+      layer = A.pushLayer({ el: p.box });
     }
     function drawIndex() {
       list.textContent = '';
       order().forEach(function (id) {
-        var r = row(labels[id], '›', function () { category(id); });
+        var r = row(labels[id], '›', function () { if (moving) return putDown(); category(id); }, function () { pickUp(r); });
+        r.dataset.category = id;
         var icon = el('span', 'settingsIcon'); icon.innerHTML = A.UI[ico[id]] || A.UI.sliders;
         r.insertBefore(icon, r.firstChild); list.appendChild(r);
       });
-      var edit = row('Reorder categories', '›', reorder);
-      list.appendChild(edit);
-      list.appendChild(row('Restart the TV', '›', restartTv));
-      list.appendChild(row('Turn off the TV', '›', turnOffTv));
-      return edit;
+      // Restart and Turn off (2.5.3) in one entry (2.5.4)
+      var power = row('Power', '›', function () { if (moving) return putDown(); powerPanel(); });
+      power.classList.add('settingsPowerRow');
+      var powerIcon = el('span', 'settingsIcon'); powerIcon.innerHTML = A.UI.screenOff;
+      power.insertBefore(powerIcon, power.firstChild);
+      list.appendChild(power);
     }
+    card.appendChild(indexHint);
     drawIndex();
-    L = A.pushLayer({ el: box, instant: A.overlay, onClose: function () {
+    L = A.pushLayer({ el: box, instant: A.overlay, onKey: function (direction) {
+      if (!moving) return false;
+      var step = direction === 'left' ? -1 : direction === 'right' ? 1 : direction === 'up' ? -columns() : columns();
+      moveBy(step);
+      return true;
+    }, onBack: function () { return putDown(true); }, onClose: function () {
       if (fromQuickSettings) A.openCC();
       else if (A.overlay) A.endOverlay();
     } });
