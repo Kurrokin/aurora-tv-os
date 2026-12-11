@@ -102,10 +102,10 @@ index e887d3d..75f9544 100644
      fn hands_the_argument_over_once() {
          let _serial = plx_base::testlock::serial();
 diff --git a/rust-modules/src/app/deeplink.rs b/rust-modules/src/app/deeplink.rs
-index d500927..25e0c29 100644
+index d500927..0329763 100644
 --- a/rust-modules/src/app/deeplink.rs
 +++ b/rust-modules/src/app/deeplink.rs
-@@ -101,6 +101,48 @@ fn note_aurora(v: &serde_json::Value) {
+@@ -101,8 +101,56 @@ fn note_aurora(v: &serde_json::Value) {
      AURORA_RETURN.store(back, Relaxed);
      if back && v.pointer("/parameters/plex/action").and_then(|a| a.as_str()) == Some("play") { curtain_on(); }
      else if !back { CURTAIN.store(false, Relaxed); }
@@ -127,8 +127,8 @@ index d500927..25e0c29 100644
 +        _ => return None,
 +    };
 +    (!key.is_empty() && key.len() <= 20 && key.bytes().all(|b| b.is_ascii_digit())).then_some(key)
-+}
-+
+ }
+ 
 +/// Aurora: the ratingKeys of `parameters.aurora.next`, in order, digits only, at most 200.
 +fn aurora_next_list(v: &serde_json::Value) -> Vec<String> {
 +    v.pointer("/parameters/aurora/next").and_then(|n| n.as_array())
@@ -137,38 +137,47 @@ index d500927..25e0c29 100644
 +}
 +
 +/// Aurora 2.5.5: set when Next asked for the title Aurora named after the playing one; the leave that follows is that
-+/// switch, not the end Aurora waits for, so the app stays (see [`aurora_left_player`]). Stale after a few seconds.
-+static AURORA_SWITCH: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
++/// switch, not the end Aurora waits for, so the app stays (see [`aurora_left_player`]). Holds the frame time of the
++/// press (0: none); stale after [`SWITCH_MS`].
++static AURORA_SWITCH: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
++/// How long after Next the leave it causes is still taken for that switch.
++const SWITCH_MS: u32 = 8_000;
 +
 +/// Aurora 2.5.5: Next on a title Aurora named a successor for plays that one, the way a new link from Aurora would: the
 +/// link leaves this film and plays the next behind the curtain, which carries the titles after it. False when Aurora
-+/// named none.
-+pub(crate) fn aurora_play_next(rk: &str) -> bool {
++/// named none. `now` is the frame clock.
++pub(crate) fn aurora_play_next(rk: &str, now: u32) -> bool {
 +    let Some((server, next, rest)) = plx_os::tv::launch::aurora_next_after(rk) else { return false };
 +    let mut plex = serde_json::json!({ "ratingKey": next, "action": "play" });
 +    if let Some(server) = server { plex["server"] = serde_json::Value::String(server); }
 +    let payload = serde_json::json!({ "parameters": { "plex": plex, "aurora": { "returnOnStop": true, "next": rest } } });
-+    *AURORA_SWITCH.lock().unwrap_or_else(|p| p.into_inner()) = Some(std::time::Instant::now());
++    AURORA_SWITCH.store(now.max(1), std::sync::atomic::Ordering::Relaxed);
 +    plx_os::tv::launch::offer(&payload.to_string());
 +    true
- }
- 
++}
++
++/// Aurora 2.5.5: whether a leave at frame time `now` is the switch Next asked for at `at` (0: none).
++fn is_switch(at: u32, now: u32) -> bool { at != 0 && now.wrapping_sub(at) < SWITCH_MS }
++
  /// Aurora: the black curtain is up from now (see [`AURORA_RETURN`]).
-@@ -127,6 +169,13 @@ pub(crate) fn curtain_lift() { CURTAIN.store(false, std::sync::atomic::Ordering:
+ pub(crate) fn curtain_on() {
+     use std::sync::atomic::Ordering::Relaxed;
+@@ -125,8 +173,13 @@ pub(crate) fn curtain(now: u32) -> bool {
+ pub(crate) fn curtain_lift() { CURTAIN.store(false, std::sync::atomic::Ordering::Relaxed); }
+ 
  /// Aurora: the player's leave ritual ran. A film Aurora started quits the app (the next loop turn) behind the curtain.
- pub(crate) fn aurora_left_player() {
+-pub(crate) fn aurora_left_player() {
++pub(crate) fn aurora_left_player(now: u32) {
      use std::sync::atomic::Ordering::Relaxed;
 +    // Aurora 2.5.5: this leave is Next's switch to the following title, which plays behind the curtain.
-+    let switching = AURORA_SWITCH.lock().unwrap_or_else(|p| p.into_inner()).take()
-+        .is_some_and(|at| at.elapsed() < std::time::Duration::from_secs(8));
-+    if switching {
++    if is_switch(AURORA_SWITCH.swap(0, Relaxed), now) {
 +        curtain_on();
 +        return;
 +    }
      if AURORA_RETURN.swap(false, Relaxed) {
          curtain_on();
          AURORA_QUIT.store(true, Relaxed);
-@@ -594,6 +643,18 @@ mod tests {
+@@ -594,6 +647,20 @@ mod tests {
          assert!(!link.step(LinkEvent::Frame, &e).open_settings);
      }
  
@@ -182,22 +191,33 @@ index d500927..25e0c29 100644
 +        assert_eq!(key_text(Some(&serde_json::json!(42))), Some("42".to_owned()));
 +        assert_eq!(key_text(Some(&serde_json::json!("4a"))), None);
 +        assert_eq!(key_text(None), None);
++        assert!(is_switch(100, 5_000) && !is_switch(0, 5_000) && !is_switch(100, 100 + SWITCH_MS));
++        assert!(is_switch(u32::MAX - 10, 100), "the frame clock wraps");
 +    }
 +
      fn fx_names(fx: &[Fx<AppHost>]) -> Vec<String> {
          fx.iter().map(|f| match f {
              Fx::Log(LogLine(line)) => format!("log:{line}"),
 diff --git a/rust-modules/src/app/playback.rs b/rust-modules/src/app/playback.rs
-index aa7f80b..2fbcb71 100644
+index aa7f80b..bc1eb3a 100644
 --- a/rust-modules/src/app/playback.rs
 +++ b/rust-modules/src/app/playback.rs
+@@ -1001,7 +1001,7 @@ pub(crate) fn player_requests(
+                 performed.exiting = true;
+                 exit_player(player, pa, repause_at, refresh_hubs, pages);
+                 // Aurora: a film Aurora's PC submenu started goes back there (the app quits behind a black frame).
+-                super::deeplink::aurora_left_player();
++                super::deeplink::aurora_left_player(now);
+             }
+         }
+     }
 @@ -1565,6 +1565,11 @@ pub(crate) fn perform_hud_command(
              return;
          }
          HudCommand::Next => {
 +            // Aurora 2.5.5: no Plex queue successor, and Aurora's PC submenu named the title after this one.
 +            if !plx_media::route::queue_neighbors(&player.session).1
-+                && super::deeplink::aurora_play_next(&plx_media::route::cur_rk(&player.session)) {
++                && super::deeplink::aurora_play_next(&plx_media::route::cur_rk(&player.session), now) {
 +                return;
 +            }
              queue_transport::step(&mut player.session, pa, QueueStep::Next, pages, bridge);
