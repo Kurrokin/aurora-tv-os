@@ -156,14 +156,10 @@ body[data-view="walls"] #notes { top: auto; bottom: 38px; }
   max-height: 1024px; overflow-y: auto; overflow-x: hidden;
   position: absolute; top: 28px; right: 28px; width: 440px; padding: 22px; border-radius: 34px; z-index: 15;
   background: rgba(24, 24, 24, .66); transform: translate3d(0, 0, 0);
-  will-change: transform; contain: layout style paint; backface-visibility: hidden;
-  opacity: 1; transition: opacity .2s var(--ease-in);
+  will-change: transform; contain: layout style; backface-visibility: hidden;
+  transition: transform .22s var(--ease-in);
 }
-/* 2.5.5 (the owner: smoother): Quick Settings fades in where it rests. A 500 px slide moved 40-80 px a frame on the TV and
-   read as a judder, and a short glide still showed each frame the TV dropped as the overlay window appeared (measured:
-   1-4 frames of 33-67 ms); in a fade a late frame hardly shows. Opacity only: composited, no repaint.
-   .01, not 0: a fully transparent layer is not drawn, so its first drawing fell into the first frames. */
-#cc.hidden { opacity: .01; pointer-events: none; transition: opacity .15s linear; }
+#cc.hidden { transform: translate3d(500px, 0, 0); pointer-events: none; transition: transform .17s var(--ease-out); }
 /* the drawer scrolls with the remote's focus (main.js setFocus); no scrollbar is drawn */
 #cc { scrollbar-width: none; }
 #cc::-webkit-scrollbar { display: none; width: 0; height: 0; }
