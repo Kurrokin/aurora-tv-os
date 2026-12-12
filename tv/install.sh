@@ -31,13 +31,14 @@ close_background_aurora() {
 
 BEFORE=$(foreground_app)
 SELF_UPDATE=${AURORA_SELF_UPDATE:-0}
+# Aurora on screen (the owner, 2026-12-12: "deploy even if screen is on aurora"): the deploy goes ahead; Aurora's pages
+# are replaced and Aurora is opened again at the end (REOPEN_AURORA). Other apps and inputs are still left in place.
+REOPEN_AURORA=0
 case "$BEFORE" in
   com.aurora.launcher|com.aurora.cc|com.webos.app.home)
-    if [ "$SELF_UPDATE" != 1 ]; then
-      echo "The foreground launcher is in use. Background deployment deferred."
-      exit 1
-    fi ;;
-  ''|com.aurora.launcher|com.aurora.cc|com.aurora.watched|com.webos.app.home|com.webos.app.livetv|com.beb.plxnative|airplay|miracast|com.webos.app.miracast)
+    echo "Aurora is on screen: it reloads after the update."
+    REOPEN_AURORA=1 ;;
+  ''|com.aurora.watched|com.webos.app.livetv|com.beb.plxnative|airplay|miracast|com.webos.app.miracast)
     echo "Aurora deployment is waiting for a confirmed foreground it can leave in place."
     exit 1 ;;
 esac
@@ -187,15 +188,19 @@ fi
 for IPK in "$SRC"/dist/*.ipk; do
   APPID=$(basename "$IPK" | sed 's/_.*//')
   FRONT=$(foreground_app)
-  if [ "$SELF_UPDATE" = 1 ] && [ "$FRONT" = "$APPID" ]; then
-    case "$APPID" in
-      com.aurora.launcher|com.aurora.cc)
+  # Aurora's own launcher and overlay are installed even while they are on screen (the owner, 2026-12-12: "deploy even if
+  # screen is on aurora"): the page is closed, installed and Aurora is opened again at the end. Other apps (the PC player
+  # with a film, the Watched app) still wait.
+  case "$APPID" in
+    com.aurora.launcher|com.aurora.cc)
+      if [ "$FRONT" = "$APPID" ]; then
         luna-send -n 1 -w 3000 luna://com.palm.webappmanager/killApp "{\"appId\":\"$APPID\"}" >/dev/null 2>&1 </dev/null || true
         sleep 1
-        FRONT=$(foreground_app) ;;
-    esac
-  fi
-  if [ -z "$FRONT" ] || [ "$FRONT" = "$APPID" ]; then
+        REOPEN_AURORA=1
+      fi
+      FRONT=${FRONT:-none} ;;
+  esac
+  if [ -z "$FRONT" ] || { [ "$FRONT" = "$APPID" ] && [ "$APPID" != com.aurora.launcher ] && [ "$APPID" != com.aurora.cc ]; }; then
     echo "Installation of $APPID deferred because the TV may be using it."
     exit 1
   fi
@@ -311,7 +316,13 @@ close_background_aurora com.aurora.launcher
 if curl -s -m 2 http://127.0.0.1:7777/home | grep -q '"taken":true'; then
   close_background_aurora com.webos.app.home
 fi
-if [ -n "$FG" ]; then echo "$FG is on screen: left alone."
+if [ "$REOPEN_AURORA" = 1 ]; then
+  for id in com.aurora.launcher com.webos.app.home; do
+    luna-send -n 1 -w 3000 luna://com.palm.webappmanager/killApp "{\"appId\":\"$id\"}" >/dev/null 2>&1 </dev/null || true
+  done
+  curl -fsS -m 6 http://127.0.0.1:7777/cmd/launcher >/dev/null 2>&1 && echo "Aurora reopened with the new version." ||
+    echo "Aurora could not be reopened; press Home."
+elif [ -n "$FG" ]; then echo "$FG is on screen: left alone."
 else echo "The foreground app could not be confirmed. No app was opened." ; fi
 rm -rf "$SRC"
 echo "Done."

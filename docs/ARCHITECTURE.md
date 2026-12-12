@@ -42,6 +42,28 @@ minutes. Every 15 s while the TV is on, aurorad now pings the default router (re
 unsolicited ARP for its own address (`arping -U`), and logs a change in the router's answer as `LAN: router <address> answers`
 / `does not answer` (kept in `logs/aurorad.log`). Broadcast ARP from the TV gets no reply on this network, so the check uses ping.
 
+**Sidebar as the main menu (`app/features.js` `sidebarPage(id, focus, root)`, `openRoot`, `reopenCategory`).** With Sidebar chosen,
+Launcher settings opens as the sidebar itself (root): focus on the first category, hold OK picks a category up (▲ ▼, OK saves
+`settingsOrder`, BACK cancels), BACK closes the settings (`closeSettings`). Changing Settings pages closes the whole settings
+screen without its onClose (`switching`) and opens it again in the new design on the same setting.
+
+**Quick Settings timing (`tv/aurorad.js`, `app/main.js`).** In Aurora the page keeps one `GET /page-events` request waiting; the
+Settings and Input buttons answer it with their parameters (`pushToPage`), else the webOS relaunch is used. Over another app the
+glass screen picture is taken in parallel with the overlay launch; the overlay is launched with `keepAlive` (also in its appinfo;
+webOS did not keep it on the C4) and killed after 10 minutes unused (`armOverlayIdle`); the memory guard lists it. The drawer slides
+once the glass is baked (`glassReady`, at most 120 ms) and the status reads run at 260 ms, after the slide. The page posts
+`/cc-shown`; aurorad logs `Quick Settings shown N ms after the button (...)` (kept log).
+
+**Cold start (`tv/services.js` `holdDownAll`, `tv/aurorad.js` `armBootLaunch`, `uptimeS`).** The privacy pass holds every service down
+in one mask-reload-stop round: on the C4 each `systemctl daemon-reload` during the start was followed by systemd restarting
+WebAppMgr (which ends every web app), so one round per service closed Aurora four times. Before arming the boot activity, aurorad
+cancels every activity named `com.aurora.launcher.boot` (`activitymanager/list` needs `details`, `subscribers`, `current` and
+`internal`), since each `luna-send` is another creator and a timed-out cancel used to leave one behind. "launcher start" and
+"Aurora opened on boot" lines carry the TV's uptime.
+
+**Installer with Aurora on screen (`tv/install.sh` `REOPEN_AURORA`).** Aurora in front no longer stops a deploy: its pages are
+replaced and `/cmd/launcher` reopens it at the end. Inputs and other apps in front are left alone as before.
+
 **Remote button check.** LIST sends 362, the ••• key 994, Apps 1038 and VIVO go 1083 on the owner's remote (quiet mode: every
 key bound to `ignore` for the check; lginputhook logs a key before it applies a binding). The channel rocker's arrows are icons:
 the TV's fonts lack the ⌃ ⌄ characters.
