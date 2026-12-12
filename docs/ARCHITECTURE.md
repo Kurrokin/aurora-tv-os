@@ -54,6 +54,14 @@ webOS did not keep it on the C4) and killed after 10 minutes unused (`armOverlay
 once the glass is baked (`glassReady`, at most 120 ms) and the status reads run at 260 ms, after the slide. The page posts
 `/cc-shown`; aurorad logs `Quick Settings shown N ms after the button (...)` (kept log).
 
+**Quick Settings preload (`tv/aurorad.js` `preloadOverlay`, life-status subscription; `app/main.js` `params.preload`).** The overlay
+is launched hidden with SAM's `preload: "full"` at every power-on and 0.3 s after it stops (SAM `getAppLifeStatus`; the overlay is
+never in `getForegroundAppInfo`). The page answers `params.preload` by doing nothing; the next button launch is a relaunch of
+the loaded page. A preload that turns "foreground" within 6 s with no overlay launch asked for is closed and preloading stays
+off until aurorad restarts. Not when memory is under 250 MB available; `settings.json` `ccPreload: false` switches it off. The
+overlay posts its start-up marks with `/cc-shown` ("page ms: html, parsed, main, featuresStart, features, ready, preloaded,
+open, glass, slide").
+
 **Cold start (`tv/services.js` `holdDownAll`, `tv/aurorad.js` `armBootLaunch`, `uptimeS`).** The privacy pass holds every service down
 in one mask-reload-stop round: on the C4 each `systemctl daemon-reload` during the start was followed by systemd restarting
 WebAppMgr (which ends every web app), so one round per service closed Aurora four times. Before arming the boot activity, aurorad

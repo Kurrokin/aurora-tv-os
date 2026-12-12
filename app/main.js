@@ -30,6 +30,10 @@
   /* OVERLAY: com.aurora.cc draws Quick Settings, inputs, recents or fireworks over the app already on screen. */
   var OVERLAY = /^com\.aurora\.cc\b/.test((window.PalmSystem && window.PalmSystem.identifier) || '') || /[?&]overlay\b/.test(location.search);
   if (OVERLAY) document.documentElement.classList.add('overlay');
+  /* Start-up marks (2.5.5), ms since the page began: sent with "Quick Settings shown" so aurorad's log says where an
+     overlay opening spends its time (script start, features.js done, page ready, open request, glass ready, slide). */
+  var marks = { main: Math.round(performance.now()) };
+  function mark(name) { if (!(name in marks)) marks[name] = Math.round(performance.now()); }
   function endOverlay() { if (OVERLAY) try { window.close(); } catch (e) { /* closed */ } }
   var HOOKS = {};              // filled in by features.js and media.js
   var hook = function (name, a, b) { return HOOKS[name] ? HOOKS[name](a, b) : undefined; };
@@ -1258,6 +1262,7 @@
       var glass = glassReady || Promise.resolve(); glassReady = null;
       whenShown(function () {
         glass.then(function () {
+          mark('glass');
           requestAnimationFrame(function () { requestAnimationFrame(function () { if (S.cc) { drawer.classList.remove('hidden'); ccShown(); } }); });
         });
       });
@@ -1269,7 +1274,14 @@
   /* How long Quick Settings took from the remote button (2.5.5): aurorad notes the button and logs the time when the drawer
      starts to slide in ("Quick Settings shown N ms after the button (...)"); a kept overlay page says so. */
   var pageStartedAt = Date.now();
-  function ccShown() { api('/cc-shown', { kept: Date.now() - pageStartedAt > 4000 }, 3000).catch(function () {}); }
+  function ccShown() {
+    mark('slide');
+    var nav = performance.getEntriesByType && performance.getEntriesByType('navigation')[0];
+    if (nav) { marks.html = Math.round(nav.responseEnd); marks.parsed = Math.round(nav.domInteractive); }
+    var page = Object.keys(marks).sort(function (a, b) { return marks[a] - marks[b]; })
+      .map(function (k) { return k + ' ' + marks[k]; }).join(', ');
+    api('/cc-shown', { kept: Date.now() - pageStartedAt > 4000, page: page }, 3000).catch(function () {});
+  }
   var ccDrawn = false;
   function whenShown(run) {
     if (!document.hidden) return run();
@@ -2190,6 +2202,8 @@
   function handleParams(p, relaunch) {
     p = fresh(p);
     if (!p) return;
+    // Preloaded by aurorad (2.5.5): the overlay loads hidden and waits; the Settings or Input button then only shows it.
+    if (OVERLAY && p.preload) { mark('preloaded'); return; }
     var request = ++fireworksRequest;
     endBlackout(true);
     if (p.fireworks) {
@@ -2214,6 +2228,7 @@
     }
     stopFireworks();
     if (p.controlCenter) {                 // toggle, so the same remote button closes it again
+      mark('open');
       paramsAt = Date.now();
       if (S.cc) { var back = ccFrom; closeCC(); if (back) launch(back); }
       else if (OVERLAY) { closeOverlays(true); overlayGlass(); openCC(); ccFrom = p.returnTo || ''; }
@@ -2482,7 +2497,9 @@
     };
   }
   document.addEventListener('DOMContentLoaded', function () {
+    mark('ready');
     handleParams(launchParams());
     listenPage();
   });
+  window.Aurora.mark = mark;
 })();

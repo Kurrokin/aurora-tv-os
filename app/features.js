@@ -2,6 +2,7 @@
 (function () {
   'use strict';
   var A = window.Aurora, S = A.S, K = A.K, hooks = A.hooks;
+  if (A.mark) A.mark('featuresStart');
   var $ = function (id) { return document.getElementById(id); };
 
   function el(tag, cls, text) {
@@ -1935,4 +1936,5 @@
     }).catch(function () {});
   }
   reloadSettings();
+  if (A.mark) A.mark('features');
 })();

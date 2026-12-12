@@ -225,7 +225,7 @@ function toast(msg, important) {
 const SETTINGS_FILE = path.join(BASE, 'settings.json');
 const RUDY_FILE = path.join(BASE, 'rudy-theme.json');
 const SETTING_TYPES = { theme: 'string', intro: 'boolean', notifications: 'boolean', dnd: 'boolean', profiles: 'object', activeProfile: 'string',
-  fwSpeed: 'string', ccOrder: 'object', weather: 'object', idleSeconds: 'number', pausedIdleSeconds: 'number', blueHold: 'boolean', ccShown: 'object', ccApps: 'object', profilesOff: 'boolean',
+  fwSpeed: 'string', ccOrder: 'object', weather: 'object', idleSeconds: 'number', pausedIdleSeconds: 'number', blueHold: 'boolean', ccPreload: 'boolean', ccShown: 'object', ccApps: 'object', profilesOff: 'boolean',
   plexLibs: 'object', tvLaunchMode: 'string', tvAppId: 'string', plexPlayer: 'string', pcTheme: 'string', pcAppearance: 'string',
   headerHidden: 'object', ccGridShown: 'object', ccGridWidths: 'object', hiddenLauncherApps: 'object', settingsOrder: 'object',
   overallTheme: 'string', inputPickerTheme: 'string', inputPickerSize: 'string', streamingTheme: 'string',
@@ -551,6 +551,7 @@ function launch(id, params, timeout) {
   const payload = { id, params };
   // Quick Settings' overlay is kept too (2.5.5): its next opening reuses the loaded page (see armOverlayIdle).
   if (isLauncher(id) || id === CC_APP) payload.keepAlive = true;
+  if (id === CC_APP) overlayAskedAt = performance.now();       // a real opening, not the hidden preload (preloadOverlay)
   return luna('luna://com.webos.applicationManager/launch', payload, timeout);
 }
 const CC_APP = 'com.aurora.cc';        // the control center, inputs, recents and fireworks overlay (build.sh)
@@ -1764,7 +1765,43 @@ function pushToPage(params) {
   pageWaiters.clear();
   return true;
 }
+/* Quick Settings preloaded (2.5.5). The overlay page took 1.5-2.2 s to open over HDMI on the C4, most of it the page
+   loading (scripts, storage, first frames) after the button. aurorad now preloads the overlay app hidden, as webOS preloads
+   Netflix or YouTube (launch with "preload": "full"): the page loads and waits (params.preload), and the button only shows it.
+   The page ends when Quick Settings closes (window.close), and is preloaded again 0.3 s later (2 s was too late for the
+   owner's next press on 2026-12-12: preloaded openings took 0.3-0.8 s, new pages 1.5-1.6 s). Safety: if the preloaded
+   window comes to the front (it would take the remote), it is closed at once and preloading is switched off until aurorad
+   restarts. The memory guard closes it like the other heavy apps when memory is short. settings.json "ccPreload": false
+   switches it off. */
+let overlayPreloadOff = false, overlayPreloadTimer = 0, overlayPreloadedAt = 0, overlayAskedAt = 0, overlayStatus = '';
+function preloadOverlay(delay) {
+  clearTimeout(overlayPreloadTimer);
+  overlayPreloadTimer = setTimeout(async function () {
+    if (overlayPreloadOff || settings.ccPreload === false || tvPower !== 'Active' || actualForeground === CC_APP) return;
+    if (memAvailableMB() >= 0 && memAvailableMB() < 250) return;              // not when memory is short
+    if ((await runningApps()).includes(CC_APP)) return;
+    overlayPreloadedAt = performance.now();
+    const r = await luna('luna://com.webos.applicationManager/launch',
+      { id: CC_APP, preload: 'full', params: { preload: true, _t: Date.now() } }, 5000);
+    if (r.returnValue === false) { log('Quick Settings overlay not preloaded:', r.errorText || '?'); return; }
+  }, delay);
+}
+/* The overlay is not a "foreground app" for webOS, so its life comes from SAM's life-status feed: when it stops (Quick
+   Settings or the picker closed) it is preloaded again; a preload that turns "foreground" with no button pressed would
+   take the remote, so it is closed and preloading is switched off. */
+subscribe('luna://com.webos.applicationManager/getAppLifeStatus', {}, function (m) {
+  if (!m || m.appId !== CC_APP || typeof m.status !== 'string' || m.status === overlayStatus) return;
+  const before = overlayStatus;
+  overlayStatus = m.status;
+  if (/^(stop|close|closing|killed)/i.test(m.status)) { if (!/^(stop|close|closing|killed)/i.test(before)) preloadOverlay(300); return; }
+  if (/^foreground$/i.test(m.status) && performance.now() - overlayPreloadedAt < 6000 && performance.now() - overlayAskedAt > 4000) {
+    overlayPreloadOff = true;
+    luna('luna://com.webos.applicationManager/closeByAppId', { id: CC_APP }, 3000)
+      .then(() => log('Quick Settings overlay preload came to the front: closed, preloading off'));
+  }
+});
 function armOverlayIdle() {
+  if (!overlayPreloadOff && settings.ccPreload !== false) return;   // a preloaded overlay stays (see preloadOverlay)
   clearTimeout(overlayIdleTimer);
   overlayIdleTimer = setTimeout(async function idle() {
     if (actualForeground === CC_APP) { overlayIdleTimer = setTimeout(idle, 600000); return; }
@@ -2094,7 +2131,8 @@ const server = http.createServer(async function (req, res) {
       const b = await readBody(req) || {};
       if (ccAsked && performance.now() - ccAsked.at < 10000) {
         log('Quick Settings shown', Math.round(performance.now() - ccAsked.at) + ' ms after the button (' + ccAsked.how +
-          (/^over /.test(ccAsked.how) ? (b.kept === true ? ', kept page' : ', new page') : '') + ')');
+          (/^over /.test(ccAsked.how) ? (b.kept === true ? ', kept page' : ', new page') : '') + ')' +
+          (typeof b.page === 'string' && b.page ? ' | page ms: ' + b.page.replace(/[^\w ,.-]/g, '').slice(0, 200) : ''));
         ccAsked = null;
       }
       return send(res, 200, { ok: true });
@@ -2306,6 +2344,7 @@ server.listen(cfg.port, '127.0.0.1', function () { log('listening on 127.0.0.1:'
     checkSsh();
     if (before === 'Active' && tvPower !== 'Active') armBootLaunch();
     if (tvPower !== 'Active') return;
+    preloadOverlay(coldPending ? 90000 : 8000);       // Quick Settings ready before the first press (2.5.5)
     checkPlexRoute();
     wallpapers.checkDaily().catch(err => log('daily wallpaper:', err.message));
     if (!liveTvBlocked) enforceLiveTv();
