@@ -47,26 +47,9 @@ Launcher settings opens as the sidebar itself (root): focus on the first categor
 `settingsOrder`, BACK cancels), BACK closes the settings (`closeSettings`). Changing Settings pages closes the whole settings
 screen without its onClose (`switching`) and opens it again in the new design on the same setting.
 
-**Quick Settings timing (`tv/aurorad.js`, `app/main.js`).** In Aurora the page keeps one `GET /page-events` request waiting; the
-Settings and Input buttons answer it with their parameters (`pushToPage`), else the webOS relaunch is used. Over another app the
-glass screen picture is taken in parallel with the overlay launch; the overlay is launched with `keepAlive` (also in its appinfo;
-webOS did not keep it on the C4) and killed after 10 minutes unused (`armOverlayIdle`); the memory guard lists it. The drawer slides
-once the glass is baked (`glassReady`, at most 120 ms) and the status reads run at 260 ms, after the slide. The page posts
-`/cc-shown`; aurorad logs `Quick Settings shown N ms after the button (...)` (kept log).
-
-**Quick Settings preload (`tv/aurorad.js` `preloadOverlay`, life-status subscription; `app/main.js` `params.preload`).** The overlay
-is launched hidden with SAM's `preload: "full"` at every power-on and 0.3 s after it stops (SAM `getAppLifeStatus`; the overlay is
-never in `getForegroundAppInfo`). The page answers `params.preload` by doing nothing; the next button launch is a relaunch of
-the loaded page. A preload that turns "foreground" within 6 s with no overlay launch asked for is closed and preloading stays
-off until aurorad restarts. Not when memory is under 250 MB available; `settings.json` `ccPreload: false` switches it off. The
-overlay posts its start-up marks with `/cc-shown` ("page ms: html, parsed, main, featuresStart, features, ready, preloaded,
-open, glass, slide").
-
-**Quick Settings smoothness (`app/main.js` `whenSteady`, `measureGlide`, `ccGlided`; `app/style.css` `#cc`).** The drawer fades in
-(opacity .01 → 1 in 0.2 s; .01 so it is drawn before it shows) once four frames in a row came under 22 ms (at most 0.4 s), the
-preloaded page reads the drawer's values while hidden, the status reads run 0.5 s after the fade starts, and the page reports
-its timing and frame gaps in one `/cc-shown` request after the fade ("Quick Settings glide frames: ... | longest N"). The direct
-opening by the preloaded page (`openOverlayDirect`, webOS `activate`) is kept in the code but off (`overlayDirect = false`).
+**Quick Settings: as in 2.5.4.** The 2.5.5 attempts (direct page channel, keepAlive, preloaded overlay, parallel glass picture,
+glide or fade, steady-frame wait, timing logs) were taken back at the owner's request; see docs/verification/2.5.5.md for
+the measurements.
 
 **Cold start (`tv/services.js` `holdDownAll`, `tv/aurorad.js` `armBootLaunch`, `uptimeS`).** The privacy pass holds every service down
 in one mask-reload-stop round: on the C4 each `systemctl daemon-reload` during the start was followed by systemd restarting

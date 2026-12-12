@@ -30,10 +30,6 @@
   /* OVERLAY: com.aurora.cc draws Quick Settings, inputs, recents or fireworks over the app already on screen. */
   var OVERLAY = /^com\.aurora\.cc\b/.test((window.PalmSystem && window.PalmSystem.identifier) || '') || /[?&]overlay\b/.test(location.search);
   if (OVERLAY) document.documentElement.classList.add('overlay');
-  /* Start-up marks (2.5.5), ms since the page began: sent with "Quick Settings shown" so aurorad's log says where an
-     overlay opening spends its time (script start, features.js done, page ready, open request, glass ready, slide). */
-  var marks = { main: Math.round(performance.now()) };
-  function mark(name) { if (!(name in marks)) marks[name] = Math.round(performance.now()); }
   function endOverlay() { if (OVERLAY) try { window.close(); } catch (e) { /* closed */ } }
   var HOOKS = {};              // filled in by features.js and media.js
   var hook = function (name, a, b) { return HOOKS[name] ? HOOKS[name](a, b) : undefined; };
@@ -368,31 +364,21 @@
   /* Over another app or HDMI (the overlay app) there is no wallpaper: aurorad captures the screen just before the overlay
      opens, and that picture is blurred into the glass instead. Without a picture (a protected app captures black, or the
      overlay was opened another way) the graphite glass stays. */
-  /* glassReady (2.5.5): Quick Settings over another app slides in once its glass is baked (at most 200 ms after the picture
-     was asked for), so the drawer does not repaint while it moves. */
-  var glassReady = null;
   function overlayGlass() {
     if (!OVERLAY) return;
     document.body.classList.remove('bakedGlass'); glassURL = '';
-    var img = new Image(), asked = Date.now(), done, tries = 0;
-    glassReady = new Promise(function (resolve) { done = resolve; setTimeout(resolve, 200); });
+    var img = new Image(), asked = Date.now();
     img.crossOrigin = 'anonymous';
-    // Opened straight from aurorad (2.5.5), the page can be ahead of the screen picture: ask again for a moment
-    img.onerror = function () {
-      if (++tries > 5) return done();
-      setTimeout(function () { img.src = API + '/glass-shot.jpg?t=' + asked + '-' + tries; }, 60);
-    };
     img.onload = function () {
-      if (Date.now() - asked > 4000) return done();
+      if (Date.now() - asked > 4000) return;
       try {                                         // a black picture keeps the graphite glass
         var c = document.createElement('canvas'); c.width = 16; c.height = 9;
         var g = c.getContext('2d'); g.drawImage(img, 0, 0, 16, 9);
         var d = g.getImageData(0, 0, 16, 9).data, sum = 0;
         for (var i = 0; i < d.length; i += 4) sum += d[i] + d[i + 1] + d[i + 2];
-        if (sum / (d.length / 4) < 6) return done();
-      } catch (e) { return done(); }
+        if (sum / (d.length / 4) < 6) return;
+      } catch (e) { return; }
       bakeGlass(img);
-      done();
     };
     img.src = API + '/glass-shot.jpg?t=' + asked;
   }
@@ -1257,67 +1243,18 @@
     ccBase = S.layers.length; clearTimeout(ccOverT); syncCcStack();
     var drawer = $('cc');
     setFocus(drawer.querySelector('.ccRound .f') || drawer.querySelector('.f'));    // the first round button (your order)
-    if (OVERLAY && (!ccDrawn || document.hidden || glassReady)) {
+    if (OVERLAY && !ccDrawn) {
       // A new overlay window has not drawn the drawer yet: draw it closed, then slide it in once the window shows,
-      // so the slide is seen instead of finishing before webOS presents the window. A kept overlay (2.5.5) waits for
-      // its window too, and for the glass of the new screen picture.
+      // so the slide is seen instead of finishing before webOS presents the window.
       ccDrawn = true;
       void drawer.offsetWidth;
-      var glass = glassReady || Promise.resolve(); glassReady = null;
-      clearTimeout(ccT);
       whenShown(function () {
-        glass.then(function () {
-          mark('glass');
-          whenSteady(function () { if (S.cc) { drawer.classList.remove('hidden'); ccGlided(); } });
-        });
+        requestAnimationFrame(function () { requestAnimationFrame(function () { if (S.cc) drawer.classList.remove('hidden'); }); });
       });
-    } else whenSteady(function () { if (S.cc) { drawer.classList.remove('hidden'); ccGlided(); } });
-  }
-  /* The glide starts once the TV draws steady frames (2.5.5): four frames in a row under 22 ms, or after 0.4 s at most.
-     Measured on the C4 over HDMI 3, the first frames after the overlay window appears came 33-67 ms apart (two or three
-     dropped), which was the choppy start of the glide. */
-  function whenSteady(run) {
-    var last = 0, steady = 0, start = performance.now();
-    function tick(t) {
-      if (last) steady = t - last < 22 ? steady + 1 : 0;
-      last = t;
-      if (steady >= 4 || t - start > 400) return run();
-      requestAnimationFrame(tick);
-    }
-    requestAnimationFrame(tick);
-  }
-  /* The drawer has started to fade in: its status reads (which write into it) wait until well after the fade (0.2 s), so
-     it moves as one finished picture. 2.5.5: counted from the glide itself; counted from the button, they ran during the
-     glide of a preloaded overlay, which starts about 0.4 s later. */
-  function ccGlided() {
-    measureGlide();
+    } else drawer.classList.remove('hidden');
     clearTimeout(ccT);
-    ccT = setTimeout(function () { if (S.cc) { hook('ccOpen'); refreshStatus(); refreshPicture(); refreshConnectionFeatures(); refreshPixelCleaning(); } }, 500);
-  }
-  /* Smoothness (2.5.5): the gaps between the frames the TV drew in the first 0.45 s of the glide, logged by aurorad as
-     "Quick Settings glide frames". At 60 frames a second every gap is about 17 ms; a long gap is a visible stutter. */
-  function measureGlide() {
-    var times = [], start = performance.now();
-    mark('slide');
-    function tick(t) {
-      times.push(t);
-      if (t - start < 450) return requestAnimationFrame(tick);
-      var gaps = [];
-      for (var i = 1; i < times.length; i++) gaps.push(Math.round(times[i] - times[i - 1]));
-      // one request after the glide, none during it (2.5.5): "shown" is counted back from here by aurorad
-      ccShown(gaps.join(' '), Math.round(performance.now() - start));
-    }
-    requestAnimationFrame(tick);
-  }
-  /* How long Quick Settings took from the remote button (2.5.5): aurorad notes the button and logs the time when the drawer
-     starts to slide in ("Quick Settings shown N ms after the button (...)"); a kept overlay page says so. */
-  var pageStartedAt = Date.now();
-  function ccShown(gaps, after) {
-    var nav = performance.getEntriesByType && performance.getEntriesByType('navigation')[0];
-    if (nav) { marks.html = Math.round(nav.responseEnd); marks.parsed = Math.round(nav.domInteractive); }
-    var page = Object.keys(marks).sort(function (a, b) { return marks[a] - marks[b]; })
-      .map(function (k) { return k + ' ' + marks[k]; }).join(', ');
-    api('/cc-shown', { kept: Date.now() - pageStartedAt > 4000, page: page, gaps: gaps, after: after }, 3000).catch(function () {});
+    // Status reads write into the drawer: after the slide, so it moves as one finished picture.
+    ccT = setTimeout(function () { if (S.cc) { hook('ccOpen'); refreshStatus(); refreshPicture(); refreshConnectionFeatures(); refreshPixelCleaning(); } }, OVERLAY ? 120 : 240);
   }
   var ccDrawn = false;
   function whenShown(run) {
@@ -2239,14 +2176,6 @@
   function handleParams(p, relaunch) {
     p = fresh(p);
     if (!p) return;
-    // Preloaded by aurorad (2.5.5): the overlay loads hidden and waits; the Settings or Input button then only shows it.
-    if (OVERLAY && p.preload) {
-      mark('preloaded');
-      // The drawer's values (picture mode, network, sleep, buttons) are read while it waits, so it does not arrive with
-      // placeholders that change a moment later; they are read again after the glide (ccGlided).
-      hook('ccOpen'); refreshStatus(); refreshPicture(); refreshConnectionFeatures(); refreshPixelCleaning();
-      return;
-    }
     var request = ++fireworksRequest;
     endBlackout(true);
     if (p.fireworks) {
@@ -2271,10 +2200,7 @@
     }
     stopFireworks();
     if (p.controlCenter) {                 // toggle, so the same remote button closes it again
-      mark('open');
       paramsAt = Date.now();
-      // p.fallback: webOS opens the page after a direct opening (directOpen) did not confirm: it stays open
-      if (S.cc && p.fallback) return;
       if (S.cc) { var back = ccFrom; closeCC(); if (back) launch(back); }
       else if (OVERLAY) { closeOverlays(true); overlayGlass(); openCC(); ccFrom = p.returnTo || ''; }
       else {
@@ -2338,53 +2264,6 @@
     hook('siteReturn');
     return true;
   }
-  /* Quick Settings and the input picker straight from aurorad (2.5.5): while Aurora is in front, aurorad answers this
-     waiting request with the button's launch parameters instead of asking webOS to relaunch Aurora, which saves the round
-     trip through webOS. The overlay app does not listen (aurorad launches it). */
-  /* The preloaded overlay (2.5.5) waits the same way while it is hidden (?overlay=1): the Settings or Input button reaches
-     it straight from aurorad, and it shows itself (directOpen) instead of webOS launching it. */
-  var listening = false, preloadedPage = false;
-  function listenPage() {
-    var overlayWaits = OVERLAY && preloadedPage && document.hidden;
-    if (listening || (OVERLAY ? !overlayWaits : document.hidden)) return;
-    listening = true;
-    api('/page-events' + (OVERLAY ? '?overlay=1' : ''), undefined, 30000).then(function (r) {
-      listening = false;
-      if (r && r.params) {
-        if (OVERLAY) return directOpen(r.params);
-        if (!document.hidden) handleParams(r.params, true);
-      }
-      // webOS freezes the timers of the hidden overlay (2.5.5: one request, then none), so it asks again at once
-      if (OVERLAY) listenPage(); else setTimeout(listenPage, 20);
-    }, function () {
-      listening = false;
-      setTimeout(listenPage, 3000);                 // aurorad not answering: try again a little later
-    });
-  }
-  /* Shows the preloaded overlay with webOS's activate and opens what the button asked for. aurorad waits for the answer
-     (/overlay-ack): shown with the remote's focus, or not, and then lets webOS launch it (params.fallback). */
-  function directOpen(params) {
-    var sys = window.webOSSystem && typeof window.webOSSystem.activate === 'function' ? window.webOSSystem :
-      window.PalmSystem && typeof window.PalmSystem.activate === 'function' ? window.PalmSystem : null;
-    function ack(shown, why) { api('/overlay-ack', { shown: shown, why: why || '' }, 3000).catch(function () {}); }
-    if (!sys) return ack(false, 'no activate');
-    preloadedPage = false;
-    function shown() {
-      document.removeEventListener('visibilitychange', shown);
-      if (document.hidden) return;
-      if (!document.hasFocus || document.hasFocus()) return ack(true);
-      // Shown, but the remote's keys may come a moment later; without them aurorad lets webOS launch it (params.fallback
-      // keeps the drawer open), which gives them.
-      var timer = setTimeout(function () { window.removeEventListener('focus', got); ack(false, 'no key focus'); }, 200);
-      function got() { clearTimeout(timer); window.removeEventListener('focus', got); ack(true); }
-      window.addEventListener('focus', got);
-    }
-    document.addEventListener('visibilitychange', shown);
-    try { sys.activate(); } catch (e) { document.removeEventListener('visibilitychange', shown); return ack(false, 'activate failed'); }
-    handleParams(params, true);
-    if (!document.hidden) shown();
-  }
-  document.addEventListener('visibilitychange', function () { if (!document.hidden) listenPage(); });
   document.addEventListener('webOSRelaunch', function (e) {
     var d = e && e.detail;
     try { handleParams(d && Object.keys(d).length ? d : launchParams(), true); }
@@ -2572,9 +2451,6 @@
     };
   }
   document.addEventListener('DOMContentLoaded', function () {
-    mark('ready');
     handleParams(launchParams());
-    listenPage();
   });
-  window.Aurora.mark = mark;
 })();

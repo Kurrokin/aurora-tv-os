@@ -70,7 +70,6 @@ cat > "$W/data/usr/palm/applications/$ID/appinfo.json" <<JSON
   "noSplashOnLaunch": true,
   "spinnerOnLaunch": false,
   "handlesRelaunch": true,
-  "keepAlive": true,
   "disableBackHistoryAPI": true
 }
 JSON

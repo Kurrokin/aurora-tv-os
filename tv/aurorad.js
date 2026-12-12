@@ -82,7 +82,7 @@ function log() {
    also kept in BASE/logs/aurorad.log (2.5.4), which survives a restart: two files of 256 KB at most (aurorad.log and
    aurorad.log.1), written in the background, at most a few lines a minute. */
 const KEEP_LOG = path.join(BASE, 'logs', 'aurorad.log');
-const KEEP_LINES = /^(?:network:|LAN:|Quick Settings|launcher start|power:|SSH|Homebrew SSH|Restarting unresponsive|Restored the configured|listening on|paused |no screensaver|idle \d|screensaver|closing LG screensaver|PC player|memory low|front:|nothing in front|Aurora opened|TV power-off|sleep timer|picture mode)/;
+const KEEP_LINES = /^(?:network:|LAN:|launcher start|power:|SSH|Homebrew SSH|Restarting unresponsive|Restored the configured|listening on|paused |no screensaver|idle \d|screensaver|closing LG screensaver|PC player|memory low|front:|nothing in front|Aurora opened|TV power-off|sleep timer|picture mode)/;
 let keepQueue = [], keepWriting = false, keepWritten = 0;
 function keepLine(text, line) {
   if (!KEEP_LINES.test(text) || keepQueue.length > 200) return;
@@ -137,7 +137,7 @@ function swapFreeMB() {
    Memory is read every 2 s (/proc/meminfo); each step is logged. */
 const BROWSER = 'com.webos.app.browser';
 const HEAVY_BACKGROUND = [BROWSER, 'com.aurora.pcplayer', 'netflix', 'amazon', 'com.disney.disneyplus-prod',
-  'com.apple.appletv', 'youtube.leanback.v4', 'airplay', 'com.aurora.cc'];   // the kept Quick Settings overlay (2.5.5)
+  'com.apple.appletv', 'youtube.leanback.v4', 'airplay'];
 let siteTrip = null, memoryGuardAt = -Infinity, memoryBusy = false;
 async function closeApp(id, why) {
   const r = await luna('luna://com.webos.applicationManager/closeByAppId', { id }, 4000);
@@ -225,7 +225,7 @@ function toast(msg, important) {
 const SETTINGS_FILE = path.join(BASE, 'settings.json');
 const RUDY_FILE = path.join(BASE, 'rudy-theme.json');
 const SETTING_TYPES = { theme: 'string', intro: 'boolean', notifications: 'boolean', dnd: 'boolean', profiles: 'object', activeProfile: 'string',
-  fwSpeed: 'string', ccOrder: 'object', weather: 'object', idleSeconds: 'number', pausedIdleSeconds: 'number', blueHold: 'boolean', ccPreload: 'boolean', ccShown: 'object', ccApps: 'object', profilesOff: 'boolean',
+  fwSpeed: 'string', ccOrder: 'object', weather: 'object', idleSeconds: 'number', pausedIdleSeconds: 'number', blueHold: 'boolean', ccShown: 'object', ccApps: 'object', profilesOff: 'boolean',
   plexLibs: 'object', tvLaunchMode: 'string', tvAppId: 'string', plexPlayer: 'string', pcTheme: 'string', pcAppearance: 'string',
   headerHidden: 'object', ccGridShown: 'object', ccGridWidths: 'object', hiddenLauncherApps: 'object', settingsOrder: 'object',
   overallTheme: 'string', inputPickerTheme: 'string', inputPickerSize: 'string', streamingTheme: 'string',
@@ -549,9 +549,7 @@ function launch(id, params, timeout) {
     params._t = lastLaunchStamp;
   }
   const payload = { id, params };
-  // Quick Settings' overlay is kept too (2.5.5): its next opening reuses the loaded page (see armOverlayIdle).
-  if (isLauncher(id) || id === CC_APP) payload.keepAlive = true;
-  if (id === CC_APP) overlayAskedAt = performance.now();       // a real opening, not the hidden preload (preloadOverlay)
+  if (isLauncher(id)) payload.keepAlive = true;
   return luna('luna://com.webos.applicationManager/launch', payload, timeout);
 }
 const CC_APP = 'com.aurora.cc';        // the control center, inputs, recents and fireworks overlay (build.sh)
@@ -1694,9 +1692,8 @@ const COMMANDS = {
   'recents': function () { return openRecents(false); },
   'inputs': async function () {
     readInputStatus(0).catch(function () {});
-    if (isLauncher(fgApp)) return pushToPage({ inputs: true }) ? { returnValue: true } : launch(launcherId(), { inputs: true });
-    captureGlass().catch(() => {});        // in parallel with the launch (2.5.5), see 'control-center'
-    armOverlayIdle();
+    if (isLauncher(fgApp)) return launch(launcherId(), { inputs: true });
+    await captureGlass();
     return launch(CC_APP, { inputs: true });
   },
   // For a remote button: Aurora's control center when Aurora is in front, otherwise the TV settings
@@ -1705,21 +1702,9 @@ const COMMANDS = {
   // keeps playing). In Aurora itself: Aurora's own control center. Pressing again closes it. If the overlay cannot open,
   // the launcher shows it instead, and BACK goes back to the app.
   'control-center': async function () {
-    if (isLauncher(fgApp)) {
-      ccAsked = { at: performance.now(), how: 'in Aurora' };
-      if (pushToPage({ controlCenter: true })) return { returnValue: true };
-      ccAsked.how = 'in Aurora, relaunched';
-      return launch(launcherId(), { controlCenter: true });
-    }
-    ccAsked = { at: performance.now(), how: 'over ' + (fgApp || 'the screen') };
-    /* The screen picture for the glass is taken while the overlay opens (2.5.5): waiting for it first cost about 0.3 s on
-       the C4 (button 08:31:56.84, launch 57.18). The overlay's drawer is off screen until the page is ready, so the picture
-       still shows only what was on screen; the page asks for it again for a moment if it is not there yet. */
-    captureGlass().catch(() => {});
-    const direct = overlayDirect && overlayWaiters.size > 0;
-    if (await openOverlayDirect({ controlCenter: true })) { ccAsked.how += ', direct'; overlayAskedAt = performance.now(); return { returnValue: true }; }
-    armOverlayIdle();
-    const r = await launch(CC_APP, direct ? { controlCenter: true, fallback: true } : { controlCenter: true });
+    if (isLauncher(fgApp)) return launch(launcherId(), { controlCenter: true });
+    await captureGlass();
+    const r = await launch(CC_APP, { controlCenter: true });
     if (r.returnValue !== false) return r;
     log('control center overlay did not open:', r.errorText, '- using the launcher');
     return launch(launcherId(), { controlCenter: true, returnTo: fgApp === cfg.nativeScreensaverId ? '' : fgApp });
@@ -1741,107 +1726,11 @@ const COMMANDS = {
    for a few seconds. A protected app can capture as black; the overlay then keeps its graphite glass. */
 const GLASS_SHOT = '/tmp/aurora-glass-shot.jpg';
 let glassShotAt = 0;
-/* 2.5.5: the new picture is written beside the old one and moved in place, so a page that asks while it is being taken
-   (Quick Settings opened straight from aurorad is ahead of it) gets the last one, up to 20 s old: blurred, it looks the
-   same. With none that recent the page asks again for a moment. */
 async function captureGlass() {
-  const fresh = GLASS_SHOT + '.new.jpg';
+  glassShotAt = 0;
   const r = await luna('luna://com.webos.service.capture/executeOneShot',
-    { path: fresh, method: 'DISPLAY', width: 480, height: 270, format: 'JPEG' }, 600);
-  if (r && r.returnValue === true) {
-    try { fs.renameSync(fresh, GLASS_SHOT); glassShotAt = Date.now(); } catch (_) { /* keeps the last picture */ }
-  }
-}
-
-/* Quick Settings faster (2.5.5, the owner).
-   - In Aurora: the launcher page keeps one request waiting on GET /page-events; the Settings and Input buttons answer it
-     with their launch parameters, so the page opens Quick Settings or the picker at once instead of webOS relaunching
-     Aurora. With no request waiting (a page between two requests), the relaunch is used as before.
-   - Over another app or HDMI: the overlay app is launched with webOS's keepAlive, so closing it hides it and the next
-     opening reuses the loaded page instead of starting it again. It is ended after 10 minutes without use, and the
-     memory guard closes it like the other heavy apps when memory is short.
-   - Every opening is timed: "Quick Settings shown N ms after the button (...)" in the kept log. */
-const pageWaiters = new Set();
-let ccAsked = null, overlayIdleTimer = 0;
-function pushToPage(params, waiters = pageWaiters) {
-  if (!waiters.size) return false;
-  const now = Date.now();
-  lastLaunchStamp = lastLaunchStamp > now + 1000 ? now : Math.max(now, lastLaunchStamp + 1);
-  const body = { params: Object.assign({}, params, { _t: lastLaunchStamp }) };
-  for (const res of waiters) send(res, 200, body);
-  waiters.clear();
-  return true;
-}
-/* The preloaded overlay opened straight from aurorad (2.5.5): its hidden page waits on GET /page-events?overlay=1; the
-   button's parameters go there and the page shows itself with webOS's activate, then answers POST /overlay-ack. With no
-   answer within 0.45 s, or a page that stayed hidden or did not get the remote's focus, webOS launches it as before
-   (params.fallback keeps an already open drawer open) and the direct way is not used again until aurorad restarts. */
-const overlayWaiters = new Set();
-/* Off (2.5.5, measured on the C4): one direct opening worked but its first frames came 0.66 s late; the next got no answer
-   in time (the hidden page is held by webOS), and once it showed without the remote's keys. webOS's relaunch of the
-   preloaded page is steadier. The page side no longer waits for it (app/main.js). */
-let overlayDirect = false, overlayAck = null;
-async function openOverlayDirect(params) {
-  if (!overlayDirect || !overlayWaiters.size) return false;
-  const answer = new Promise(resolve => {
-    overlayAck = resolve;
-    setTimeout(() => resolve({ shown: false, why: 'no answer in 0.45 s' }), 450);
-  });
-  pushToPage(params, overlayWaiters);
-  const r = await answer;
-  overlayAck = null;
-  if (r && r.shown === true) return true;
-  // Shown without the remote's keys: webOS's launch follows (params.fallback keeps it open) and gives them; the direct
-  // way still saves the wait for the page, so it stays on.
-  if (r && r.why === 'no key focus') return false;
-  overlayDirect = false;
-  log('Quick Settings direct opening did not work (' + String((r && r.why) || '?').slice(0, 60) + '): webOS opens it from now on');
-  return false;
-}
-/* Quick Settings preloaded (2.5.5). The overlay page took 1.5-2.2 s to open over HDMI on the C4, most of it the page
-   loading (scripts, storage, first frames) after the button. aurorad now preloads the overlay app hidden, as webOS preloads
-   Netflix or YouTube (launch with "preload": "full"): the page loads and waits (params.preload), and the button only shows it.
-   The page ends when Quick Settings closes (window.close), and is preloaded again 0.3 s later (2 s was too late for the
-   owner's next press on 2026-12-12: preloaded openings took 0.3-0.8 s, new pages 1.5-1.6 s). Safety: if the preloaded
-   window comes to the front (it would take the remote), it is closed at once and preloading is switched off until aurorad
-   restarts. The memory guard closes it like the other heavy apps when memory is short. settings.json "ccPreload": false
-   switches it off. */
-let overlayPreloadOff = false, overlayPreloadTimer = 0, overlayPreloadedAt = 0, overlayAskedAt = 0, overlayStatus = '';
-function preloadOverlay(delay) {
-  clearTimeout(overlayPreloadTimer);
-  overlayPreloadTimer = setTimeout(async function () {
-    if (overlayPreloadOff || settings.ccPreload === false || tvPower !== 'Active' || actualForeground === CC_APP) return;
-    if (memAvailableMB() >= 0 && memAvailableMB() < 250) return;              // not when memory is short
-    if ((await runningApps()).includes(CC_APP)) return;
-    overlayPreloadedAt = performance.now();
-    const r = await luna('luna://com.webos.applicationManager/launch',
-      { id: CC_APP, preload: 'full', params: { preload: true, _t: Date.now() } }, 5000);
-    if (r.returnValue === false) { log('Quick Settings overlay not preloaded:', r.errorText || '?'); return; }
-  }, delay);
-}
-/* The overlay is not a "foreground app" for webOS, so its life comes from SAM's life-status feed: when it stops (Quick
-   Settings or the picker closed) it is preloaded again; a preload that turns "foreground" with no button pressed would
-   take the remote, so it is closed and preloading is switched off. */
-subscribe('luna://com.webos.applicationManager/getAppLifeStatus', {}, function (m) {
-  if (!m || m.appId !== CC_APP || typeof m.status !== 'string' || m.status === overlayStatus) return;
-  const before = overlayStatus;
-  overlayStatus = m.status;
-  if (/^(stop|close|closing|killed)/i.test(m.status)) { if (!/^(stop|close|closing|killed)/i.test(before)) preloadOverlay(300); return; }
-  if (/^foreground$/i.test(m.status) && performance.now() - overlayPreloadedAt < 6000 && performance.now() - overlayAskedAt > 4000) {
-    overlayPreloadOff = true;
-    luna('luna://com.webos.applicationManager/closeByAppId', { id: CC_APP }, 3000)
-      .then(() => log('Quick Settings overlay preload came to the front: closed, preloading off'));
-  }
-});
-function armOverlayIdle() {
-  if (!overlayPreloadOff && settings.ccPreload !== false) return;   // a preloaded overlay stays (see preloadOverlay)
-  clearTimeout(overlayIdleTimer);
-  overlayIdleTimer = setTimeout(async function idle() {
-    if (actualForeground === CC_APP) { overlayIdleTimer = setTimeout(idle, 600000); return; }
-    if (!(await runningApps()).includes(CC_APP)) return;
-    const r = await luna('luna://com.palm.webappmanager/killApp', { appId: CC_APP }, 3000);
-    log('Quick Settings overlay ended after 10 minutes unused:', r.returnValue === false ? 'refused ' + (r.errorText || '') : 'ok');
-  }, 600000);
+    { path: GLASS_SHOT, method: 'DISPLAY', width: 480, height: 270, format: 'JPEG' }, 600);
+  if (r && r.returnValue === true) glassShotAt = Date.now();
 }
 
 /* ---------------------------------------------------------- http */
@@ -2097,7 +1986,7 @@ const server = http.createServer(async function (req, res) {
       return send(res, out[0], out[1]);
     }
     if (u.pathname === '/glass-shot.jpg') {
-      return glassShotAt && Date.now() - glassShotAt < 20000 ? sendFile(res, GLASS_SHOT) : send(res, 404, { error: 'no picture' });
+      return glassShotAt && Date.now() - glassShotAt < 8000 ? sendFile(res, GLASS_SHOT) : send(res, 404, { error: 'no picture' });
     }
     if (u.pathname === '/wallpaper.jpg') {
       const file = wallpapers.file(u.searchParams.get('id'));
@@ -2154,38 +2043,6 @@ const server = http.createServer(async function (req, res) {
     }
     // The launcher's own report for the crash audit: each start of its page (a fresh start after the TV or WebAppMgr
     // ended it shows here) and script errors, with the memory the TV had left at that moment.
-    if (u.pathname === '/page-events' && req.method === 'GET') {
-      const overlay = u.searchParams.get('overlay') === '1', waiters = overlay ? overlayWaiters : pageWaiters;
-      waiters.add(res);
-      // the hidden overlay is held for 5 minutes: each answer costs it a new request
-      const timer = setTimeout(() => { if (waiters.delete(res)) send(res, 200, {}); }, overlay ? 300000 : 25000);
-      res.on('close', () => { clearTimeout(timer); waiters.delete(res); });
-      return;
-    }
-    if (u.pathname === '/cc-frames' && req.method === 'POST') {
-      const b = await readBody(req) || {};
-      const gaps = String(b.gaps || '').split(' ').map(Number).filter(n => Number.isFinite(n) && n >= 0).slice(0, 80);
-      if (gaps.length) log('Quick Settings glide frames:', gaps.length, 'drawn, gaps ms', gaps.join(' '), '| longest', Math.max(...gaps));
-      return send(res, 200, { ok: true });
-    }
-    if (u.pathname === '/overlay-ack' && req.method === 'POST') {
-      const b = await readBody(req) || {};
-      if (overlayAck) overlayAck({ shown: b.shown === true, why: typeof b.why === 'string' ? b.why : '' });
-      return send(res, 200, { ok: true });
-    }
-    if (u.pathname === '/cc-shown' && req.method === 'POST') {
-      const b = await readBody(req) || {};
-      const after = Number.isFinite(b.after) && b.after >= 0 && b.after < 5000 ? b.after : 0;    // the report comes after the glide
-      const gaps = String(b.gaps || '').split(' ').map(Number).filter(n => Number.isFinite(n) && n >= 0).slice(0, 80);
-      if (gaps.length) log('Quick Settings glide frames:', gaps.length, 'drawn, gaps ms', gaps.join(' '), '| longest', Math.max(...gaps));
-      if (ccAsked && performance.now() - ccAsked.at < 10000) {
-        log('Quick Settings shown', Math.round(performance.now() - ccAsked.at - after) + ' ms after the button (' + ccAsked.how +
-          (/^over /.test(ccAsked.how) ? (b.kept === true ? ', kept page' : ', new page') : '') + ')' +
-          (typeof b.page === 'string' && b.page ? ' | page ms: ' + b.page.replace(/[^\w ,.-]/g, '').slice(0, 200) : ''));
-        ccAsked = null;
-      }
-      return send(res, 200, { ok: true });
-    }
     if (u.pathname === '/launcher-event' && req.method === 'POST') {
       const b = await readBody(req) || {};
       const clean = value => String(value == null ? '' : value).replace(/[\r\n\t]+/g, ' ').slice(0, 300);
@@ -2393,7 +2250,6 @@ server.listen(cfg.port, '127.0.0.1', function () { log('listening on 127.0.0.1:'
     checkSsh();
     if (before === 'Active' && tvPower !== 'Active') armBootLaunch();
     if (tvPower !== 'Active') return;
-    preloadOverlay(coldPending ? 90000 : 8000);       // Quick Settings ready before the first press (2.5.5)
     checkPlexRoute();
     wallpapers.checkDaily().catch(err => log('daily wallpaper:', err.message));
     if (!liveTvBlocked) enforceLiveTv();
