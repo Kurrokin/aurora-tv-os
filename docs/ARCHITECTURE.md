@@ -2,6 +2,13 @@
 
 ## 2.5.5 changes
 
+**TV submenu and Watched app removed (2026-12-12, the owner's request).** The TV tab opens Watched 26 by default; the `tvTab` setting can also choose watched.cx in LG's browser through
+`openSiteTrip()` or LG's Live TV (see "Watched 26 as the TV tab"). The files, routes and settings of the TV submenu, the Watched player, the standalone Watched app
+and the Watched backend are removed (see the Components section, `app/` and `tv/aurorad.js`). Evidence: docs/verification/2.5.5.md,
+"TV submenu removed". The memory guard in the 2.5.2 changes still applies to every watched.cx trip, which is now the TV header only.
+
+**Watched 26 as the TV tab (2026-12-12, the owner's request: "implement the new watched 26 app into tv submenu. make the transition smooth and fast.").** Watched 26 is `cx.watched.webos` (version 1.0.34 on the C4, vendor "Watched webOS port"), a web app that is not Aurora's and not in this repository. `tvTab` gains `watched`, the default, next to `browser` and `livetv`. `openTv()` calls `openWatched26()`; if the app list is loaded and has no Watched 26, the TV tab opens the browser as before. The transition: Aurora fades in a curtain (`#tvCurtain` in `app/style.css`, opacity only, 0.14 s) that is Watched 26's own start screen (#090a0e with a 61 px spinner), and the launch is sent 60 ms into the fade. The curtain stays while Aurora is hidden; when Aurora is back it fades out in 0.2 s and is then display:none. While it is up, keys wait and BACK lifts it. A refused launch lifts it at once with "Could not open Watched 26"; if Aurora is still in front 8 s after an accepted launch, the curtain lifts by itself (`liftTvCurtain`). In `tv/aurorad.js`, `launch()` sends Watched 26 with `noSplash: true, spinner: false`; only if webOS refuses those flags (not a timeout) does it send the launch again without them. The flags are there because the C4's `/var/log/messages` showed LG's splash (`com.webos.app.splash`) from 0.6 s to 0.9 s after the app's window showed on a cold open (15:53:08 UTC), about 1.5 s in all, while a warm reopen (15:56:58 and 15:57:42 UTC) showed the app 24 ms after the launch. Watched 26 stays in memory after BACK at its top level (it calls webOS.platformBack), so only the first open after a TV start is cold. An earlier Aurora (before 1.18.3) also sent `noSplash`, and `/usr/sbin/sam` on the C4 contains the string. `HEAVY_BACKGROUND` lists Watched 26 last, so the memory guard closes it last and `openSiteTrip` closes it for a browser trip. `settingsResponse()` always sends `tvTab` (`watched` when none is saved): the launcher keeps a stored copy of its settings (localStorage `aurora.settings`) with the defaults filled in, and copies from before this change hold `tvTab: "browser"`. No hidden preload: that is an open option for the first open only. Evidence: docs/verification/2.5.5.md, "Watched 26 as the TV tab".
+
 **Settings pages in four designs (`app/features.js`, `app/themes.css`).** `settingsDesign` (`split` by default, `tiles`, `sidebar`,
 `classic`), chosen in Launcher settings > Appearance > Settings pages, decides how a category page is drawn; the main Launcher
 settings list (`settingsIndex`) is the same in all of them. The rows still come from `pages[id](draw)` (`[label, value, run, hold,
@@ -104,7 +111,7 @@ Evidence: [docs/verification/2.5.4.md](docs/verification/2.5.4.md).
 **Memory guard and watched.cx trips (`tv/aurorad.js` `openSiteTrip`, memory guard).** The cause of the 2.5.2 crash was the kernel's
 out-of-memory panic (`vm.panic_on_oom=1`) with the LG browser on watched.cx at about 950 MB. Every watched.cx page Aurora opens (the TV
 tab in Browser mode, "Play on watched.cx", "Watch on watched.cx") goes through `openSiteTrip()`: a browser left in the background is
-closed first, the heavy background apps (PC player, Netflix, Amazon, Disney+, Apple TV, YouTube, AirPlay) are closed for room, and the
+closed first, the heavy background apps (PC player, Netflix, Amazon, Disney+, Apple TV, YouTube, AirPlay, and Watched 26 last, `HEAVY_BACKGROUND`) are closed for room, and the
 memory is logged. The browser is closed 3 s after the viewer leaves it. The guard reads `/proc/meminfo` every 2 s. Short: heavy apps
 not in front are closed. About to run out with the browser in front: the browser is closed and Aurora opens with the note "The web
 browser was closed: the TV was about to run out of memory." No other app in front is closed. The last resort is not verified on the C4.
@@ -422,7 +429,6 @@ No npm dependencies. Talks to webOS with `luna-send` subprocesses.
 | `POST /launch {id, params}` | launch an app |
 | `GET /wallpaper`, `GET /wallpaper.jpg?id=...` | current wallpaper metadata and the cached JPEG by ID; `&size=screen` gives the 1920x1080 copy (`<id>.screen.jpg`, the launcher's Home), `&full=1` the 4K file |
 | `POST /launcher-event` | the launcher's start, ready, error and rejection reports, with the memory available (logged to `/tmp/aurorad.log`, 2.5.1) |
-| `/watched/subtitle` | a subtitle read through the backend first (2.5.1; see the 2.5.1 changes) |
 | `GET /wallpapers` | categorized library, favorites, rotation settings and refresh status |
 | `POST /wallpapers` | refresh the catalog, favorite or remove a specific image, or save rotation preferences |
 | `POST /wallpaper` | select an ID, cycle by direction, or pick a random wallpaper |
@@ -435,7 +441,6 @@ No npm dependencies. Talks to webOS with `luna-send` subprocesses.
 | `POST /pixel-cleaning {start: true, localKey}` | start LG Pixel Cleaning after confirmation |
 | `GET /connection-features`, `POST /connection-features {id, enabled}` | available Quick Settings features and their saved preferences |
 | `GET /inputs`, `POST /inputs {id, kind?, hidden?}` | EIM HDMI status, shortcut icons and picker visibility (`inputs.json`) |
-| `GET/POST /watched-library` | watchlist and resume positions (`watched-library.json`, see 2.3.0); the newer copy wins |
 | `GET/POST /settings` | validated launcher preferences including explicit overall/picker themes, category order, and hidden app tiles (`settings.json`) |
 | `GET /recent`, `POST /recent/close-all` | read the history or close running user apps, leave an active HDMI, and clear the history |
 | `GET /volume`, `POST /volume {volume}` | TV volume |
@@ -571,8 +576,10 @@ optional services are allowed again.
 Called by lginputhook. Hits `/cmd/<name>`; if aurorad is down, falls back to calling luna directly for the simple commands.
 
 ### `app/` — launcher web app (`com.aurora.launcher`)
+Helper apps (`HELPER_APPS` in `app/main.js`: `com.aurora.pcplayer`, `org.webosbrew.inputhook`, `cx.watched.webos` (Watched 26, 2.5.5)) are kept in `S.apps` and `S.known` (the app cache) but left out of `S.all`, so they have no tile in Apps, the Quick Settings app picker or the app list, and never appear in Hidden apps. Recent apps and messages still show their names and icons. `tv/aurorad.js` `NOT_RECENT` drops `org.webosbrew.inputhook` from the saved recent list at start (2.5.5). Nothing is uninstalled.
+
 Plain HTML/CSS/JS at 1920×1080 with Home, Apps and Wallpapers views, a control center and spatial focus navigation (every focusable element has
-class `f`; the dock and Watched transport row move by index, with spatial navigation elsewhere). Liquid Glass uses
+class `f`; the dock moves by index, with spatial navigation elsewhere). Liquid Glass uses
 translucent gradients on surfaces and limits extra blur to compact panels, menus and dialogs. If aurorad isn't reachable it falls back to calling luna through `PalmServiceBridge`
 (works on non-rooted TVs, minus the root-only features). The backend passes `{fireworks:true, fwSpeed:"off"}` for the zero-firework
 mode. The canvas stays black without scheduling animation frames. Dismissing the screensaver closes its overlay and leaves the
@@ -584,66 +591,11 @@ Default stores a TV-local appearance snapshot in `mylook-theme.json` and an inde
 Choosing Default restores the snapshot through `POST /settings`. Holding OK on Default selects a new base style through the same
 endpoint. The snapshot's Home layout, shortcut preferences and wallpaper are retained when changing the base style.
 
-The TV header reads `tvLaunchMode`. The `watched` mode loads its stylesheet, catalog and video player on demand.
-The home API provides the artwork and collections for the in-launcher shelves. Its playback response gets mapped into
-the player controls. An unavailable server or quality leaves the active stream alone.
-The launcher posts to aurorad’s `/watched/home`, `category`, `search`, `seasons`, `episodes` and `play` handlers
-with its local capability. The TV API's `/browse/shows`, `/browse/movies` and `/browse/anime` routes supply the categories.
-The backend shares catalog requests and caches successful results for five minutes.
-`tv/watched.js` contacts Watched's fixed HTTPS API origin. It can authenticate using a personal device session in
-`/media/developer/aurora/watched.token`. The initial `/play` request sends the provider-routes header from the supplied
-API schema. If it returns no playable source, Aurora tries the advertised online API servers through `/server` and can
-resolve signed routes on Watched's provider host. It uses the route ticket for that request and resolves relative stream
-and caption URLs under the provider mount before returning them. Older TV responses can still advertise Voltality.
-Aurora can use the replacement Brightside host for the same signed route after a transport or availability failure.
-Kitsune requests include `audio=dual` and `server=all`, and anime provider routes take priority over API file sources.
-Since December 2026 Watched publishes regional boxes (`eu.`, `east.`, `west.voltality.xyz`) and per-route boxes
-(`iris.voltality.xyz`, mount `i`): any `*.voltality.xyz` or `*.brightside.rest` host the response names is accepted
-(`watched-hls.js` `boxHost`, shared by the relay), known providers keep their fixed mount and a new provider may name a
-one-letter mount. Order: multi-audio box providers (Kitsune, `audioLookup`), then the API servers, then the other box providers.
-Before a box stream is returned, `segmentWorks()` reads its first media playlist and asks for one byte of the first segment;
-an HTTP error skips the provider (Kitsune answered 502 for every segment on 2026-12-08). A host whose name does not resolve is
-skipped for ten minutes. A server at its stream limit (Phoenix's HTTP 429 "Too many streams") leaves the next server to try;
-429 is returned only when no server played. The player leaves a server after three failed opens in a row instead of trying
-every quality and the direct URL of each. Captions (`app/captions.js`) are parsed and timed in JavaScript from the video's
-clock (a blob `<track>` never loaded on the C4); the subtitle fallback through aurorad may read `manifest.casa` and
-`docker.surf` captions too.
-
-**Episodes.** The TV API lists 40 episodes a page, oldest first, from TMDB. The title page reads one page at a time: range
-pills (1–40, 41–80, …) appear under the season pills for a long season, and the season opens on the page with the episode in
-progress. Copies of a page are kept for 2 minutes (Refresh reads at once). For an anime season, `episodes` adds the episodes
-AniList reports as aired that TMDB does not list yet (`animeAired`: the anime id comes from Watched's `/play` target; kept 30
-minutes; nothing personal is sent), marked `aired` and shown as "New". Continue watching brings back a show the viewer has
-caught up with when its next episode appears (`checkReleases`, on opening the submenu at most every 20 minutes and on
-Refresh), labelled "New episode"; Next episode continues across pages and into the next season.
-`tv/watched-hls.js` reads the language renditions from approved HLS masters. The player prefers the source with the most
-language options. `tv/watched-media.js` relays provider HLS through local playlist, segment and key routes with explicit
-media types. Child requests share the parent playback capability and retain the encrypted media bytes. Playlist size
-and upstream timeouts are bounded. Language selection uses a master that keeps quality variants offering the selected
-language and preserves subtitle declarations. The player reopens it at the current playback position. For Watched MP4 providers, the
-video element receives an optional loopback media URL. The backend registers only
-resolved provider URLs. It reads the complete file size from a byte-range response and streams the requested bytes with
-explicit length and range headers. A provider that caps a response at a smaller range is read in successive ranges.
-The player can retry the original HTTPS URL if opening the file relay fails. If the variants on the current server
-fail, the player can try another advertised online server and carries the current playback position into the attempt.
-`browser` opens the website in LG Web Browser. The `app` mode launches the selected installed app, including Watched.
-`plxnative` opens PlxNative directly. Old `aurora-play` settings resolve to the same app.
-`livetv` opens LG's native `com.webos.app.livetv` when the Live TV block is disabled.
-`com.aurora.watched` packages the shared catalog and player with its own focus navigation and
-`com.aurora.watched.service`. The standalone page requests catalog data and playback URLs through this Luna service.
-The service uses the same HTTPS client as the launcher. The video element streams media directly. The shared player uses
-the full duration for on-demand seeking and the current seekable ranges for live streams. From 2.0.2, the timeline
-captures the pointer and updates the preview as it moves. Releasing commits one seek, and cancelling restores the actual position.
-The player follows window pointer events through release, including when LG's range control drops pointer capture.
-If the native player acknowledges a stale position, the pending seek is retried up to three times.
-An explicit hide with Green survives playback recovery. The player only writes timeline and label
-values when they change. The transport row uses adjacent buttons for remote focus. A sustained stall can
-switch to an untried source at the current position. The player keeps the active source when it has no alternative.
-The catalog, featured carousel, playback controls and option panels use `app/streaming.css` in both packages. The streaming
-viewports hide native scrolling chrome. `app/streaming-motion.js` batches wheel input and focus reveals on animation frames.
-The catalog maps remote focus by row and column, and search and player menus use the same motion controller. The saved `streamingTheme`
-preference applies independently of the launcher theme. The standalone app reads Aurora's settings at startup and when it
-resumes, and keeps the last selection locally.
+The TV tab is `openTv()`: by the `tvTab` setting it opens Watched 26 (`openWatched26()`, the default), watched.cx in LG's web browser (aurorad's `openSiteTrip()`), or Live TV (`com.webos.app.livetv`, blocked on the C4 by `blockLiveTv`). Removed with the TV submenu: `tvLaunchMode` and its modes (Watched in Aurora, installed app,
+PlxNative, Live TV, Browser), the TV submenu and its player, the captions and streaming files (`app/streaming.css`,
+`app/streaming-motion.js`, `app/captions.js`), the standalone Watched app (`com.aurora.watched`, `com.aurora.watched.service`), the
+Watched backend (`tv/watched.js`, `tv/watched-hls.js`, `tv/watched-media.js`) and the `/watched/*`, `/watched-media/*` and
+`/watched-library` routes. The TV's `watched-library.json` is kept from the removed TV submenu.
 
 The Quick Settings overlay handles Launcher Settings directly. Header tabs, input visibility, large shortcut visibility and
 per-tile widths use the shared settings data. Tile reordering follows the actual grid rows. The round shortcuts retain their
@@ -663,7 +615,6 @@ configured LAN gateway when that gateway is the active default. Direct connectiv
 |---|---|
 | `main.js` | home, apps, wallpapers, HDMI row, control center, focus, keys, the layer stack; exports `window.Aurora` |
 | `features.js` | themes, greeting, notifications, panels, sleep picker, profiles, recent apps, settings |
-| `tv-submenu.js` | the TV submenu (loaded with the TV header); `watched-player.js` its player |
 | `privacy-ui.js` | the Privacy & ads screen (loaded on first use) |
 | `media.js` | search, content shelf, Cinema Mode |
 | `style.css`, `themes.css` | base styles; pop-up screens and the Glass theme |
@@ -683,7 +634,7 @@ when a Windows PC blanks its display. The fixed Home shortcuts use the same stat
 `deploy.ps1` → tar `tv/` + `dist/` → `ssh root@tv sh install.sh` (stdin) → `install.sh`:
 syntax-check every module → copy files → optionally install keybinds (`-RemoteButtons` or targeted switches such as `-InputButton`) → install every IPK in `dist/` via `appInstallService/dev/install` →
 restart the supervisor → health-check `/config` → wait for the Home copy to be restaged → refresh background Aurora pages.
-The installer waits for a confirmed foreground it can leave in place and checks it again before replacing each package.
+With an input, the PC player or no confirmed foreground in front, the installer stops before it changes anything. With Aurora itself on screen, it replaces Aurora's pages and reopens Aurora at the end (`REOPEN_AURORA`, 2.5.5).
 It skips the optional native IPK when the installed version already carries the launch flags.
 The installer watches each install subscription until its terminal status, then closes the subscriber and fails the deploy on errors.
 Release syntax checks and `test/*.test.js` run on the TV's Node.

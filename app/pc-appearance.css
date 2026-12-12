@@ -1,6 +1,6 @@
 /* The themed PC catalog (Launcher settings > PC > PC appearance > previous). The saved PC theme (pcTheme) sets only the
    layout: columns, and the library rail of Home Theater. Colours and material follow the launcher's theme, like the
-   Apps view and the TV submenu: neutral surfaces with a white focus in Aurora, and in the Glass layout (Liquid Glass)
+   Apps view: neutral surfaces with a white focus in Aurora, and in the Glass layout (Liquid Glass)
    the dock's material with the chosen Liquid Glass tint. No colours of its own (2.4.1). */
 .pcLibraries { position: absolute; left: 0; right: 0; top: 116px; }
 #viewPlex .pcPosters { top: 182px; bottom: 30px; left: 70px; right: 70px; }
@@ -31,7 +31,7 @@
 
 /* Liquid Glass (the Glass layout): the rail is the dock's glass, lined up with the wallpaper behind it (main.js
    placeGlass, .viewGlass), with the tint; the buttons are clear leaves and the selected library a brighter leaf, as in
-   Quick Settings and the TV submenu; posters wait on a clear leaf with the glass edge. */
+   Quick Settings; posters wait on a clear leaf with the glass edge. */
 body[data-theme="glass"] #viewPlex .pcLibraries .pillBtn:not(.on):not(.focus) { background: var(--liquid-leaf, rgba(255, 255, 255, .13)); }
 body[data-theme="glass"] #viewPlex .pcLibraries .pillBtn.on:not(.focus) { background: var(--liquid-leaf-on, rgba(255, 255, 255, .26)); }
 body[data-theme="glass"] #viewPlex[data-theme="cinema"] .pcLibraries {

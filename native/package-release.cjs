@@ -18,7 +18,7 @@ fs.copyFileSync(path.join(artifact, 'pc-player-build.json'), 'dist/pc-player-bui
 const version = require('../app/appinfo.json').version;
 const file = 'aurora-update-' + version + '.tar.gz';
 // Include only install inputs, never account data or the separately published source bundle.
-const packages = fs.readdirSync('dist').filter(name => /^(com\.aurora\.(?:launcher|cc|watched)_.*_all|com\.aurora\.pcplayer_.*_arm)\.ipk$/.test(name));
+const packages = fs.readdirSync('dist').filter(name => /^(com\.aurora\.(?:launcher|cc)_.*_all|com\.aurora\.pcplayer_.*_arm)\.ipk$/.test(name));
 const stage = fs.mkdtempSync(path.join(require('node:os').tmpdir(), 'aurora-release-'));
 try {
   for (const dir of ['app', 'tv']) fs.cpSync(dir, path.join(stage, dir), { recursive: true, filter: source =>
