@@ -1712,12 +1712,14 @@ const COMMANDS = {
       return launch(launcherId(), { controlCenter: true });
     }
     ccAsked = { at: performance.now(), how: 'over ' + (fgApp || 'the screen') };
-    /* The screen picture for the glass is taken while webOS opens the overlay (2.5.5): waiting for it first cost about
-       0.3 s on the C4 (button 08:31:56.84, launch 57.18). The overlay window is transparent and its drawer off screen
-       until the page has loaded (about 1 s later), so the picture still shows only what was on screen. */
+    /* The screen picture for the glass is taken while the overlay opens (2.5.5): waiting for it first cost about 0.3 s on
+       the C4 (button 08:31:56.84, launch 57.18). The overlay's drawer is off screen until the page is ready, so the picture
+       still shows only what was on screen; the page asks for it again for a moment if it is not there yet. */
     captureGlass().catch(() => {});
+    const direct = overlayDirect && overlayWaiters.size > 0;
+    if (await openOverlayDirect({ controlCenter: true })) { ccAsked.how += ', direct'; overlayAskedAt = performance.now(); return { returnValue: true }; }
     armOverlayIdle();
-    const r = await launch(CC_APP, { controlCenter: true });
+    const r = await launch(CC_APP, direct ? { controlCenter: true, fallback: true } : { controlCenter: true });
     if (r.returnValue !== false) return r;
     log('control center overlay did not open:', r.errorText, '- using the launcher');
     return launch(launcherId(), { controlCenter: true, returnTo: fgApp === cfg.nativeScreensaverId ? '' : fgApp });
@@ -1739,11 +1741,16 @@ const COMMANDS = {
    for a few seconds. A protected app can capture as black; the overlay then keeps its graphite glass. */
 const GLASS_SHOT = '/tmp/aurora-glass-shot.jpg';
 let glassShotAt = 0;
+/* 2.5.5: the new picture is written beside the old one and moved in place, so a page that asks while it is being taken
+   (Quick Settings opened straight from aurorad is ahead of it) gets the last one, up to 20 s old: blurred, it looks the
+   same. With none that recent the page asks again for a moment. */
 async function captureGlass() {
-  glassShotAt = 0;
+  const fresh = GLASS_SHOT + '.new.jpg';
   const r = await luna('luna://com.webos.service.capture/executeOneShot',
-    { path: GLASS_SHOT, method: 'DISPLAY', width: 480, height: 270, format: 'JPEG' }, 600);
-  if (r && r.returnValue === true) glassShotAt = Date.now();
+    { path: fresh, method: 'DISPLAY', width: 480, height: 270, format: 'JPEG' }, 600);
+  if (r && r.returnValue === true) {
+    try { fs.renameSync(fresh, GLASS_SHOT); glassShotAt = Date.now(); } catch (_) { /* keeps the last picture */ }
+  }
 }
 
 /* Quick Settings faster (2.5.5, the owner).
@@ -1756,14 +1763,40 @@ async function captureGlass() {
    - Every opening is timed: "Quick Settings shown N ms after the button (...)" in the kept log. */
 const pageWaiters = new Set();
 let ccAsked = null, overlayIdleTimer = 0;
-function pushToPage(params) {
-  if (!pageWaiters.size) return false;
+function pushToPage(params, waiters = pageWaiters) {
+  if (!waiters.size) return false;
   const now = Date.now();
   lastLaunchStamp = lastLaunchStamp > now + 1000 ? now : Math.max(now, lastLaunchStamp + 1);
   const body = { params: Object.assign({}, params, { _t: lastLaunchStamp }) };
-  for (const res of pageWaiters) send(res, 200, body);
-  pageWaiters.clear();
+  for (const res of waiters) send(res, 200, body);
+  waiters.clear();
   return true;
+}
+/* The preloaded overlay opened straight from aurorad (2.5.5): its hidden page waits on GET /page-events?overlay=1; the
+   button's parameters go there and the page shows itself with webOS's activate, then answers POST /overlay-ack. With no
+   answer within 0.45 s, or a page that stayed hidden or did not get the remote's focus, webOS launches it as before
+   (params.fallback keeps an already open drawer open) and the direct way is not used again until aurorad restarts. */
+const overlayWaiters = new Set();
+/* Off (2.5.5, measured on the C4): one direct opening worked but its first frames came 0.66 s late; the next got no answer
+   in time (the hidden page is held by webOS), and once it showed without the remote's keys. webOS's relaunch of the
+   preloaded page is steadier. The page side no longer waits for it (app/main.js). */
+let overlayDirect = false, overlayAck = null;
+async function openOverlayDirect(params) {
+  if (!overlayDirect || !overlayWaiters.size) return false;
+  const answer = new Promise(resolve => {
+    overlayAck = resolve;
+    setTimeout(() => resolve({ shown: false, why: 'no answer in 0.45 s' }), 450);
+  });
+  pushToPage(params, overlayWaiters);
+  const r = await answer;
+  overlayAck = null;
+  if (r && r.shown === true) return true;
+  // Shown without the remote's keys: webOS's launch follows (params.fallback keeps it open) and gives them; the direct
+  // way still saves the wait for the page, so it stays on.
+  if (r && r.why === 'no key focus') return false;
+  overlayDirect = false;
+  log('Quick Settings direct opening did not work (' + String((r && r.why) || '?').slice(0, 60) + '): webOS opens it from now on');
+  return false;
 }
 /* Quick Settings preloaded (2.5.5). The overlay page took 1.5-2.2 s to open over HDMI on the C4, most of it the page
    loading (scripts, storage, first frames) after the button. aurorad now preloads the overlay app hidden, as webOS preloads
@@ -1997,12 +2030,12 @@ const server = http.createServer(async function (req, res) {
       const b = await readBody(req);
       if (!b || typeof b !== 'object') return send(res, 400, { error: 'expected an object' });
       if (b.overallTheme === 'rudy' || 'rudySource' in b) {
-        if (!rudyTheme) return send(res, 404, { error: 'Rudy is not saved on this TV' });
+        if (!rudyTheme) return send(res, 404, { error: 'The Default theme (Rudy) is not saved on this TV' });
         if ('rudySource' in b && !['aurora', 'glass'].includes(b.rudySource))
           return send(res, 400, { error: 'Choose Aurora or Liquid Glass as the source' });
         const id = rudyTheme.wallpaper.id;
         if (wallpapers.current().id !== id && !(await wallpapers.pick({ id })).ok)
-          return send(res, 404, { error: 'Rudy wallpaper is missing' });
+          return send(res, 404, { error: "The Default theme's wallpaper is missing" });
         if (b.rudySource && b.rudySource !== rudyTheme.appearance.overallTheme) {
           const appearance = { ...rudyTheme.appearance, overallTheme: b.rudySource };
           writeJSON(RUDY_FILE, { ...rudyTheme, appearance });
@@ -2064,7 +2097,7 @@ const server = http.createServer(async function (req, res) {
       return send(res, out[0], out[1]);
     }
     if (u.pathname === '/glass-shot.jpg') {
-      return glassShotAt && Date.now() - glassShotAt < 8000 ? sendFile(res, GLASS_SHOT) : send(res, 404, { error: 'no picture' });
+      return glassShotAt && Date.now() - glassShotAt < 20000 ? sendFile(res, GLASS_SHOT) : send(res, 404, { error: 'no picture' });
     }
     if (u.pathname === '/wallpaper.jpg') {
       const file = wallpapers.file(u.searchParams.get('id'));
@@ -2122,15 +2155,31 @@ const server = http.createServer(async function (req, res) {
     // The launcher's own report for the crash audit: each start of its page (a fresh start after the TV or WebAppMgr
     // ended it shows here) and script errors, with the memory the TV had left at that moment.
     if (u.pathname === '/page-events' && req.method === 'GET') {
-      pageWaiters.add(res);
-      const timer = setTimeout(() => { if (pageWaiters.delete(res)) send(res, 200, {}); }, 25000);
-      res.on('close', () => { clearTimeout(timer); pageWaiters.delete(res); });
+      const overlay = u.searchParams.get('overlay') === '1', waiters = overlay ? overlayWaiters : pageWaiters;
+      waiters.add(res);
+      // the hidden overlay is held for 5 minutes: each answer costs it a new request
+      const timer = setTimeout(() => { if (waiters.delete(res)) send(res, 200, {}); }, overlay ? 300000 : 25000);
+      res.on('close', () => { clearTimeout(timer); waiters.delete(res); });
       return;
+    }
+    if (u.pathname === '/cc-frames' && req.method === 'POST') {
+      const b = await readBody(req) || {};
+      const gaps = String(b.gaps || '').split(' ').map(Number).filter(n => Number.isFinite(n) && n >= 0).slice(0, 80);
+      if (gaps.length) log('Quick Settings glide frames:', gaps.length, 'drawn, gaps ms', gaps.join(' '), '| longest', Math.max(...gaps));
+      return send(res, 200, { ok: true });
+    }
+    if (u.pathname === '/overlay-ack' && req.method === 'POST') {
+      const b = await readBody(req) || {};
+      if (overlayAck) overlayAck({ shown: b.shown === true, why: typeof b.why === 'string' ? b.why : '' });
+      return send(res, 200, { ok: true });
     }
     if (u.pathname === '/cc-shown' && req.method === 'POST') {
       const b = await readBody(req) || {};
+      const after = Number.isFinite(b.after) && b.after >= 0 && b.after < 5000 ? b.after : 0;    // the report comes after the glide
+      const gaps = String(b.gaps || '').split(' ').map(Number).filter(n => Number.isFinite(n) && n >= 0).slice(0, 80);
+      if (gaps.length) log('Quick Settings glide frames:', gaps.length, 'drawn, gaps ms', gaps.join(' '), '| longest', Math.max(...gaps));
       if (ccAsked && performance.now() - ccAsked.at < 10000) {
-        log('Quick Settings shown', Math.round(performance.now() - ccAsked.at) + ' ms after the button (' + ccAsked.how +
+        log('Quick Settings shown', Math.round(performance.now() - ccAsked.at - after) + ' ms after the button (' + ccAsked.how +
           (/^over /.test(ccAsked.how) ? (b.kept === true ? ', kept page' : ', new page') : '') + ')' +
           (typeof b.page === 'string' && b.page ? ' | page ms: ' + b.page.replace(/[^\w ,.-]/g, '').slice(0, 200) : ''));
         ccAsked = null;

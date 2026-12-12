@@ -1128,10 +1128,10 @@
     settingWrites = settingWrites.then(function () { return A.api('/settings', body, 15000); }).then(function (remote) {
       applyRemoteSettings(remote);
       done();
-    }).catch(function () { A.toast('Could not restore Rudy'); });
+    }).catch(function () { A.toast('Could not restore Default'); });
   }
   function resetAppearance(id, done) {
-    if (id === 'rudy') return confirmBox('Restore Rudy’s saved appearance?', 'Restore', function () { chooseRudy(done); });
+    if (id === 'rudy') return confirmBox('Restore the Default theme’s saved appearance?', 'Restore', function () { chooseRudy(done); });
     resetOption(OVERALL_THEMES[id] + ' appearance', function () {
       save({ overallTheme: id, theme: DEFAULTS.theme, inputPickerTheme: DEFAULTS.inputPickerTheme,
         inputPickerSize: DEFAULTS.inputPickerSize });
@@ -1204,20 +1204,20 @@
       apps: 'apps', screensaver: 'spark', profiles: 'user', privacy: 'dnd', system: 'settings' };
     var pages = {
       appearance: function (draw) { return [
-        ['Overall theme', cfg.overallTheme === 'rudy' ? 'Rudy' : OVERALL_THEMES[cfg.overallTheme], function () {
-          var choices = cfg.rudyBase ? Object.assign({}, OVERALL_THEMES, { rudy: 'Rudy' }) : OVERALL_THEMES;
+        ['Overall theme', cfg.overallTheme === 'rudy' ? 'Default' : OVERALL_THEMES[cfg.overallTheme], function () {
+          var choices = cfg.rudyBase ? Object.assign({}, OVERALL_THEMES, { rudy: 'Default' }) : OVERALL_THEMES;
           settingChoices('Overall theme', choices, cfg.overallTheme, function (id) {
             if (id === 'rudy') return chooseRudy(function () { draw('Overall theme'); });
             save({ overallTheme: id }); applyTheme(cfg.theme); draw('Overall theme');
           }, function (id, close) {
             if (id === 'rudy') {
-              settingChoices('Copy style to Rudy', OVERALL_THEMES, cfg.rudyBase, function (source) {
+              settingChoices('Copy a style to Default', OVERALL_THEMES, cfg.rudyBase, function (source) {
                 chooseRudy(function () { close(); draw('Overall theme'); }, source);
               });
               return;
             }
             resetAppearance(id, function () { close(); draw('Overall theme'); });
-          }, cfg.rudyBase ? 'Hold OK on Rudy to copy a theme style.' : 'Hold OK on a theme to restore its default appearance.');
+          }, cfg.rudyBase ? 'Hold OK on Default to copy a theme style.' : 'Hold OK on a theme to restore its default appearance.');
         }, function () { resetAppearance(DEFAULTS.overallTheme, function () { draw('Overall theme'); }); }],
         ['Liquid Glass tint', GLASS_TINTS[cfg.glassTint] || 'None', function () {
           settingChoices('Liquid Glass tint', GLASS_TINTS, GLASS_TINTS[cfg.glassTint] ? cfg.glassTint : 'none', function (id) {

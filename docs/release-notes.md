@@ -18,7 +18,9 @@
 - **Sidebar design** now replaces the main Launcher settings menu too (hold OK on a category to move it).
 - **Quick Settings**: in Aurora it opens at once (10–30 ms); over HDMI in 1.5–2.2 s (was up to 4.7 s), and the drawer slides only
   once its glass is ready, so nothing redraws while it moves.
-- **Quick Settings preloaded**: over HDMI it now appears in about 0.4–0.7 s when its page is ready in the background.
+- **Quick Settings preloaded**: over HDMI it now appears in about 0.5–0.9 s when its page is ready in the background, and it fades
+  in where it rests instead of sliding (steadier on the TV).
+- **Theme name**: the saved theme "Rudy" is now called **Default**.
 - **After a restart**: Aurora is steady at about 58 s instead of 101 s; it was closed and reopened four times while the TV started.
 - **Deploy** goes ahead with Aurora on screen and reopens it.
 
