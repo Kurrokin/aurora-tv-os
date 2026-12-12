@@ -88,3 +88,30 @@ test('LAN presence pings the router and announces the address every tick, and lo
   await tick('fe80::1');
   assert.equal(calls.length, 0, 'no address, or not IPv4: nothing is sent');
 });
+
+test('the computers that came over SSH are read from /proc/net/tcp and pinged too, remembered for a week', async () => {
+  const tcp = '  sl  local_address rem_address   st tx_queue rx_queue\n' +
+    '   0: 0600000A:0016 0400000A:D2F1 01 00000000:00000000\n' +        // 10.0.0.4 -> our SSH, established
+    '   1: 0600000A:0016 0500000A:D2F2 06 00000000:00000000\n' +        // time-wait: not counted
+    '   2: 0100007F:1E61 0100007F:8F01 01 00000000:00000000\n' +        // aurorad on 127.0.0.1: not SSH
+    '   3: 0600000A:0016 08080808:D2F3 01 00000000:00000000\n';         // 8.8.8.8: not a LAN address
+  assert.deepEqual(sshRecovery.sshPeers(tcp, '10.0.0.6'), ['10.0.0.4']);
+  const files = { '/proc/net/route': 'Iface\tDestination\tGateway\nwlan0\t00000000\t8A00000A\t0003\n', '/proc/net/tcp': tcp };
+  const calls = [], lines = [];
+  let clock = 1000;
+  const tick = sshRecovery.lanPresence({
+    fs: { existsSync: () => true, readFileSync: name => { if (!(name in files)) throw new Error('missing'); return files[name]; },
+      writeFileSync: (name, text) => { files[name] = text; } },
+    run: async (command, args) => { calls.push(command.replace(/.*\//, '') + ' ' + args.join(' ')); },
+    log: (...parts) => lines.push(parts.join(' ')), peersFile: '/data/lan-peers.json', now: () => clock
+  });
+  await tick('10.0.0.6');
+  assert.ok(calls.includes('ping -c 1 -W 1 -I wlan0 10.0.0.4'), calls.join(' | '));
+  assert.deepEqual(JSON.parse(files['/data/lan-peers.json']), { '10.0.0.4': 1000 });
+  assert.ok(lines.includes('LAN: SSH computers 10.0.0.4'));
+  files['/proc/net/tcp'] = '  sl  local_address rem_address   st\n';
+  clock += 8 * 24 * 3600 * 1000;
+  calls.length = 0;
+  await tick('10.0.0.6');
+  assert.ok(!calls.some(c => c.endsWith('10.0.0.4')), 'forgotten after a week');
+});

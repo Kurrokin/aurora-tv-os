@@ -87,8 +87,44 @@ function defaultRoute(text) {
   }
   return null;
 }
-function lanPresence({ fs, run, log }) {
-  let answer = '', busy = false;
+/* The LAN computers that came to this TV over SSH (2.5.5): the second dropout of 2026-12-12 (about 08:00 to 08:12 UTC)
+   had the router answering the TV every 15 s while the PC still reached nothing, so the TV also sends each such computer
+   a ping every 15 s (the PC's firewall may not answer; the packets still keep the way back in use). Learned from the
+   established connections to port 22 in /proc/net/tcp, kept in peersFile for a week, at most four. */
+function sshPeers(text, own) {
+  const found = [];
+  for (const line of String(text || '').split('\n').slice(1)) {
+    const f = line.trim().split(/\s+/);
+    if (f.length < 4 || !/:0016$/.test(f[1]) || f[3] !== '01') continue;
+    const hex = (f[2].split(':')[0] || '');
+    if (!/^[0-9A-Fa-f]{8}$/.test(hex)) continue;
+    const n = parseInt(hex, 16), ip = [n & 255, (n >>> 8) & 255, (n >>> 16) & 255, n >>> 24].join('.');
+    if (ip !== own && /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip) && !found.includes(ip)) found.push(ip);
+  }
+  return found;
+}
+const WEEK = 7 * 24 * 3600 * 1000;
+function lanPresence({ fs, run, log, peersFile, now = () => Date.now() }) {
+  let answer = '', busy = false, peers = null;
+  function loadPeers() {
+    if (peers) return peers;
+    try { peers = JSON.parse(fs.readFileSync(peersFile, 'utf8')) || {}; } catch (_) { peers = {}; }
+    return peers;
+  }
+  function learn(address) {
+    let text = '';
+    try { text = fs.readFileSync('/proc/net/tcp', 'utf8'); } catch (_) { return; }
+    const known = loadPeers(), t = now();
+    let changed = false;
+    for (const ip of sshPeers(text, address)) { if (!known[ip]) changed = true; known[ip] = t; }
+    for (const ip of Object.keys(known)) if (t - known[ip] > WEEK) { delete known[ip]; changed = true; }
+    const keep = Object.keys(known).sort((a, b) => known[b] - known[a]).slice(0, 4);
+    for (const ip of Object.keys(known)) if (!keep.includes(ip)) { delete known[ip]; changed = true; }
+    if (changed && peersFile) {
+      try { fs.writeFileSync(peersFile, JSON.stringify(known) + '\n'); } catch (_) { /* kept in memory */ }
+      log('LAN: SSH computers', Object.keys(known).join(', ') || 'none');
+    }
+  }
   return async function tick(address) {
     if (busy || !address || !/^\d+\.\d+\.\d+\.\d+$/.test(address)) return;
     let route;
@@ -99,8 +135,12 @@ function lanPresence({ fs, run, log }) {
       if (fs.existsSync(ARPING)) await run(ARPING, ['-U', '-c', '1', '-w', '1', '-I', route.iface, address]).catch(() => {});
       const ping = fs.existsSync(PING) ? PING : 'ping';
       const ok = await run(ping, ['-c', '1', '-W', '2', '-I', route.iface, route.gateway]).then(() => true, () => false);
-      const now = 'router ' + route.gateway + (ok ? ' answers' : ' does not answer');
-      if (now !== answer) { answer = now; log('LAN:', now); }
+      const state = 'router ' + route.gateway + (ok ? ' answers' : ' does not answer');
+      if (state !== answer) { answer = state; log('LAN:', state); }
+      learn(address);
+      for (const ip of Object.keys(loadPeers())) {
+        if (/^\d+\.\d+\.\d+\.\d+$/.test(ip)) await run(ping, ['-c', '1', '-W', '1', '-I', route.iface, ip]).catch(() => {});
+      }
     } finally {
       busy = false;
     }
@@ -108,3 +148,4 @@ function lanPresence({ fs, run, log }) {
 }
 module.exports.defaultRoute = defaultRoute;
 module.exports.lanPresence = lanPresence;
+module.exports.sshPeers = sshPeers;

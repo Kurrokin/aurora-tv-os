@@ -50,4 +50,20 @@ function setup() {
   assert.strictEqual(retried.ok, true);
   assert.deepStrictEqual(JSON.parse(broken.files['/data/services-disabled.json']), ['rdxd']);
   console.log('ok persistence failure is reported and subsequent choices still work');
+
+  // 2.5.5: at boot every held service is masked first, then one reload and one stop for all of them
+  const batch = setup(), calls = [];
+  batch.files['/data/services-disabled.json'] = JSON.stringify(['uploadd', 'rdxd']);
+  const batched = create({
+    fs: batch.fs, path: path, base: '/data', killWaitMs: 0,
+    run: async function (cmd, args) { calls.push(args.join(' ')); return null; }, log: function () {}
+  });
+  const held = await batched.apply();
+  assert.deepStrictEqual(held, ['uploadd', 'rdxd']);
+  assert.deepStrictEqual(calls, ['daemon-reload', 'stop uploadd.service rdxd.service']);
+  assert.ok('/run/systemd/transient/uploadd.service' in batch.files && '/run/systemd/transient/rdxd.service' in batch.files);
+  calls.length = 0;
+  assert.deepStrictEqual(await batched.apply(), [], 'already masked and not running: nothing to do');
+  assert.deepStrictEqual(calls, []);
+  console.log('ok boot enforcement reloads systemd once for every held service');
 })().catch(function (error) { console.error(error); process.exitCode = 1; });
