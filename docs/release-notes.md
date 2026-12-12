@@ -7,7 +7,8 @@
   is unchanged.
 - **Remote buttons picture**: redrawn after the owner's own remote: power, 1–9, LIST / 0 (Quick Access) / AD/SAP, the volume and
   channel rockers with mute and the microphone, Home and Input, the wheel, BACK and Settings, the four colour keys, and NETFLIX,
-  Apps, Disney+, VIVO go, LG Channels and alexa. **Apps** can now be remapped too.
+  Apps, Disney+, VIVO go, LG Channels and alexa. **Apps** and **••• (AD/SAP)** can now be remapped too. Every button's code
+  was checked with the owner's remote: LIST sends 362, ••• 994, Apps 1038 and VIVO go 1083.
 - **PC player: Next episode** in the player bar for the episodes Aurora groups from file names in the Torrents library (Plex keeps
   those files as films with no next episode). Next plays the following file straight away; the PC player stays open in between.
 - **PC player checks**: the "failed" check of 2.5.3 was an upstream self-test that prints a failure on purpose; the run passed.

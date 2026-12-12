@@ -1,6 +1,6 @@
 # Handoff: Aurora TV OS
 
-_Last updated 2026-12-12: Aurora 2.5.5 on the C4 (deployed 2026-12-11, about 23:45 UTC); records updated; the rest of 2.5.5 not committed_
+_Last updated 2026-12-12: Aurora 2.5.5 on the C4, PC player with Next included; remote button check done; committed and pushed_
 
 This file tells whoever picks this up next (a person or an AI session) where things stand.
 **Read [RULES.md](RULES.md) first.** For current status, see [TASKS.md](TASKS.md). For how the parts
@@ -8,12 +8,12 @@ fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [R
 
 ## Start here (next session)
 
-**Latest (2026-12-12, Aurora 2.5.5).** Deployed to the C4 at about 23:45 UTC on 2026-12-11 with `.\deploy.ps1` (web packages launcher, cc, watched and the backend; HDMI 3 stayed in front). The PC player package was left out (its build was not final). Evidence: `docs/verification/2.5.5.md`, including its "Not verified" list.
+**Latest (2026-12-12, Aurora 2.5.5).** Deployed to the C4 at about 23:45 UTC on 2026-12-11 with `.\deploy.ps1` (web packages launcher, cc, watched and the backend; HDMI 3 stayed in front). A second deploy after the PC player checks passed installed the PC player with Next (HDMI 3 stayed in front); a third deploy carries the button-check codes. Evidence: `docs/verification/2.5.5.md`, including its "Not verified" list.
 - Owner decisions: a film from the PC submenu keeps returning to Aurora's PC submenu when it ends (closed); Next episode is wanted for the Torrents episodes; all four Launcher settings designs were built (the owner chooses); `ngfts.lge.com` stays unblocked.
-- Remote buttons picture redrawn after the owner's photo; Apps (1098) added to `tv/remote.js`; the VIVO go key is taken as 1083 until the button check. Checked in desktop Chromium only, not yet judged on the TV screen.
+- Remote buttons picture redrawn after the owner's photo. Remote button check done with the owner on 2026-12-12 (quiet mode, about 07:35 UTC): LIST sends 362, ••• (AD/SAP) 994, Apps 1038, VIVO go 1083; the picture and `tv/remote.js` use these codes (Apps and AD/SAP can be remapped). Not yet judged on the TV screen.
 - Launcher settings: Split view (default), Tiles, Sidebar, Classic. Checked in Chromium against the C4 backend. The C4's `settingsDesign` was left at `split`.
-- Next episode (PC player bar, `native/pc-next.patch`): not on the C4 yet. GitHub third try: Build 48901834623 / Check 48901837824 was running when these records were written. The two earlier Check failures were upstream gates (wall clock, list caps) and are fixed in `0ead2ae` and `3305754`.
-- Node 87 of 87 on the C4 (Node v20.12.2). Not committed beyond `3305754`; see Git below.
+- Next episode (PC player bar, `native/pc-next.patch`): GitHub Build 48901834623 and Check 48901837824 passed (152 of 152 steps); the package (sha256 `be243011…`) is installed on the C4 (second deploy of the round, HDMI 3 stayed in front). Not yet tried with a real Torrents episode.
+- Node tests on the C4 (Node v20.12.2): 87 of 87 before the button check fixes; see `docs/verification/2.5.5.md`. Committed and pushed to `aurora-2.4` (see Git below).
 - SSH: answered from 22:09 to 22:24 UTC on 2026-12-11; still not reproduced.
 
 **Previous (2026-12-11, Aurora 2.5.4).** Deployed to the C4 in several runs between about 21:40 and 22:25 UTC, with `.\deploy.ps1`. The PC player package was left out of those runs (the same build was already installed). Evidence: `docs/verification/2.5.4.md`, including its "Not verified" list.
@@ -86,36 +86,30 @@ Nothing is half-edited. Everything since commit `72feb0b` (2.4.1 fourth batch to
     come from `GET /plex/native?key=1`. BACK through the hook-log lines works (see above). Keep tests short: the owner is often
     using the TV.
 
-**Git.** Branch `aurora-2.4`. Commits, newest first (see `git log`): `3305754`, `0ead2ae`, `189d11c` (the PC player Next patch
-and workflow changes only; pushed on 2026-12-12 so GitHub can build), then `b4b1984` (Aurora 2.5.4). Uncommitted: the rest of
-2.5.5: `README.md`, `TASKS.md`, `app/appinfo.json`, `app/features.js`, `app/pc-catalog.js`, `app/themes.css`,
-`docs/ARCHITECTURE.md`, `docs/release-notes.md`, `test/remote-report.test.js`, `tv/aurorad.js`, `tv/release.json`, `tv/remote.js`,
-and the new `docs/verification/2.5.5.md`. Nothing is merged to `main`, and there is no PR. Commit, push or open a PR only when
-the owner asks (RULES.md 14).
+**Git.** Branch `aurora-2.4`. Aurora 2.5.5 is committed and pushed to GitHub (commit `65e09de` and the button-check
+commit after it; see `git log`). The PC player Next patch went up first in `189d11c`, `0ead2ae` and `3305754` so GitHub could build
+it. Nothing is merged to `main`, and there is no PR. Commit, push or open a PR only when the owner asks (RULES.md 14).
 Deployed 2.5.0 hashes (first 12, for the record): `watched-player.js` 4ed34754d58b, `tv-submenu.js` 70a3b7f926f5,
 `streaming.css` 909082aef42e, `main.js` 1dc9b79f3e5e, `watched.js` bbdfecc9970b, `aurorad.js` 1afa6ba8970f, `watched-hls.js`
 3e4ef31ccefc. The 2.5.1 hashes above replace them.
 
 **Next work, in order.**
-1. Remote button check with the owner (TASKS.md, ⬜). Agree the steps first; the owner presses each button. The result settles the
-   VIVO go key (1083 or another code) and the labels, and the remote picture can then be judged against it.
-2. Next episode on the C4 with a real Torrents episode (TASKS.md, 🔨). First the third CI try must pass (Build 48901834623 /
-   Check 48901837824, `native/pc-next.patch`). Then deploy the PC player package with the owner's agreement (RULES.md 3), and
-   check Next on a Torrents episode grouped from file names.
-3. Owner checks on the C4 (the owner watches; the TV is on HDMI 3 unless a check needs it; keep tests short, RULES.md 3):
+1. Next episode on the C4 with a real Torrents episode (TASKS.md, 🟡): the PC player with `native/pc-next.patch` is installed.
+   Open a show Aurora grouped from file names in the PC submenu (Torrents), play an episode, press Next in the player bar.
+2. Owner checks on the C4 (the owner watches; the TV is on HDMI 3 unless a check needs it; keep tests short, RULES.md 3):
    - The remote picture on the TV screen (2.5.5, checked in Chromium only).
    - The four Launcher settings designs on the TV screen; the owner picks one (the C4 is on `split`).
    - A pause with the remote held in the hand (pointer motion), and in other apps (Netflix, Apple TV, the TV submenu's player).
    - A real press on a remapped button (Yellow → Nothing → the TV's own).
    - The Dolby Vision preset name on screen (the owner's "Dolby vision" is Cinema Home at backlight 33).
    - Turn off the TV (not run yet; it closes open apps first).
-4. SSH reachability (the owner's task, TASKS.md). Not reproduced (`docs/verification/2.5.4.md`, section 1; SSH answered 22:09–22:24 UTC on 2026-12-11). After the next failure, read `/media/developer/aurora/logs/aurorad.log` for `power:` (standby), `network:` and `SSH on` lines around that time. Ask the owner before any change on the TV (RULES.md 3).
-5. The memory guard's last resort (browser closed with the note) is unverified. Test only with the owner's agreement, since it needs the TV near its memory limit.
-6. Older checks still open from 2.5.1 and 2.5.2: Quick Settings over the TV submenu and over a playing title (the look was not judged on the screen); the player's no-source note on screen; crashes and slow Home (read the log if they come back); wake from standby with Aurora in front.
-7. With the owner: Green key, Small subtitles and PC-only language choices in the PC player; a Dolby Vision Profile 8 title; picture-preset editing (external picture-mode refresh and HDMI connection refresh).
-8. Privacy (Round 4): `ngfts.lge.com` stays unblocked (owner, 2026-12-12); `homeprv.lge.com` and `rdl.lge.com` no longer resolve. Open: the owner's "Switch off everything that tracks me" choice, and the choice on the TV tab's Browser mode.
-9. Kitsune when its segments stop answering 502 (both anime audio languages). Overgeared S1E11 still has no server. Tanuki and Prism are behind Cloudflare Turnstile and stay out of Aurora; the viewer completes that check on watched.cx.
-10. Commit and push only when the owner asks.
+3. SSH reachability (the owner's task, TASKS.md). Not reproduced (`docs/verification/2.5.4.md`, section 1; SSH answered 22:09–22:24 UTC on 2026-12-11). After the next failure, read `/media/developer/aurora/logs/aurorad.log` for `power:` (standby), `network:` and `SSH on` lines around that time. Ask the owner before any change on the TV (RULES.md 3).
+4. The memory guard's last resort (browser closed with the note) is unverified. Test only with the owner's agreement, since it needs the TV near its memory limit.
+5. Older checks still open from 2.5.1 and 2.5.2: Quick Settings over the TV submenu and over a playing title (the look was not judged on the screen); the player's no-source note on screen; crashes and slow Home (read the log if they come back); wake from standby with Aurora in front.
+6. With the owner: Green key, Small subtitles and PC-only language choices in the PC player; a Dolby Vision Profile 8 title; picture-preset editing (external picture-mode refresh and HDMI connection refresh).
+7. Privacy (Round 4): `ngfts.lge.com` stays unblocked (owner, 2026-12-12); `homeprv.lge.com` and `rdl.lge.com` no longer resolve. Open: the owner's "Switch off everything that tracks me" choice, and the choice on the TV tab's Browser mode.
+8. Kitsune when its segments stop answering 502 (both anime audio languages). Overgeared S1E11 still has no server. Tanuki and Prism are behind Cloudflare Turnstile and stay out of Aurora; the viewer completes that check on watched.cx.
+9. Commit and push only when the owner asks.
 
 **Emulator (for checks that must not touch the TV).**
 - Start the VM: `"C:\Program Files\Oracle\VirtualBox\VBoxManage.exe" startvm aurora-ose-2.28 --type headless`.
@@ -133,11 +127,11 @@ Deployed 2.5.0 hashes (first 12, for the record): `watched-player.js` 4ed34754d5
 
 ## Where things stand (latest first)
 
-* **2026-12-12 (latest): Aurora 2.5.5, deployed to the C4 (about 23:45 UTC on 2026-12-11), not committed beyond `3305754`.**
+* **2026-12-12 (latest): Aurora 2.5.5, deployed to the C4 (about 23:45 UTC on 2026-12-11); committed and pushed.**
   Round of the owner's 2026-12-12 list (TASKS.md, "New from the owner — 2026-12-12" and "Aurora 2.5.5 — 2026-12-12"). The PC
-  submenu return after a film is closed (keep as now). The remote picture follows the owner's photo, with Apps (1098) and VIVO
-  go as 1083 pending the button check (checked in Chromium only). Four Launcher settings designs (Split view default, Tiles,
-  Sidebar, Classic); the owner chooses. Next episode for Torrents episodes is in CI (third try running); not on the C4. The
+  submenu return after a film is closed (keep as now). The remote picture follows the owner's photo, and the button check with the owner set its codes (LIST 362,
+  AD/SAP 994, Apps 1038, VIVO go 1083; picture checked in Chromium only). Four Launcher settings designs (Split view default, Tiles,
+  Sidebar, Classic); the owner chooses. Next episode for Torrents episodes passed GitHub's checks and is installed on the C4 (not yet tried with a real episode). The
   `ngfts.lge.com` decision is made (unblocked). 87 of 87 Node tests on the C4. Evidence: `docs/verification/2.5.5.md`.
 
 * **2026-12-11: Aurora 2.5.4, deployed to the C4 (about 21:40 to 22:25 UTC), not committed.** Round of the owner's

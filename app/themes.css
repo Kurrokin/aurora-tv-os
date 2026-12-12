@@ -583,8 +583,9 @@ body.bakedGlass[data-hdmi-style="glass"] .hdmi.focus { background: rgba(255, 255
 .remoteKey.powerKey { color: #ff4b55; background: radial-gradient(circle at 50% 35%, #3a3a3d, #202022 75%); }
 .remoteKey.powerKey svg { width: 30px; height: 30px; }
 .remoteKey.rocker { border-radius: 23px; font-size: 26px; line-height: .9; font-weight: 300; }
-.remoteKey.rockerTop { border-radius: 23px 23px 6px 6px; font-size: 30px; padding-top: 10px; }
-.remoteKey.rockerBottom { border-radius: 6px 6px 23px 23px; font-size: 30px; padding-bottom: 10px; }
+.remoteKey.rockerTop { border-radius: 23px 23px 6px 6px; padding-top: 8px; }
+.remoteKey.rockerBottom { border-radius: 6px 6px 23px 23px; padding-bottom: 8px; }
+.remoteKey.rockerTop svg, .remoteKey.rockerBottom svg { width: 26px; height: 26px; }
 .remoteKey.wheel { border-radius: 50%; background: radial-gradient(circle at 50% 50%, #0c0c0d 0 37%, #161618 38% 58%, #0e0e0f 59% 100%);
   box-shadow: inset 0 0 0 2px #050505, inset 0 3px 6px rgba(255, 255, 255, .06), 0 2px 4px rgba(0, 0, 0, .6); }
 .remoteKey.wheel::after { content: ''; position: absolute; left: 50%; top: 50%; width: 92px; height: 92px; margin: -46px 0 0 -46px;
