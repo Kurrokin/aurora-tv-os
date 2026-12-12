@@ -609,8 +609,12 @@ function watchPcStop() {
     const open = await pcFilmOpen().catch(() => null);
     if (pcStopWatch !== watch) return;
     if (open === false) {
+      // 2.5.5: a film Aurora started quits the player by itself when it ends (native/pc-return.patch), and Next on an
+      // episode Aurora grouped closes one film and opens the next behind a black frame (native/pc-next.patch): for those
+      // films only a player left without a film for longer than that (12 s) is brought back here.
+      const closedFor = pcReturn?.arrived ? 12500 : 900;
       if (!watch.closedSince) watch.closedSince = performance.now();
-      else if (performance.now() - watch.closedSince >= 900) {
+      else if (performance.now() - watch.closedSince >= closedFor) {
         pcStopWatch = null;
         return leavePcPlayer('film stopped');
       }

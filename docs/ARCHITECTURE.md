@@ -1,5 +1,41 @@
 # Architecture
 
+## 2.5.5 changes
+
+**Settings pages in four designs (`app/features.js`, `app/themes.css`).** `settingsDesign` (`split` by default, `tiles`, `sidebar`,
+`classic`), chosen in Launcher settings > Appearance > Settings pages, decides how a category page is drawn; the main Launcher
+settings list (`settingsIndex`) is the same in all of them. The rows still come from `pages[id](draw)` (`[label, value, run, hold,
+class]`); `META` adds each setting's group, a line that says what it does and an icon, `SUMMARY` a line per category.
+`fillRows()` draws them: Split view groups them under their names beside a card with the category's icon, name and summary;
+Tiles puts one tile per setting in a four-column grid; Sidebar (`sidebarPage()`) lists every category in the saved order with
+Power last, shows a category's settings 160 ms after the focus lands on it, and sends ◀ from the settings back to the category.
+Classic is the 2.5.4 list. A value of On or Off is drawn as a switch (`.isSwitch`, `.switchOn`) in the new designs. Every pane is a
+`.settingsCard`, so it takes the Liquid Glass material and `placeGlass()` lines it up with the wallpaper. Changing the design
+reopens the Appearance page in the new one (`reopenCategory`).
+
+**Remote picture after the owner's remote (`app/features.js` `REMOTE_KEYS`, `REMOTE_PRINT`, `app/themes.css`, `tv/remote.js`).** The
+drawing (260 x 880) follows the owner's photo of 2026-12-12. `tv/remote.js` adds Apps (1098, LG's `IR_KEY_APPS`; the preset leaves it
+to the TV) and names 1083 "VIVO go" (LG's `IR_KEY_USP` slot) and 787 "LIST". The number keys, AD/SAP, volume, mute, the wheel and
+NETFLIX are drawn as the TV's own.
+
+**Next episode in the PC player for Aurora's grouped episodes (`native/pc-next.patch`, `app/pc-catalog.js`, `tv/aurorad.js`).** The
+Torrents library has no metadata agent, so Plex keeps every file as a film and the PC player's queue has no next episode. When an
+episode is opened from a show Aurora grouped from file names, `pc-catalog.js` adds `parameters.aurora.next` (the keys of the episodes
+after it, in season and episode order, at most 200). The patch keeps them in `plx_os::tv::launch` (`aurora_next_set`,
+`aurora_has_next`, `aurora_next_after`); the player bar's `Controls::now` shows Next for such a title, and Next
+(`perform_hud_command`) offers a new launch payload for the following key, the way a new link from Aurora would. The link leaves the
+film and plays the next one behind the black curtain of `pc-return.patch`; `aurora_left_player(now)` takes that leave for the switch
+(the frame clock, within 8 s of the press), so the app does not quit to Aurora in between. aurorad's watch after a passed BACK waits
+12.5 s (instead of 0.9 s) without a film before it brings Aurora back for a film Aurora started, so a Next switch is not taken for
+Stop. `prepare-pc-player.py` applies the patch after `pc-return.patch`; `pc-player.yml` records its hash as `nextPatch`, which
+`package-release.cjs` checks.
+
+**PC player checks.** The `build-bench: FAILED ... left 1 entry in its TMPDIR` lines in the upstream checks are printed by upstream's
+own self-test of its bench tool (`ci/test_build_bench.py`), on purpose; they appear in the passing 2.4.0 run too. The 2.5.3 run
+(48612291607) concluded success.
+
+Evidence: [docs/verification/2.5.5.md](docs/verification/2.5.5.md).
+
 ## 2.5.4 changes
 
 **Power entry and hold-to-move (`app/features.js`, `app/themes.css`).** Launcher settings > Power holds Restart the TV and Turn off

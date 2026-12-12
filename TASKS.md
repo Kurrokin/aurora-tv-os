@@ -2,7 +2,27 @@
 
 Status: ✅ done and verified on the TV · 🟡 done in code, not deployed or not verified · 🔨 in progress · ⬜ not started · ⏸ deferred at the owner's request · ⛔ declined
 
-## Open tasks — consolidated 2026-12-07 (updated 2026-12-11, Aurora 2.5.4; new items 2026-12-11)
+## Open tasks — consolidated 2026-12-07 (updated 2026-12-12; new items 2026-12-12 and 2026-12-11)
+
+### New from the owner — 2026-12-12
+
+- ✅ **PC submenu: exit to the app after playback ends.** Closed by the owner's decision on 2026-12-12: "Keep as now". A film from the PC submenu keeps returning to Aurora's PC submenu when it ends. The C4 log of 2026-12-11 shows that path: `PC player: BACK passed to the film (open)`, then `nothing in front after com.aurora.pcplayer -> Aurora's PC submenu`.
+- 🟡 **Remote buttons picture: match the owner's photo.** Redrawn after the photo (LG Magic-style remote: power key, 1–9, 0, LIST / QUICK ACCESS / AD/SAP, rockers with mute and mic, Home, Input, the OK wheel, Back, Settings, four colour keys, NETFLIX, Apps, Disney+, VIVO go, LG Channels, alexa and the NFC mark). Done in code and deployed to the C4 (2.5.5). Checked in desktop Chromium at 1920x1080 against the C4's backend. Not yet judged by the owner on the TV screen. Apps (1098, LG's IR_KEY_APPS) added to `tv/remote.js`. The key the owner's remote labels VIVO go is taken as 1083 (IR_KEY_USP, LG's "Movies key") until the button check confirms it; 787 is named LIST.
+- ⬜ **Remote button check (needs the owner's go-ahead first).** The owner presses every button on the remote so Aurora's labels and the picture can be confirmed against what each button sends. Not started; agree the steps with the owner before doing it. Result to come from the owner.
+
+### Aurora 2.5.5 — 2026-12-12
+
+Evidence: [docs/verification/2.5.5.md](docs/verification/2.5.5.md). Version 2.5.5 (`app/appinfo.json`, `tv/release.json`).
+Deployed to the C4 (10.0.0.6) at about 23:45 UTC on 2026-12-11 with `.\deploy.ps1` (web packages launcher, cc, watched and the
+backend). The PC player package was left out, because its build was not final. HDMI 3 stayed in front. Deployed hashes (first
+12) match the local build: `app/features.js` abc7307eff1c, `app/themes.css` 0bb520f8a9c2, `app/pc-catalog.js` cae6d7b4f6ab,
+`tv/aurorad.js` a0f0b4816ebe, `tv/remote.js` 5653c2817b84. 87 of 87 Node tests passed on the C4's Node v20.12.2; every `.js`
+passed `node --check`; `sh -n` passed for `install.sh`, `apply-update.sh`, `init.d/aurora` and `tvctl.sh`.
+
+- TV logs: no launcher errors. SSH answered all evening (2026-12-11, 22:09–22:24 UTC: `SSH on 10.0.0.6: answers`). The SSH
+  failure is still not reproduced.
+- Not judged on the TV screen yet: the remote picture and the four settings designs.
+- Not verified: Next episode with a real Torrents episode on the C4.
 
 ### New from the owner — 2026-12-11 (after Aurora 2.5.3)
 
@@ -17,21 +37,21 @@ Status after Aurora 2.5.4 (2026-12-11, about 21:40 to 22:25 UTC, deployed to the
 - 🟡 **Picture mode shows renamed presets (bug).** Fixed: the preset you chose names the picture (`presetId`), or one with the TV's mode. Checked in Chromium with the launcher state set by hand; no Dolby Vision picture was on screen.
 - 🟡 **Picture mode: show or hide all presets.** "Show all presets" and Hide / Show in each preset's hold menu. Checked in Chromium against the C4 backend (settings put back); seen on the C4 screen.
 - 🟡 **Remote buttons in Quick Settings: picture of the remote.** Checked in Chromium against the C4 backend (Yellow → Nothing → the TV's own) and on the C4 screen. A real press on a remapped button not tried.
-- ⬜ **Launcher settings submenus: redesign.** Not started; left out by the owner in this round. Add an option in Appearance to switch back to the current design.
+- 🟡 **Launcher settings submenus: redesign.** Four designs, chosen in Launcher settings > Appearance > Settings pages: Split view (default), Tiles, Sidebar and Classic (the 2.5.4 look). The owner asked for all designs, so the owner chooses. Checked in desktop Chromium against the C4 backend (each design drawn, the choice saved and reopened, Sidebar arrows, Classic unchanged). Deployed to the C4 (2.5.5); not judged on the TV screen yet. The C4's saved `settingsDesign` was left at `split`.
 
 ### New from the owner — 2026-12-10 (Aurora 2.5.3)
 
-Evidence: [docs/verification/2.5.3.md](docs/verification/2.5.3.md). Deployed to the C4 at about 18:25 UTC. The PC player CI check failed (see the evidence).
+Evidence: [docs/verification/2.5.3.md](docs/verification/2.5.3.md). Deployed to the C4 at about 18:25 UTC. The "failed" PC player check (run 48612291607) concluded success; see the 2.5.5 evidence.
 
 - 🟡 **Screensaver in apps without media and after a pause (Apple TV, YouTube).** The reason is now logged (`no screensaver in <app>`); empty pipeline replies count as no media. Idle in YouTube with no media worked on the C4 in 2.5.4 (`idle 60s in youtube.leanback.v4 -> screensaver`); see [docs/verification/2.5.4.md](docs/verification/2.5.4.md) (section 2). Still 🟡: a paused title with the remote held was not checked.
 - 🟡 **Turn off the TV** next to Restart (closes open apps first). Built; not run on the TV.
 - 🟡 **Caps key** on the launcher keyboard. Checked in Chromium; not checked on the C4 screen.
 - 🟡 **Remote buttons page** (all or one, with what each does). Checked on the emulator and in Chromium.
-- 🟡 **Send a report to GitHub**, and the GitHub side (label `crash-report`, issue template, triage workflow). Built; the TV keeps reports until a PC files them (`deploy.ps1`).
+- ✅ **Send a report to GitHub**, and the GitHub side (label `crash-report`, issue template, triage workflow). The 2.5.4 deploy filed a kept report as https://github.com/Kurrokin/aurora-tv-os/issues/2 (the TV keeps reports; `deploy.ps1` files them).
 - 🟡 **Launcher updater** for the public repository. Built; no 2.5.3 release exists yet.
 - 🟡 **PC submenu transitions** (no PC player menu flash). Built; verify on the C4.
-- ⬜ **Next episode button in the PC submenu player bar.** Not started.
-- 🟡 **Film from the PC submenu returns to Aurora when it ends** (`native/pc-return.patch`). Installed; the PC player CI check failed (a `plx_base` test TMPDIR leftover) and must be cleared before the package counts as verified.
+- 🔨 **Next episode button in the PC submenu player bar.** Done in code (`native/pc-next.patch`) for the Torrents episodes Aurora groups from file names (the owner chose "Torrents episodes" on 2026-12-12). GitHub runs: Build 48898239325 ok / Check 48898243013 failed (upstream wall gate: no `Instant::now` in the app layer), fixed in `0ead2ae`; Build 48899829836 ok / Check 48899833171 failed (upstream list-caps gate on a fixed `.take(200)`), fixed in `3305754`; third try Build 48901834623 / Check 48901837824 running. Not on the C4 yet.
+- ✅ **Film from the PC submenu returns to Aurora when it ends** (`native/pc-return.patch`). The "failed" check (run 48612291607) concluded success. The `build-bench: FAILED ... TMPDIR` lines are printed on purpose by upstream's self-test `ci/test_build_bench.py`; they also appear in the passing 2.4.0 run 47912760041. The return itself was seen on the C4 on 2026-12-11 (`PC player: BACK passed to the film (open)`, then `nothing in front after com.aurora.pcplayer -> Aurora's PC submenu`).
 - ⬜ **SSH reachability** (from 2.5.2): not reproduced; the TV was off for part of this round.
 
 ### New from the owner — 2026-12-09 (Aurora 2.5.2 round, deployed to the C4)
@@ -85,9 +105,10 @@ Evidence: [docs/verification/2.5.1.md](docs/verification/2.5.1.md). Nothing belo
   address (10.0.0.4 → 10.0.0.5). Films played on the C4 again in the 2.5.1 checks ([section 4](docs/verification/2.5.1.md)).
 - ✅ **Watchlist and Search on the C4 (2.5.0).** Hold OK adds and removes; Refresh says "Everything is up to date" in 1.9 s;
   the Watchlist's first card is no longer cut off; Search "overgear" shows both results (2.5.0 addendum).
-- 🟡 **Privacy decisions: the owner's choice is open.** Checked read only in 2.5.1 (section 8): `homeprv.lge.com` and
-  `rdl.lge.com` no longer resolve (NXDOMAIN), so blocking them changes nothing. `ngfts.lge.com` is live (an LG platform
-  server); the owner decides whether to block it. Consent writes and service masks work on this firmware. Nothing changed.
+- 🟡 **Privacy decisions.** Checked read only in 2.5.1 (section 8): `homeprv.lge.com` and `rdl.lge.com` no longer resolve
+  (NXDOMAIN), so blocking them changes nothing. `ngfts.lge.com` (an LG platform server) is decided: the owner chose on
+  2026-12-12 to leave it unblocked. Consent writes and service masks work on this firmware. Still open: the "Switch off
+  everything that tracks me" choice.
 
 ### Aurora 2.5.1 — 2026-12-08
 
@@ -150,8 +171,8 @@ Code is not committed yet (everything since commit `72feb0b`). Nothing below has
   player was turned into STOP by aurorad, which ended the film before the player's "Stop watching?" card could show. Now,
   while a film is open, BACK goes to the player (it asks while playing; a paused film leaves). Checked on the C4 in 2.5.1
   (docs/verification/2.5.1.md, section 4): BACK asks "Stop watching?", and Stop returns Aurora to the PC submenu.
-- ⬜ **Privacy decisions: left open on purpose.** The owner asked to leave them until everything else is finished. Items:
-  `ngfts.lge.com`, `homeprv.lge.com`, `rdl.lge.com` (Round 4).
+- ⬜ **Privacy decisions (Round 4).** The `ngfts.lge.com` decision is made: the owner chose on 2026-12-12 to leave it unblocked.
+  `homeprv.lge.com` and `rdl.lge.com` no longer resolve. Still open: the "Switch off everything that tracks me" choice.
 
 ### New from the owner — 2026-12-08, fourth batch (in 2.4.1, deployed)
 
@@ -273,7 +294,7 @@ Evidence: [docs/verification/2.4.1.md](docs/verification/2.4.1.md). 75/75 Node t
 - ✅ **Boot path on a real TV restart (remote hook):** after the owner's restart at about 20:19 UTC on 2026-12-07,
   `[aurora boot] Started the remote button hook.` was logged at 20:20:15 and Home presses were accepted.
 - 🟡 **Privacy (Round 4):** the consent write and service masks are checked on the C4 (docs/verification/2.5.1.md, section 8).
-  Open: the owner's decision on `ngfts.lge.com` (`homeprv.lge.com` and `rdl.lge.com` no longer resolve), then the
+  Decided 2026-12-12: `ngfts.lge.com` stays unblocked (`homeprv.lge.com` and `rdl.lge.com` no longer resolve). Open: the
   "Switch off everything that tracks me" choice.
 
 ### Deferred or declined (not open)

@@ -1,3 +1,19 @@
+# Aurora 2.5.5
+
+- **Launcher settings pages, four designs**: every settings page (Appearance, Home & header, Quick Settings and the rest) comes in
+  **Split view** (the default: the category on the left, its settings in named groups on the right, each with a line that says
+  what it does), **Tiles**, **Sidebar** (every category down the left) or **Classic** (the look before 2.5.5). Choose in
+  Launcher settings > Appearance > **Settings pages**. On / Off settings are drawn as switches. The main Launcher settings list
+  is unchanged.
+- **Remote buttons picture**: redrawn after the owner's own remote: power, 1–9, LIST / 0 (Quick Access) / AD/SAP, the volume and
+  channel rockers with mute and the microphone, Home and Input, the wheel, BACK and Settings, the four colour keys, and NETFLIX,
+  Apps, Disney+, VIVO go, LG Channels and alexa. **Apps** can now be remapped too.
+- **PC player: Next episode** in the player bar for the episodes Aurora groups from file names in the Torrents library (Plex keeps
+  those files as films with no next episode). Next plays the following file straight away; the PC player stays open in between.
+- **PC player checks**: the "failed" check of 2.5.3 was an upstream self-test that prints a failure on purpose; the run passed.
+
+Evidence: docs/verification/2.5.5.md.
+
 # Aurora 2.5.4
 
 - **PC player**: when a film ends and nothing is in front, Aurora opens its PC submenu instead of staying black. An input in front
