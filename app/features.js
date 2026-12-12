@@ -21,8 +21,8 @@
 
   /* ------------------------------------------------------------ settings */
   var DEFAULTS = { theme: 'glass', intro: false, notifications: true, dnd: false, profiles: null, activeProfile: 'p1', fwSpeed: 'slow',
-    profilesOff: false, tvLaunchMode: 'watched', tvAppId: '', pcAppearance: 'native',
-    overallTheme: 'aurora', inputPickerTheme: 'overall', inputPickerSize: 'medium', streamingTheme: 'overall', settingsDesign: 'split' };
+    profilesOff: false, pcAppearance: 'native', tvTab: 'watched',
+    overallTheme: 'aurora', inputPickerTheme: 'overall', inputPickerSize: 'medium', settingsDesign: 'split' };
   // Profiles off: no profile circle next to the clock, no profile button in the control center
   function applyProfiles() { document.body.classList.toggle('noProfiles', !!cfg.profilesOff); }
   var cfg = Object.assign({}, DEFAULTS, A.load('settings', {}));
@@ -43,9 +43,12 @@
   /* ------------------------------------------------------------ themes */
   var THEMES = { classic: 'Classic', glass: 'Glass' };
   var OVERALL_THEMES = { aurora: 'Aurora', glass: 'Liquid Glass' };
-  var STREAMING_THEMES = { overall: 'Match overall theme', aurora: 'Aurora', glass: 'Liquid Glass', cinema: 'Midnight Cinema' };
   var PICKER_THEMES = { overall: 'Match overall theme', regular: 'Regular', aurora: 'Aurora', glass: 'Liquid Glass' };
   var PICKER_SIZES = { small: 'Small', medium: 'Medium', large: 'Large' };
+  // What the TV header opens (main.js openTv): Watched 26 (the default, 2.5.5), watched.cx in the web browser, or the
+  // TV's own Live TV app.
+  var TV_TABS = { watched: 'Watched 26', browser: 'Browser', livetv: 'Live TV' };
+  function tvTab() { return TV_TABS[cfg.tvTab] ? cfg.tvTab : 'watched'; }
   // Liquid Glass tint (themes.css body[data-glass-tint], and Glass TV settings through aurorad).
   var GLASS_TINTS = { none: 'None', classic: 'Classic', blue: 'Blue', purple: 'Purple', pink: 'Pink', red: 'Red', orange: 'Orange', gold: 'Gold',
     green: 'Green', teal: 'Teal' };
@@ -66,7 +69,6 @@
     // Glass TV settings: Aurora's settings screens take the Liquid Glass material in any theme (themes.css).
     document.body.dataset.settingsGlass = cfg.glassTvSettings ? 'on' : 'off';
     applyTint();
-    if (hooks.streamingTheme) hooks.streamingTheme(cfg);
     if (overall === 'glass') name = 'glass';
     var changed = S.theme !== name;
     S.theme = name;
@@ -446,7 +448,7 @@
   function ssHelp() {
     var s = ssSeconds(), paused = pausedSeconds();
     return (s ? 'Starts after ' + ssLabel(s) + ' with no media playing, and ' + pausedText(paused) +
-      ' after a title is paused (in any app, the TV submenu and the PC player; moving the pointer does not restart it)' +
+      ' after a title is paused (in any app and the PC player; moving the pointer does not restart it)' +
       '. HDMI is excluded. ' : 'Never starts by itself. ') + 'The Movies button starts and stops it.';
   }
   function timePanel(title, times, cur, change, after) {
@@ -950,7 +952,6 @@
           tile.appendChild(el('div', 'label', A.inputName(input)));
         } else {
           tile = A.makeTile(id);
-          if (id === 'com.aurora.watched') tile.querySelector('.label').textContent = 'Watched';
         }
         delete tile.dataset.app;
         tile.run = function () {
@@ -1028,39 +1029,6 @@
     }, 28);
   }
 
-  /* ------------------------------------------------------------ TV tab */
-  function tvTargetPanel(after) {
-    var p = listPanel('TV tab'), L;
-    p.list.appendChild(row('Watched in Aurora', cfg.tvLaunchMode === 'watched' ? '✓' : '', function () {
-      save({ tvLaunchMode: 'watched' }); A.popLayer(L); after();
-    }));
-    p.list.appendChild(row('Browser', cfg.tvLaunchMode === 'browser' ? '✓' : '', function () {
-      save({ tvLaunchMode: 'browser' }); A.popLayer(L); after();
-    }));
-    p.list.appendChild(row('PlxNative', cfg.tvLaunchMode === 'plxnative' || cfg.tvLaunchMode === 'aurora-play' ? '✓' : '›', function () {
-      save({ tvLaunchMode: 'plxnative' }); A.popLayer(L); after();
-    }));
-    if (cfg.blockLiveTv === false) {
-      p.list.appendChild(row('Live TV', cfg.tvLaunchMode === 'livetv' ? '✓' : '', function () {
-        save({ tvLaunchMode: 'livetv' }); A.popLayer(L); after();
-      }));
-    }
-    p.list.appendChild(row('Installed app', cfg.tvLaunchMode === 'app' ? '✓' : '›', function () {
-      var picker = scrollPanel('Choose an app for the TV tab'), apps = S.all.filter(function (app) {
-        return !app.store && app.id !== 'com.webos.app.browser';
-      });
-      if (!apps.length) picker.list.appendChild(el('p', 'help', 'No compatible apps are installed.'));
-      apps.forEach(function (app) {
-        picker.list.appendChild(row(app.title, app.id === cfg.tvAppId ? '✓' : '', function () {
-          save({ tvLaunchMode: 'app', tvAppId: app.id }); A.popLayer(L); after();
-        }));
-      });
-      A.pushLayer({ el: picker.box });
-    }));
-    var selected = { watched: 1, browser: 2, 'aurora-play': 3, plxnative: 3, app: cfg.blockLiveTv === false ? 5 : 4 };
-    if (cfg.blockLiveTv === false) selected.livetv = 4;
-    L = A.pushLayer({ el: p.box, first: '.row:nth-child(' + (selected[cfg.tvLaunchMode] || 1) + ')' });
-  }
   /* ------------------------------------------------------------ Aurora settings */
   function restartTv() {
     confirmBox('Restart the TV now?', 'Restart', function () {
@@ -1221,7 +1189,7 @@
         ['Liquid Glass tint', GLASS_TINTS[cfg.glassTint] || 'None', function () {
           settingChoices('Liquid Glass tint', GLASS_TINTS, GLASS_TINTS[cfg.glassTint] ? cfg.glassTint : 'none', function (id) {
             save({ glassTint: id }); applyTint(); draw('Liquid Glass tint');
-          }, null, 'Classic is the glass as it was before the tints. None gives the dock the same tint as Quick Settings; a colour lies over every glass surface, the TV submenu and Glass TV settings.');
+          }, null, 'Classic is the glass as it was before the tints. None gives the dock the same tint as Quick Settings; a colour lies over every glass surface and Glass TV settings.');
         }, function () { resetOption('Liquid Glass tint', function () { save({ glassTint: 'none', glassTintStrength: 'medium' }); applyTint(); draw('Liquid Glass tint'); }); }],
         GLASS_TINTS[cfg.glassTint] && ['none', 'classic'].indexOf(cfg.glassTint) < 0 ? ['Tint strength', TINT_STRENGTHS[cfg.glassTintStrength] || 'Medium', function () {
           settingChoices('Tint strength', TINT_STRENGTHS, TINT_STRENGTHS[cfg.glassTintStrength] ? cfg.glassTintStrength : 'medium', function (id) {
@@ -1286,21 +1254,17 @@
         ['Preview input picker', '›', function () { inputMenu(false); }],
         ['Manage picker inputs', '›', function () { inputMenu(true); }]
       ]; },
-      streaming: function (draw) { return [
-        ['TV tab', cfg.tvLaunchMode === 'app' ? A.titleOf(cfg.tvAppId) :
-          ({ browser: 'Browser', 'aurora-play': 'PlxNative', plxnative: 'PlxNative', livetv: 'Live TV' })[cfg.tvLaunchMode] || 'Watched in Aurora',
-          function () { tvTargetPanel(function () { draw('TV tab'); }); }],
-        ['Streaming theme', STREAMING_THEMES[cfg.streamingTheme], function () {
-          settingChoices('Streaming theme', STREAMING_THEMES, cfg.streamingTheme, function (id) {
-            save({ streamingTheme: id });
-            if (hooks.streamingTheme) hooks.streamingTheme(cfg);
-            draw('Streaming theme');
-          });
-        }, function () { resetOption('Streaming theme', function () {
-          save({ streamingTheme: DEFAULTS.streamingTheme });
-          if (hooks.streamingTheme) hooks.streamingTheme(cfg);
-          draw('Streaming theme');
-        }); }],
+      // The TV tab: Watched 26 (the default), Browser (watched.cx) or Live TV (LG's own app; blocked on a TV with blockLiveTv).
+      streaming: function (draw) {
+        var liveBlocked = cfg.blockLiveTv !== false;
+        var choices = { watched: TV_TABS.watched, browser: TV_TABS.browser,
+          livetv: TV_TABS.livetv + (liveBlocked ? ' · blocked on this TV' : '') };
+        return [
+        ['TV tab', TV_TABS[tvTab()], function () {
+          settingChoices('TV tab', choices, tvTab(), function (id) { save({ tvTab: id }); draw('TV tab'); }, null,
+            'Watched 26 opens the Watched 26 app. Browser opens watched.cx in the web browser. Live TV opens the TV\'s own Live TV app' +
+            (liveBlocked ? ', which is blocked on this TV (blockLiveTv in config.json): the TV tab opens it once the block is lifted.' : '.'));
+        }, function () { resetOption('TV tab', function () { save({ tvTab: DEFAULTS.tvTab }); draw('TV tab'); }); }],
         ['Search & Cinema Mode', tmdb, function () { A.toast('Save your TMDB key as tv/tmdb.key, then deploy'); }]
       ]; },
       pc: function (draw) {
@@ -1510,7 +1474,7 @@
     function design() { return SETTINGS_DESIGNS[cfg.settingsDesign] ? cfg.settingsDesign : 'split'; }
     var SUMMARY = { appearance: 'Theme, Liquid Glass, tint and the look of these pages', home: 'Header tabs, clocks and the HDMI shortcuts',
       quick: 'What Quick Settings shows', inputs: 'The HDMI picker the Input button opens', remote: 'What each button of the remote does',
-      streaming: 'The TV tab and the look of streaming', pc: 'The PC tab and the PC player', apps: 'Apps hidden from the launcher',
+      streaming: 'The TV tab, search and Cinema Mode', pc: 'The PC tab and the PC player', apps: 'Apps hidden from the launcher',
       screensaver: 'When the screensaver starts, and its fireworks', profiles: 'Profiles and who is watching',
       privacy: 'Ads, tracking and LG\'s own services', system: 'Start-up, updates, reports and the version' };
     var META = {
@@ -1537,8 +1501,7 @@
       'Liquid Glass picker size': ['Look', 'How large the Liquid Glass picker is.', 'picture'],
       'Preview input picker': ['Inputs', 'Opens the picker as the Input button would.', 'play'],
       'Manage picker inputs': ['Inputs', 'Show, hide or rename each input.', 'sliders'],
-      'TV tab': ['TV', 'What the TV header opens.', 'play'],
-      'Streaming theme': ['TV', 'The look of the TV submenu and its player.', 'cinema'],
+      'TV tab': ['TV', 'What the TV header opens: Watched 26, the browser or Live TV.', 'play'],
       'Search & Cinema Mode': ['Search', 'Needs a TMDB key on the TV.', 'search'],
       'PC appearance': ['PC', 'The PC tab: the PC player itself, or Aurora\'s catalog.', 'plex'],
       'PC player settings': ['PC player', 'Quality, subtitles and languages of the PC player.', 'settings'],
@@ -1851,12 +1814,6 @@
       if ((cfg.hiddenLauncherApps || []).indexOf(id) >= 0)
         save({ hiddenLauncherApps: cfg.hiddenLauncherApps.filter(function (app) { return app !== id; }) });
       if (Array.isArray(cfg.ccApps)) cfg.ccApps = cfg.ccApps.filter(function (app) { return app !== id; });
-      if (id === cfg.tvAppId) {
-        if (cfg.tvLaunchMode === 'app') cfg.tvLaunchMode = 'browser';
-        cfg.tvAppId = '';
-      }
-      if (id === 'com.beb.plxnative' && ['plxnative', 'aurora-play'].indexOf(cfg.tvLaunchMode) >= 0)
-        cfg.tvLaunchMode = 'watched';
       A.store('settings', cfg); applyCc();
     },
     profile: profilePanel,

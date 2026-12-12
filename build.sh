@@ -50,8 +50,7 @@ W=$(mktemp -d)
 mkdir -p "$W/data/usr/palm/applications/$ID" "$W/data/usr/palm/packages/$ID" "$W/control"
 cp -r app/. "$W/data/usr/palm/applications/$ID/"
 sed -e 's/<html lang="en">/<html lang="en" class="overlay">/' \
-  -e '/script src="media.js"/d' \
-  -e '/script src="tv-submenu.js"/d' -e '/script src="watched-player.js"/d' -e '/script src="streaming-motion.js"/d' app/index.html \
+  -e '/script src="media.js"/d' app/index.html \
   > "$W/data/usr/palm/applications/$ID/overlay.html"
 cat > "$W/data/usr/palm/applications/$ID/appinfo.json" <<JSON
 {
@@ -74,34 +73,4 @@ cat > "$W/data/usr/palm/applications/$ID/appinfo.json" <<JSON
 }
 JSON
 build $ID "Aurora quick settings"
-rm -rf "$W"
-
-# Watched webOS app with a private JavaScript service for catalog and playback.
-ID=com.aurora.watched
-W=$(mktemp -d)
-APP="$W/data/usr/palm/applications/$ID"
-mkdir -p "$APP" "$W/data/usr/palm/packages/$ID" "$W/control"
-cp watched/icon.png watched/largeIcon.png "$APP/"
-SERVICE="$W/data/usr/palm/services/$ID.service"
-mkdir -p "$SERVICE"
-cp watched/index.html watched/standalone.js app/tv-submenu.js app/watched-player.js app/streaming-motion.js app/captions.js app/style.css app/themes.css app/streaming.css "$APP/"
-cp watched/service/* tv/watched.js tv/watched-hls.js "$SERVICE/"
-cat > "$APP/appinfo.json" <<JSON
-{
-  "id": "$ID",
-  "version": "$VER",
-  "vendor": "Aurora",
-  "type": "web",
-  "main": "index.html",
-  "title": "Watched",
-  "icon": "icon.png",
-  "largeIcon": "largeIcon.png",
-  "resolution": "1920x1080",
-  "bgColor": "#0c0c0c",
-  "disableBackHistoryAPI": true,
-  "handlesRelaunch": true,
-  "noSplashOnLaunch": true
-}
-JSON
-build $ID "Watched"
 rm -rf "$W"

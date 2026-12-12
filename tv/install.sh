@@ -38,7 +38,7 @@ case "$BEFORE" in
   com.aurora.launcher|com.aurora.cc|com.webos.app.home)
     echo "Aurora is on screen: it reloads after the update."
     REOPEN_AURORA=1 ;;
-  ''|com.aurora.watched|com.webos.app.livetv|com.beb.plxnative|airplay|miracast|com.webos.app.miracast)
+  ''|com.webos.app.livetv|com.beb.plxnative|airplay|miracast|com.webos.app.miracast)
     echo "Aurora deployment is waiting for a confirmed foreground it can leave in place."
     exit 1 ;;
 esac
@@ -48,10 +48,6 @@ if [ "$INDEPENDENT" = 1 ] && [ ! -f "$BASE/home-independent" ]; then
 fi
 node --check "$SRC/tv/aurorad.js" || { echo "aurorad.js has a syntax error - nothing changed"; exit 1; }
 node --check "$SRC/tv/media.js" || { echo "media.js has a syntax error - nothing changed"; exit 1; }
-node --check "$SRC/tv/watched.js" || exit 1
-node --check "$SRC/tv/watched-media.js" || exit 1
-node --check "$SRC/tv/watched-hls.js" || exit 1
-node --check "$SRC/tv/watched-library.js" || exit 1
 node --check "$SRC/tv/privacy.js" || { echo "privacy.js has a syntax error - nothing changed"; exit 1; }
 node --check "$SRC/tv/services.js" || { echo "services.js has a syntax error - nothing changed"; exit 1; }
 node --check "$SRC/tv/connectivity.js" || exit 1
@@ -70,7 +66,7 @@ node --check "$SRC/tv/tv-settings-glass.js" || exit 1
 node --check "$SRC/tv/remote.js" || exit 1
 node --check "$SRC/tv/report.js" || exit 1
 cp "$SRC/tv/aurorad.js" "$SRC/tv/media.js" "$SRC/tv/tvctl.sh" "$SRC/tv/hosts-block.txt" "$SRC/tv/plex.js" "$SRC/tv/plex-route.js" "$SRC/tv/home.js" "$BASE/"
-cp "$SRC/tv/idle.js" "$SRC/tv/watched.js" "$SRC/tv/watched-media.js" "$SRC/tv/watched-hls.js" "$SRC/tv/watched-library.js" "$SRC/tv/wallpapers.js" "$BASE/"
+cp "$SRC/tv/idle.js" "$SRC/tv/wallpapers.js" "$BASE/"
 cp "$SRC/tv/wallpaper.py" "$BASE/"
 # Privacy: ad & telemetry blocker, privacy switches, background services (ported from Glasshouse, MIT)
 cp "$SRC/tv/privacy.js" "$SRC/tv/services.js" "$SRC/tv/privacyctl.sh" "$BASE/"
@@ -82,7 +78,7 @@ cp "$SRC/tv/remote.js" "$SRC/tv/report.js" "$BASE/"
 cp "$SRC/tv/keybinds.json" "$BASE/keybinds-aurora.json"
 RECOVERY=/var/lib/webosbrew/aurora-backend
 mkdir -p -m 700 "$RECOVERY"
-for file in aurorad.js idle.js media.js watched.js watched-media.js watched-hls.js watched-library.js wallpapers.js plex.js plex-route.js home.js privacy.js services.js connectivity.js ssh.js pixel-cleaning.js picture-presets.js tv-settings-glass.js tv-settings-glass.css updater.js updater-worker.js apply-update.sh release.json remote.js report.js; do
+for file in aurorad.js idle.js media.js wallpapers.js plex.js plex-route.js home.js privacy.js services.js connectivity.js ssh.js pixel-cleaning.js picture-presets.js tv-settings-glass.js tv-settings-glass.css updater.js updater-worker.js apply-update.sh release.json remote.js report.js; do
   cp "$BASE/$file" "$RECOVERY/$file.new"
   mv "$RECOVERY/$file.new" "$RECOVERY/$file"
 done
@@ -99,11 +95,6 @@ if [ -f "$SRC/tv/tmdb.key" ]; then tr -d '\r\n' < "$SRC/tv/tmdb.key" > "$BASE/tm
 if [ -f "$SRC/tv/github-report-token" ]; then
   (umask 077; tr -d "\r\n" < "$SRC/tv/github-report-token" > "$BASE/github-report-token.new")
   mv "$BASE/github-report-token.new" "$BASE/github-report-token"
-fi
-if [ -f "$SRC/tv/watched.token" ]; then
-  (umask 077; cat "$SRC/tv/watched.token" > "$BASE/watched.token.new")
-  mv "$BASE/watched.token.new" "$BASE/watched.token"
-  rm -f "$SRC/tv/watched.token"
 fi
 # Copied only, never run from here: debloating is a separate, manual step
 cp "$SRC/tv/debloat.sh" "$SRC/tv/debloat.conf" "$BASE/"
@@ -173,8 +164,13 @@ NODE
 fi
 cp "$SRC/tv/init.d/aurora" /var/lib/webosbrew/init.d/aurora
 chmod +x /var/lib/webosbrew/init.d/aurora
+# The TV submenu's backend was removed in 2.5.5 (its watchlist, watched-library.json, is kept for the new TV submenu).
+# Removed only now that the boot script above no longer restores these files.
+for file in watched.js watched-media.js watched-hls.js watched-library.js; do
+  rm -f "$BASE/$file" "$RECOVERY/$file"
+done
 
-# Install the launcher, overlay and Watched entry point.
+# Install the launcher and the overlay.
 # A consolidated installation keeps Aurora directly under the Home identity.
 if [ -f "$BASE/home-standalone" ]; then
   cp -r "$SRC/app/." "$BASE/home-app/"
@@ -190,7 +186,7 @@ for IPK in "$SRC"/dist/*.ipk; do
   FRONT=$(foreground_app)
   # Aurora's own launcher and overlay are installed even while they are on screen (the owner, 2026-12-12: "deploy even if
   # screen is on aurora"): the page is closed, installed and Aurora is opened again at the end. Other apps (the PC player
-  # with a film, the Watched app) still wait.
+  # with a film) still wait.
   case "$APPID" in
     com.aurora.launcher|com.aurora.cc)
       if [ "$FRONT" = "$APPID" ]; then
@@ -238,7 +234,7 @@ for IPK in "$SRC"/dist/*.ipk; do
   if grep -q '"installed"' /tmp/aurora-install.log 2>/dev/null; then echo "$APPID installed."
   else echo "$APPID install failed:"; tail -n 5 /tmp/aurora-install.log; exit 1; fi
   rm -f /tmp/aurora-install.log
-  # Leave an active Watched session running during an update.
+  # Close the background copies of the page that was replaced.
   case "$APPID" in
     com.aurora.launcher|com.aurora.cc) close_background_aurora "$APPID" ;;
   esac

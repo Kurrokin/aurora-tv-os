@@ -288,7 +288,7 @@ body[data-theme="glass"] .tab.on { background: rgba(255,255,255,.2); }
 .recentsCard .tile .face { border-radius: 24px; }
 .recentsCard .help { margin-top: 6px; }
 
-/* ============================================================ streaming cards and player */
+/* ============================================================ poster cards (the PC catalog) */
 .grid.posters { grid-template-columns: repeat(8, 1fr); gap: 34px 26px; padding: 22px 26px 40px; }
 .poster { min-width: 0; }
 .poster .pPic { position: relative; aspect-ratio: 2 / 3; border-radius: 18px; overflow: hidden; background: #212121; transition: transform .2s var(--ease); display: flex; align-items: center; justify-content: center; }
@@ -298,38 +298,6 @@ body[data-theme="glass"] .tab.on { background: rgba(255,255,255,.2); }
 .pName { margin-top: 12px; font-size: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; opacity: .85; }
 .pSub { font-size: 13px; opacity: .55; height: 17px; }
 .poster.focus .pName { opacity: 1; font-weight: 500; }
-.plexPlayer.full { padding: 0; background: #000; }
-.plexPlayer video { position: absolute; inset: 0; width: 100%; height: 100%; }
-.pBar {
-  position: absolute; inset: auto 0 0; padding: 112px 92px 54px;
-  background: linear-gradient(transparent, rgba(0,0,0,.88) 52%, #080808);
-  transition: opacity .2s ease;
-}
-.pBar.hide { opacity: 0; pointer-events: none; }
-.pTitle { font-size: 38px; font-weight: 500; margin-bottom: 20px; }
-.pTrack { height: 6px; border-radius: 3px; overflow: hidden; background: rgba(255,255,255,.35); }
-.pFill { height: 100%; background: #f0b12c; transform: scaleX(0); transform-origin: left; }
-.pTimes, .pState, .pDetails { font-size: 17px; color: #dedede; margin-top: 10px; }
-.pTimes { float: right; font-variant-numeric: tabular-nums; }
-.pActions { display: flex; gap: 14px; margin-top: 22px; clear: both; }
-.videoCaptions { position: absolute; left: 12%; right: 12%; bottom: 9%; z-index: 2; color: white;
-  font-size: 48px; line-height: 1.2; font-weight: 620; white-space: pre-line; text-align: center; pointer-events: none;
-  text-shadow: 0 2px 4px #000, 0 0 9px #000, 0 0 4px #000; }
-.controlsVisible .videoCaptions { bottom: 24%; }
-.playerOptions { display: flex; align-items: center; gap: 12px; margin-left: auto; }
-.playerOptions .btn { min-width: 108px; }
-.playerOptions .pControl { display: grid; gap: 3px; text-align: left; align-content: center; }
-.playerOptions .pControl span { color: rgba(255,255,255,.72); font-size: 19px; max-width: 210px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.captionScale { display: grid; gap: 14px; padding: 20px; }
-.captionScale input { width: 100%; accent-color: #48b7fc; }
-.pSpin {
-  display: none; position: absolute; left: calc(50% - 22px); top: calc(50% - 22px); width: 44px; height: 44px;
-  border: 4px solid rgba(255,255,255,.25); border-top-color: #fff; border-radius: 50%; animation: pSpin .8s linear infinite;
-}
-.pSpin.on { display: block; }
-@keyframes pSpin { to { transform: rotate(360deg); } }
-.pSettings { max-height: 760px; height: 760px; }
-.pSettingsWrap { top: 78px; right: 20px; bottom: 20px; left: 20px; }
 /* ============================================================ round 9: long lists in panels, app shortcuts in quick settings */
 .panel.tall { height: 1024px; }
 .panelWrap { top: 84px; bottom: 60px; left: 22px; right: 22px; }
@@ -392,7 +360,7 @@ body.noProfiles #timePill { padding: 0 24px; }
    HDMI (the overlay app, or before the wallpaper is baked) a neutral graphite glass. No blue tint, no live blur over
    video: the TV composites video on its own plane, which a backdrop-filter cannot read.
    It applies with the Liquid Glass theme and with the Glass Home layout (data-theme="glass"), so the launcher's
-   glass dock and tabs, its panels, settings, input picker and TV submenu are one material.
+   glass dock and tabs, its panels, settings and input picker are one material.
    body[data-settings-glass="on"] (Quick Settings > Glass TV settings) gives Aurora's settings screens, panels and
    dialogs the same material in any theme. */
 body[data-theme="glass"],
@@ -439,7 +407,7 @@ body.bakedGlass #layers .inputPicker.liquidMaterial {
   background-size: 100% 100%, 100% 100%, 1920px 1080px; background-repeat: no-repeat;
 }
 html.overlay body[data-theme="glass"]:not(.bakedGlass) #cc { background: linear-gradient(var(--glass-color), var(--glass-color)), var(--liquid-plain) !important; }
-/* Over the TV submenu or another full screen the wallpaper is not behind the drawer: the plain glass material instead. */
+/* Over a full screen the wallpaper is not behind the drawer: the plain glass material instead. */
 body.ccOver[data-theme="glass"] #cc { background: linear-gradient(var(--glass-color), var(--glass-color)), var(--liquid-plain) !important; }
 /* Fullscreen screens (settings, recents) lie on the blurred wallpaper under a neutral scrim. */
 body[data-theme="glass"] #layers > .full:not(.streamSurface):not(.cinemaMode):not(.plexPlayer),
@@ -511,7 +479,7 @@ body[data-theme="glass"] .pSettings { border-radius: 28px; }
 
 /* ============================================================ Liquid Glass tint (2.4.1, Launcher settings > Appearance)
    An optional colour laid over every glass surface: the dock, tabs, Quick Settings, panels, dialogs, settings, the input
-   picker, notes, menus and the TV submenu's Liquid Glass theme. None (the default) keeps the neutral glass. The same
+   picker, notes and menus. None (the default) keeps the neutral glass. The same
    colours tint Glass TV settings (tv/tv-settings-glass.js TINTS). */
 body { --glass-color: rgba(0, 0, 0, 0); --tint-a: .22; }
 body[data-glass-strength="light"] { --tint-a: .12; }
@@ -524,7 +492,7 @@ body[data-glass-tint="orange"] { --glass-color: rgba(255, 150, 50, var(--tint-a)
 body[data-glass-tint="gold"] { --glass-color: rgba(255, 205, 60, var(--tint-a)); }
 body[data-glass-tint="green"] { --glass-color: rgba(70, 210, 120, var(--tint-a)); }
 body[data-glass-tint="teal"] { --glass-color: rgba(40, 200, 210, var(--tint-a)); }
-/* Over the TV submenu, a player or another full screen the wallpaper is not what lies behind, so a panel there (the
+/* Over a full screen the wallpaper is not what lies behind, so a panel there (the
    input picker opened with the Input button, a menu) is the plain glass material instead of the wallpaper glass. */
 body.bakedGlass[data-theme="glass"] #layers > .full:not(.settings) ~ .panel:not(.streamSurface),
 body.bakedGlass #layers > .full:not(.settings) ~ .inputPicker.liquidMaterial,

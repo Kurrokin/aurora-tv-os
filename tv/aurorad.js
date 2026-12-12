@@ -65,6 +65,7 @@ function writeJSON(file, obj) {
 const cfg = Object.assign({}, DEFAULTS, readJSON(CFG_FILE, {}));
 const independentHome = fs.existsSync(path.join(BASE, 'home-independent'));
 const LIVE_TV = 'com.webos.app.livetv';
+const WATCHED_26 = 'cx.watched.webos';     // Watched 26, what the TV tab opens by default (2.5.5; not Aurora's app)
 const liveTvDisabled = cfg.blockLiveTv !== false;
 if (liveTvDisabled) cfg.hiddenApps = (Array.isArray(cfg.hiddenApps) ? cfg.hiddenApps : []).concat(LIVE_TV);
 if (independentHome) cfg.launcherId = 'com.aurora.launcher';
@@ -126,18 +127,19 @@ function swapFreeMB() {
    after the TV tab had been switched to "Browser", the LG browser on watched.cx held about 950 MB (two chrome processes,
    417 MB of it graphics memory), swap was full, and this kernel has vm.panic_on_oom=1: running out of memory restarts the
    whole TV instead of ending one app. The guards (2.5.2):
-   - every watched.cx page Aurora opens (the TV tab in Browser mode, "Play on watched.cx", "Watch on watched.cx") starts in
+   - every watched.cx page Aurora opens (the TV tab set to Browser) starts in
      a fresh browser, after the heavy apps in the background are closed to make room (openSiteTrip), and the browser is
      closed once the viewer is back in Aurora or another app (siteTripForeground);
    - when memory runs short (under 150 MB available, or under 250 MB with under 64 MB of swap left), heavy apps that are
-     not in front are closed: the browser, the PC player, and LG's preloaded streaming apps (they start again on demand);
+     not in front are closed: the browser, the PC player, LG's preloaded streaming apps and, last, Watched 26 (they
+     start again on demand);
    - last resort, only for the browser in front: when memory is about to run out (under 90 MB available, or under 180 MB
      with under 32 MB of swap left) the browser is closed and Aurora opens with a note. Without that the kernel would
      restart the TV a moment later anyway. No other app in front is ever closed.
    Memory is read every 2 s (/proc/meminfo); each step is logged. */
 const BROWSER = 'com.webos.app.browser';
 const HEAVY_BACKGROUND = [BROWSER, 'com.aurora.pcplayer', 'netflix', 'amazon', 'com.disney.disneyplus-prod',
-  'com.apple.appletv', 'youtube.leanback.v4', 'airplay'];
+  'com.apple.appletv', 'youtube.leanback.v4', 'airplay', WATCHED_26];   // Watched 26 last: kept in memory, it reopens at once
 let siteTrip = null, memoryGuardAt = -Infinity, memoryBusy = false;
 async function closeApp(id, why) {
   const r = await luna('luna://com.webos.applicationManager/closeByAppId', { id }, 4000);
@@ -164,7 +166,7 @@ function siteTripForeground(previous, current) {
   if (current === BROWSER) { siteTrip.arrived = true; return; }
   if (!siteTrip.arrived || previous !== BROWSER || current === CC_APP) return;
   siteTrip = null;
-  // the viewer is back (Home to the TV submenu, or another app): the page and its video go, with their memory
+  // the viewer is back (in Aurora or another app): the page and its video go, with their memory
   setTimeout(() => { if (actualForeground !== BROWSER) closeApp(BROWSER, 'back from watched.cx').catch(() => {}); }, 3000);
 }
 async function memoryGuard() {
@@ -226,9 +228,9 @@ const SETTINGS_FILE = path.join(BASE, 'settings.json');
 const RUDY_FILE = path.join(BASE, 'rudy-theme.json');
 const SETTING_TYPES = { theme: 'string', intro: 'boolean', notifications: 'boolean', dnd: 'boolean', profiles: 'object', activeProfile: 'string',
   fwSpeed: 'string', ccOrder: 'object', weather: 'object', idleSeconds: 'number', pausedIdleSeconds: 'number', blueHold: 'boolean', ccShown: 'object', ccApps: 'object', profilesOff: 'boolean',
-  plexLibs: 'object', tvLaunchMode: 'string', tvAppId: 'string', plexPlayer: 'string', pcTheme: 'string', pcAppearance: 'string',
+  plexLibs: 'object', plexPlayer: 'string', pcTheme: 'string', pcAppearance: 'string', tvTab: 'string',
   headerHidden: 'object', ccGridShown: 'object', ccGridWidths: 'object', hiddenLauncherApps: 'object', settingsOrder: 'object',
-  overallTheme: 'string', inputPickerTheme: 'string', inputPickerSize: 'string', streamingTheme: 'string',
+  overallTheme: 'string', inputPickerTheme: 'string', inputPickerSize: 'string',
   ccFeatureButtonsManaged: 'boolean', ccPixelButtonsManaged: 'boolean', picturePresets: 'object',
   clockZone: 'string', clockTemp: 'boolean', ccClockZone: 'string', ccTemp: 'boolean', glassTvSettings: 'boolean',
   ccGlassButtonManaged: 'boolean', startOnLauncher: 'boolean', glassTint: 'string', glassTintStrength: 'string',
@@ -245,11 +247,17 @@ function idleSecs() {
   return typeof s === 'number' && s >= 0 && s <= 7200 ? s : cfg.idleSeconds;
 }
 const settings = readObject(SETTINGS_FILE);
+// The TV header's old modes (TV submenu, installed app, PlxNative, Live TV) and the TV submenu's theme were removed (2.5.5);
+// the TV header is now tvTab: watched (Watched 26, the default), browser (watched.cx) or livetv. Saved with the next
+// settings change. GET /settings always names it (settingsResponse): the launcher keeps a stored copy of its settings with
+// the defaults filled in, and copies from before 2.5.5 hold tvTab "browser", the old default.
+const RETIRED_SETTINGS = ['tvLaunchMode', 'tvAppId', 'streamingTheme'];
+RETIRED_SETTINGS.forEach(k => { delete settings[k]; });
 const savedRudy = readJSON(RUDY_FILE, null);
 const rudyTheme = ['aurora', 'glass'].includes(savedRudy?.appearance?.overallTheme) &&
   /^\d{8}-rudy$/.test(savedRudy?.wallpaper?.id || '') ? savedRudy : null;
 function settingsResponse() {
-  const result = { ...settings, blockLiveTv: liveTvDisabled };
+  const result = { ...settings, tvTab: settings.tvTab || 'watched', blockLiveTv: liveTvDisabled };
   if (rudyTheme) result.rudyBase = rudyTheme.appearance.overallTheme;
   return result;
 }
@@ -257,18 +265,12 @@ function saveSettings(change) {
   Object.keys(SETTING_TYPES).forEach(function (k) {
     if (typeof change[k] === SETTING_TYPES[k] && change[k] !== null) settings[k] = change[k];
   });
-  if (!['app', 'browser', 'watched', 'aurora-play', 'plxnative', 'livetv'].includes(settings.tvLaunchMode)) delete settings.tvLaunchMode;
-  if (liveTvDisabled && (settings.tvLaunchMode === 'livetv' || settings.tvAppId === LIVE_TV)) {
-    if (settings.tvLaunchMode === 'livetv' || settings.tvLaunchMode === 'app') settings.tvLaunchMode = 'watched';
-    if (settings.tvAppId === LIVE_TV) delete settings.tvAppId;
-  }
-  if (settings.tvAppId && !/^[\w.-]{1,180}$/.test(settings.tvAppId)) delete settings.tvAppId;
   if (!['auto', 'aurora-play', 'aurora', 'plxnative'].includes(settings.plexPlayer)) delete settings.plexPlayer;
   if (!PC_THEMES.includes(settings.pcTheme)) delete settings.pcTheme;
   if (!['native', 'previous'].includes(settings.pcAppearance)) delete settings.pcAppearance;
+  if (!['watched', 'browser', 'livetv'].includes(settings.tvTab)) delete settings.tvTab;
   if (!['aurora', 'glass'].includes(settings.overallTheme) && !(rudyTheme && settings.overallTheme === 'rudy'))
     delete settings.overallTheme;
-  if (!['overall', 'aurora', 'glass', 'cinema'].includes(settings.streamingTheme)) delete settings.streamingTheme;
   if (!['overall', 'regular', 'aurora', 'glass'].includes(settings.inputPickerTheme)) delete settings.inputPickerTheme;
   if (!['small', 'medium', 'large'].includes(settings.inputPickerSize)) delete settings.inputPickerSize;
   if (!Object.hasOwn(require('./tv-settings-glass').TINTS, settings.glassTint)) delete settings.glassTint;
@@ -550,6 +552,14 @@ function launch(id, params, timeout) {
   }
   const payload = { id, params };
   if (isLauncher(id)) payload.keepAlive = true;
+  // Watched 26 (the TV tab): no LG splash. On a cold start webOS drew its splash (the app's large icon) for about 1.5 s
+  // (/var/log/messages, 2026-12-12 15:53 UTC); Aurora's page shows Watched 26's own start screen instead
+  // (app/main.js openWatched26). If this firmware ever refuses the flags, the launch is sent again without them.
+  if (id === WATCHED_26) {
+    return luna('luna://com.webos.applicationManager/launch', Object.assign({ noSplash: true, spinner: false }, payload), timeout)
+      .then(r => r.returnValue === false && !/timed? ?out/i.test(r.errorText || '')
+        ? luna('luna://com.webos.applicationManager/launch', payload, timeout) : r);
+  }
   return luna('luna://com.webos.applicationManager/launch', payload, timeout);
 }
 const CC_APP = 'com.aurora.cc';        // the control center, inputs, recents and fireworks overlay (build.sh)
@@ -969,10 +979,13 @@ function readHookLog() {
 }
 setInterval(readHookLog, 100);
 
-// Recently opened apps (for the launcher's app switcher)
-let recent = Array.isArray(state.recent) ? state.recent : [];
+// Recently opened apps (for the launcher's app switcher). LG Input Hook comes in front only when Aurora restarts its
+// service (init.d/aurora --inputhook); it is hidden from Aurora's app lists (main.js HELPER_APPS), so not a recent app.
+const NOT_RECENT = ['org.webosbrew.inputhook'];
+let recent = (Array.isArray(state.recent) ? state.recent : []).filter(id => !NOT_RECENT.includes(id));
 function noteRecent(id) {
-  if (!id || recent[0] === id || isLauncher(id) || id === cfg.launcherId || /screensaver|com\.webos\.app\.home$/.test(id)) return;
+  if (!id || recent[0] === id || isLauncher(id) || id === cfg.launcherId || NOT_RECENT.includes(id) ||
+      /screensaver|com\.webos\.app\.home$/.test(id)) return;
   recent = [id].concat(recent.filter(function (x) { return x !== id; })).slice(0, 10);
   state.recent = recent; saveState();
 }
@@ -1334,10 +1347,7 @@ async function uninstallApp(id) {
       const dock = readJSON(DOCK_FILE, null);
       if (Array.isArray(dock)) writeJSON(DOCK_FILE, dock.filter(function (item) { return item !== id; }));
       if (Array.isArray(settings.ccApps)) saveSettings({ ccApps: settings.ccApps.filter(function (item) { return item !== id; }) });
-      if (id === settings.tvAppId) saveSettings(settings.tvLaunchMode === 'app' ?
-        { tvLaunchMode: 'browser', tvAppId: '' } : { tvAppId: '' });
       const plexMode = { 'com.aurora.play': 'aurora-play', 'com.beb.plxnative': 'plxnative' }[id];
-      if (plexMode && settings.tvLaunchMode === plexMode) saveSettings({ tvLaunchMode: 'watched' });
       if (plexMode && settings.plexPlayer === plexMode) saveSettings({ plexPlayer: 'auto' });
       recent = recent.filter(function (item) { return item !== id; }); state.recent = recent; saveState();
       log('uninstalled app', id);
@@ -1542,9 +1552,6 @@ function get(url, asBuffer, redirects, headers) {
   });
 }
 const media = require('./media')({ base: BASE, get: get, region: cfg.tmdbRegion, apiBase: process.env.AURORA_TMDB_API });
-const watched = require('./watched')(BASE);
-const watchedMedia = require('./watched-media')();
-const watchedLibrary = require('./watched-library')(BASE);
 // Remote buttons and bug reports (2.5.3): tv/remote.js, tv/report.js
 let remoteButtons = null, reports = null;
 try { remoteButtons = require('./remote')({ base: BASE, log, settings, saveSettings }); }
@@ -1963,24 +1970,6 @@ const server = http.createServer(async function (req, res) {
     }
     if (u.pathname === '/volume') return send(res, 200, await getVolume());
     if (u.pathname === '/wifi') return send(res, 200, { networks: await listNetworks() });
-    if (u.pathname.startsWith('/watched-media/')) return await watchedMedia.serve(req, res, u.pathname);
-    // Watchlist and resume positions for the TV submenu (the launcher's TV tab and the Watched app share them).
-    if (u.pathname === '/watched-library' && req.method === 'POST') {
-      const body = await readBody(req);
-      if (!body) return send(res, 400, { error: 'expected a library' });
-      return send(res, 200, watchedLibrary.write(body));
-    }
-    if (u.pathname === '/watched-library') return send(res, 200, watchedLibrary.read());
-    if (u.pathname.startsWith('/watched/') && req.method === 'POST') {
-      const body = await readBody(req);
-      if (!authorizedApp(body)) return send(res, 403, { error: 'Launcher authorization required' });
-      const action = u.pathname.slice('/watched/'.length);
-      const out = await watched(action, body);
-      if (action === 'play' && out[1].variants) {
-        await watchedMedia.attach(out[1].variants, 'http://127.0.0.1:' + cfg.port);
-      }
-      return send(res, out[0], out[1]);
-    }
     if (u.pathname.indexOf('/media/') === 0) {
       const out = await media(u.pathname, Object.fromEntries(u.searchParams));
       return send(res, out[0], out[1]);

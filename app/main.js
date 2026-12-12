@@ -103,6 +103,7 @@
   }
   var SELF = 'com.aurora.launcher';
   var PLEX_APP = 'com.aurora.pcplayer';
+  var WATCHED_APP = 'cx.watched.webos';          // Watched 26, the TV tab's app (not Aurora's; see openTv)
   function mapApp(a) {
     var ic = a.extraLargeIcon || a.largeIcon || a.icon || '';
     if (ic && ic.charAt(0) !== '/' && a.folderPath) ic = a.folderPath + '/' + ic;
@@ -840,12 +841,6 @@
   // resolves true when webOS accepted the launch
   function tryLaunch(id, params, returnToPc) {
     if (!appAllowed(id)) return Promise.resolve(false);
-    if (id === 'com.aurora.watched' && window.Aurora && window.Aurora.cfg) {
-      var appearance = window.Aurora.cfg;
-      params = Object.assign({ streamingTheme: appearance.streamingTheme,
-        overallTheme: appearance.overallTheme, rudyBase: appearance.rudyBase, theme: appearance.theme,
-        glassTint: appearance.glassTint, glassTintStrength: appearance.glassTintStrength }, params || {});
-    }
     // A PC player launch without a title names itself, so the TV cannot replay the last title's Play link
     // (aurorad's launch() does the same for requests that go through it).
     if (id === PLEX_APP && !(params && params.plex)) {
@@ -950,40 +945,70 @@
       document.head.appendChild(node);
     });
   }
-  var openingWatched = false, watchedAssets = null, watchedReady = false;
-  function prepareWatched() {
-    if (watchedReady) return Promise.resolve();
-    if (watchedAssets) return watchedAssets;
-    watchedAssets = Promise.all(['streaming.css', 'captions.js', 'streaming-motion.js', 'watched-player.js', 'tv-submenu.js'].map(loadAsset)).then(function () {
-      watchedReady = true;
-    }).then(function () { watchedAssets = null; }, function (error) { watchedAssets = null; throw error; });
-    return watchedAssets;
+  // The TV header (Launcher settings > TV & streaming > TV tab, tvTab): Watched 26 (the default since 2.5.5, the owner's
+  // new TV submenu), watched.cx in the TV's web browser (aurorad openSiteTrip) or the TV's own Live TV app. Aurora's own
+  // TV submenu, its player and the Watched app were removed earlier on 2026-12-12 (the owner's request).
+  var openingTv = false;
+  function tvTabChoice() {
+    var t = window.Aurora && window.Aurora.cfg && window.Aurora.cfg.tvTab;
+    return t === 'browser' || t === 'livetv' ? t : 'watched';
   }
-  function openWatchedPage() {
-    return prepareWatched().then(function () { hook('watched'); }).catch(function () { toast('Could not open Aurora Streaming'); });
-  }
-  function openWatched() {
-    if (openingWatched) return;
-    var cfg = window.Aurora && window.Aurora.cfg;
-    if (cfg && cfg.tvLaunchMode === 'watched') return openWatchedPage();
-    if (cfg && (cfg.tvLaunchMode === 'plxnative' || cfg.tvLaunchMode === 'aurora-play')) return tryLaunch('com.beb.plxnative');
-    if (cfg && cfg.tvLaunchMode === 'livetv') {
-      return appAllowed('com.webos.app.livetv') ? launchFirst(['com.webos.app.livetv'], 'Live TV') : openWatchedPage();
-    }
-    if (cfg && cfg.tvLaunchMode === 'app' && !appAllowed(cfg.tvAppId)) return openWatchedPage();
-    var appMode = cfg && cfg.tvLaunchMode === 'app';
-    var id = appMode ? cfg.tvAppId : 'com.webos.app.browser';
-    if (!id || (appMode && !S.apps[id])) {
-      toast('Choose an installed app in Aurora settings → TV & streaming');
-      return;
-    }
-    openingWatched = true;
+  function openTv() {
+    if (openingTv) return;
+    var mode = tvTabChoice();
+    // Watched 26 is not on this TV (the app list says so): the browser, as before 2.5.5
+    if (mode === 'watched' && S.known.length && !S.apps[WATCHED_APP]) mode = 'browser';
+    var live = mode === 'livetv';
+    // blockLiveTv (config.json) blocks Live TV in the system: say so instead of a launch that cannot work
+    if (live && !appAllowed('com.webos.app.livetv')) { toast('Live TV is blocked on this TV'); return; }
+    openingTv = true;
     function launched(ok) {
-      openingWatched = false;
-      if (!ok) toast(appMode ? 'Could not open ' + titleOf(id) : 'Could not open Watched in the web browser');
+      openingTv = false;
+      if (!ok) toast(mode === 'watched' ? 'Could not open Watched 26' : live ? 'Could not open Live TV' : 'Could not open Watched in the web browser');
     }
-    tryLaunch(id, appMode ? undefined : { target: 'https://watched.cx/tvui' })
+    (mode === 'watched' ? openWatched26() : live ? tryLaunch('com.webos.app.livetv') :
+      tryLaunch('com.webos.app.browser', { target: 'https://watched.cx/tvui' }))
       .then(launched, function () { launched(false); });
+  }
+  /* Watched 26 from the TV tab (2.5.5, the owner: "make the transition smooth and fast"). Aurora fades in 0.14 s to
+   * Watched 26's own start screen (its background and its spinner, in the same place) and webOS opens the app without
+   * LG's splash (aurorad launch(): noSplash). A cold start then reads as one screen until Watched 26's page is drawn; a
+   * Watched 26 still in memory (BACK at its top level leaves it there) is in front about 0.1 s after the launch. The
+   * launch leaves 60 ms into the fade, so even that one finds the curtain dark. The curtain stays while Aurora is hidden
+   * and fades out in 0.2 s when Aurora comes back (the visibilitychange handler), so the way back is a fade as well.
+   * While it is up in Aurora, keys wait and BACK lifts it; 8 s after an accepted launch with Aurora still in front it
+   * lifts by itself. */
+  var tvCurtainT = 0, tvCurtainGoneT = 0;
+  function tvCurtainUp() { var c = $('tvCurtain'); return !!c && c.classList.contains('on'); }
+  function openWatched26() {
+    var c = $('tvCurtain');
+    if (!c) {
+      c = document.createElement('div'); c.id = 'tvCurtain';
+      c.appendChild(document.createElement('i'));
+      document.body.appendChild(c);
+    }
+    clearTimeout(tvCurtainT); clearTimeout(tvCurtainGoneT);
+    c.classList.remove('gone');
+    void c.offsetWidth;                        // the fade starts from the drawn, clear curtain
+    c.classList.add('on');
+    return new Promise(function (resolve) {
+      setTimeout(function () {
+        tryLaunch(WATCHED_APP).then(function (ok) {
+          if (!ok) liftTvCurtain(true);
+          else tvCurtainT = setTimeout(function () { if (!document.hidden) liftTvCurtain(); }, 8000);
+          resolve(ok);
+        }, function () { liftTvCurtain(true); resolve(false); });
+      }, 60);
+    });
+  }
+  function liftTvCurtain(instant) {
+    clearTimeout(tvCurtainT);
+    var c = $('tvCurtain'); if (!c || !c.classList.contains('on')) return;
+    if (instant) c.style.transition = 'none';
+    c.classList.remove('on');
+    if (instant) { void c.offsetWidth; c.style.transition = ''; }
+    clearTimeout(tvCurtainGoneT);
+    tvCurtainGoneT = setTimeout(function () { if (!c.classList.contains('on')) c.classList.add('gone'); }, instant ? 0 : 260);
   }
   function pulse(el) {
     var face = el && el.querySelector('.face');
@@ -1153,7 +1178,7 @@
   function leave(L) {
     var node = L.el;
     if (OVERLAY || L.instant || stillMotion.matches || document.hidden || node.classList.contains('pre') ||
-        !node.matches('.panel, .backdrop, .settings, .tvShell, .recentsGlass, .recentsClassic, .shelf')) return node.remove();
+        !node.matches('.panel, .backdrop, .settings, .recentsGlass, .recentsClassic, .shelf')) return node.remove();
     node.classList.add('leaving');
     node.leaveTimer = setTimeout(function () { node.leaveTimer = 0; node.classList.remove('leaving'); node.remove(); }, 180);
   }
@@ -1712,9 +1737,9 @@
     hook('confirmUninstall', title, function () {
       toast('Uninstalling ' + title + '…');
       api('/apps/uninstall', { id: id, localKey: window.auroraLocalKey }, 40000).then(function () {
-        indexApps(S.all.filter(function (app) { return app.id !== id; }));
+        indexApps(S.known.filter(function (app) { return app.id !== id; }));
         S.dock = S.dock.filter(function (appId) { return appId !== id; });
-        store('apps', S.all); store('dock', S.dock);
+        store('apps', S.known); store('dock', S.dock);
         hook('appUninstalled', id);
         redrawApps();
         toast(title + ' uninstalled');
@@ -1913,6 +1938,11 @@
       dismissFireworks();
       return;
     }
+    if (tvCurtainUp()) {               // Watched 26 is opening (openWatched26): keys wait, BACK lifts the curtain
+      e.preventDefault();
+      if (k === K.BACK || k === K.ESC) liftTvCurtain();
+      return;
+    }
     var L = topLayer();
     if (L && L.onMedia && L.onMedia(k, e)) { e.preventDefault(); return; }
     var typing = !!(L && L.onChar);    // a screen with a keyboard: letters and Backspace belong to it
@@ -2095,10 +2125,16 @@
       });
   }
   var drawnApps = '', drawnDock = '';
+  // Apps Aurora uses behind the scenes (the owner, 2026-12-12): the PC player (the PC tab plays films in it), LG Input
+  // Hook (carries the remote's buttons to Aurora) and Watched 26 (the TV tab opens it). Never listed (Apps, app pickers,
+  // Hidden apps), but still known by S.apps so recent apps and messages show their names and icons. S.known is the full
+  // list, kept for the cache.
+  var HELPER_APPS = [PLEX_APP, 'org.webosbrew.inputhook', WATCHED_APP];
   function indexApps(list) {
-    S.all = Array.isArray(list) ? list.filter(function (app) { return app && typeof app.id === 'string' && appAllowed(app.id); }) : [];
+    S.known = Array.isArray(list) ? list.filter(function (app) { return app && typeof app.id === 'string' && appAllowed(app.id); }) : [];
     S.apps = Object.create(null);
-    S.all.forEach(function (a) { S.apps[a.id] = a; });
+    S.known.forEach(function (a) { S.apps[a.id] = a; });
+    S.all = S.known.filter(function (a) { return HELPER_APPS.indexOf(a.id) < 0; });
   }
   function redrawApps() {
     var sig = JSON.stringify(S.all), dock = JSON.stringify(S.dock);
@@ -2128,7 +2164,7 @@
       indexApps(r[0].apps || []);
       // keep dock entries for installed apps only
       S.dock = (Array.isArray(r[1].dock) ? r[1].dock : []).filter(function (id) { return S.apps[id]; });
-      if (JSON.stringify(S.all) !== drawnApps) store('apps', S.all);
+      if (JSON.stringify(S.all) !== drawnApps) store('apps', S.known);
       if (JSON.stringify(S.dock) !== JSON.stringify(load('dock', []))) store('dock', S.dock);
       hook('apps', S.all);
       if (r[2] && r[2].weather) { weatherCfg = r[2].weather; store('weatherCfg', weatherCfg); }
@@ -2241,28 +2277,8 @@
     // the Home button, and anything else that opens Aurora: its Home tab (not webOS's own long-BACK relaunch, see above)
     // aurorad closed the web browser just before the TV ran out of memory (tv/aurorad.js memoryGuard, 2.5.2)
     if (p.memoryNote) toast('The web browser was closed: the TV was about to run out of memory.');
-    // Home from the browser the TV submenu opened (watched.cx): back to the TV submenu, see backFromSite
-    if (backFromSite() || Date.now() - siteReturnAt < 1500) return;
     if (p.home) return goHome();
     if (relaunch && !guarded()) goHome();
-  }
-  /* The TV submenu's "Play on watched.cx" opens the title in the TV's browser, where watched.cx may first show its
-   * "Verify you are human" check (Cloudflare). Aurora never answers that check: the viewer does, on the page. When Aurora
-   * comes back (BACK out of the browser, or the Home button while the browser is in front, within 30 minutes), the TV
-   * submenu and its player are still there and the player asks Aurora's servers again (watched-player.js). Otherwise,
-   * coming back to Aurora closes its screens as before. */
-  var siteTrip = 0, siteReturnAt = 0;
-  function backFromSite() {
-    if (!siteTrip) return false;
-    var pending = Date.now() - siteTrip < 30 * 60000 && S.layers.length > 0;
-    siteTrip = 0;
-    if (!pending) return false;
-    siteReturnAt = paramsAt = Date.now();
-    closeMenu(); if (S.cc) closeCC();
-    var L = topLayer();
-    if (L && (!S.focus || !S.focus.isConnected || !L.el.contains(S.focus))) setFocus(L.el.querySelector('.f'));
-    hook('siteReturn');
-    return true;
   }
   document.addEventListener('webOSRelaunch', function (e) {
     var d = e && e.detail;
@@ -2284,11 +2300,15 @@
     shownAt = Date.now();
     tick();
     if (OVERLAY) return;
+    // back from Watched 26 (or wherever the viewer went from there): the dark curtain shows first, then fades out
+    if (tvCurtainUp()) requestAnimationFrame(function () { requestAnimationFrame(function () {
+      if (!document.hidden) liftTvCurtain();
+    }); });
     // The HDMI dots on Home are read at once when Aurora comes back (the TV answers in about 20 ms), not after the
     // slide-in delay or the next poll.
     loadInputs();
     playbackActivity();
-    if (!backFromSite() && S.mode !== 'fireworks' && Date.now() - paramsAt > 1500 && !guarded()) closeOverlays();
+    if (S.mode !== 'fireworks' && Date.now() - paramsAt > 1500 && !guarded()) closeOverlays();
     // after the page and whatever opened it (recent apps, control center) have finished sliding in: rebuilding the dock
     // or decoding a wallpaper during the animation is what made it stutter
     visT = setTimeout(function () {
@@ -2302,7 +2322,7 @@
   /* ------------------------------------------------------------ boot */
   all('[data-icon]').forEach(function (el) { el.innerHTML = UI[el.dataset.icon] || ''; });
   $('pcTab').run = openPlex;
-  $('tvTab').run = openWatched;
+  $('tvTab').run = openTv;
   $('qsBtn').innerHTML = UI.sliders;
   indexApps(load('apps', []));
   paintTemperature();
@@ -2359,8 +2379,7 @@
     }, 1600);
   }
   // The PC header opens the PC player, so its themed catalog (and the Plex reads behind it) is prepared only when the
-  // previous PC appearance is chosen. The TV header is ready once its scripts load; Watched's Home is read behind it
-  // into the TV submenu's copy (tv-submenu.js prefetch), so a slow Watched never keeps the header disabled.
+  // previous PC appearance is chosen.
   // (The saved settings are read by features.js, which runs after this file: decide once every script has run.)
   document.addEventListener('DOMContentLoaded', function () {
     if (prefersThemedPc()) deferredHeader('pcTab', function () {
@@ -2369,12 +2388,6 @@
           if (status.linked) return api('/plex/sections', undefined, 12000);
         }).catch(function () { /* PC player can still offer its own sign-in or retry. */ });
       });
-    });
-  });
-  deferredHeader('tvTab', function () {
-    return prepareWatched().then(function () {
-      var cfg = window.Aurora && window.Aurora.cfg;
-      if ((!cfg || cfg.tvLaunchMode === 'watched') && window.Aurora.tvPrefetch) window.Aurora.tvPrefetch();
     });
   });
   setTimeout(function () {
@@ -2395,14 +2408,6 @@
     API: API, S: S, K: K, SVG: SVG, UI: UI, KIND_ICONS: KIND_ICONS, ICONS: ICONS, hooks: HOOKS, overlay: OVERLAY, endOverlay: endOverlay,
     openPlex: openPlex, openNativePlex: openNativePlex,
     openPcSettings: function () { return openNativePlex({ aurora: { settings: true } }); },
-    // A title in Watched's own player, in the TV's web browser (the TV submenu's fallback, app/watched-player.js).
-    openSite: function (url) {
-      if (!/^https:\/\/watched\.cx\/(?:tv|movie)\/\d+(?:\?s=\d+&e=\d+)?$/.test(url || '')) return;
-      siteTrip = Date.now();                // set first: Aurora is hidden as soon as the browser comes in front
-      tryLaunch('com.webos.app.browser', { target: url }).then(function (ok) {
-        if (!ok) { siteTrip = 0; toast('Could not open the web browser'); }
-      });
-    },
     MODES: PICTURE_MODES, MODE_NAMES: MODE_NAMES, RANGE_NAMES: RANGE_NAMES, picturePresets: picturePresets,
     allPicturePresets: allPicturePresets, selectPicturePreset: selectPicturePreset,
     currentPicturePreset: currentPicturePreset,
@@ -2443,7 +2448,7 @@
     ['search', 'cinema'].forEach(function (n) { ACTIONS[n] = toLauncher({ open: n }); });
     window.Aurora.loadOverlayApps = function () {
       return api('/apps').then(function (r) {
-        indexApps(r.apps || []); store('apps', S.all);
+        indexApps(r.apps || []); store('apps', S.known);
       }).catch(function () {});
     };
     window.Aurora.tryLaunch = tryLaunch = function (id, params) {

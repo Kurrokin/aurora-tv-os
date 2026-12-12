@@ -26,6 +26,8 @@ The private GitHub updater is implemented; its TV credential setup is deferred a
 
 Aurora **2.5.5** (2026-12-12) redesigns every Launcher settings page in four designs to choose from in Appearance > **Settings pages**: **Split view** (the default), **Tiles**, **Sidebar** and **Classic** (the look before). The Remote buttons picture follows the owner's own remote, and the PC player shows **Next episode** for the Torrents episodes Aurora groups from file names. Details: [docs/verification/2.5.5.md](docs/verification/2.5.5.md).
 
+Aurora **2.5.5** also removes the TV submenu and the Watched app (2026-12-12, the owner's request), then puts Watched 26 (`cx.watched.webos`, an installed web app that is not Aurora's) in the TV tab as its default, with Browser (watched.cx) and Live TV (blocked on the C4) as choices. Details: [docs/verification/2.5.5.md](docs/verification/2.5.5.md).
+
 Aurora **2.5.4** (2026-12-11) stops the PC player's black screen after a film ends (Aurora opens its PC submenu), keeps the screensaver's paused wait when the pointer moves, and adds **After a title is paused** to the screensaver settings. Launcher settings get one **Power** entry (Restart and Turn off), hold-to-move categories, **Show all presets** for picture modes, and a picture of the remote for Remote buttons, where each button can be remapped. SSH diagnostics persist in `logs/aurorad.log`. Details: [docs/verification/2.5.4.md](docs/verification/2.5.4.md).
 
 Aurora **2.5.2** (2026-12-09) stops the TV running out of memory from the watched.cx browser (a memory guard and trips that close
@@ -129,9 +131,9 @@ To run it by hand: `sh /var/lib/webosbrew/init.d/aurora --inputhook` over SSH. I
 App switches, input changes and TV wake restart the countdown. Change the delay in **Aurora settings → Screensaver → Screensaver
 starts after** or in the Fireworks panel. Automatic fireworks skip HDMI and other live inputs. In other apps, the TV
 requires explicit idle playback state and confirms the foreground before the saver appears. Remote activity dismisses
-the overlay. The saver keeps the screen you are on: the TV submenu, the PC submenu and a title stay in place under it (2.5.1). **Screen off** blanks the panel once, and Home restores the picture if the TV still reports Screen Off.
+the overlay. The saver keeps the screen you are on: the PC submenu and a title stay in place under it (2.5.1). **Screen off** blanks the panel once, and Home restores the picture if the TV still reports Screen Off.
 **Paused media (2.5.2).** When the app in front has paused its media and nothing plays, the saver starts **15 seconds** after the last key
-press, in every app (the TV submenu's player, the PC player, YouTube). `pausedIdleSeconds` in `settings.json` or `tv/config.json` sets
+press, in every app (the PC player, YouTube). `pausedIdleSeconds` in `settings.json` or `tv/config.json` sets
 it; 0 turns it off.
 **After a title is paused (2.5.4).** Aurora settings > Screensaver has **After a title is paused**: 15 s, 30 s, 1, 2, 5 or 10 min, or the same as **Screensaver starts after**. Pointer motion from a held Magic Remote no longer restarts that wait; button presses do. BACK while the saver lies over an app only ends the saver; the saver closes whatever is in front.
 Choose **0 fireworks · black screen** in the Fireworks panel for a static black screen. The default shows one firework at a time.
@@ -158,10 +160,10 @@ LG's own clock screensaver is switched off by aurorad
 ### Themes
 Open **Aurora settings → Appearance → Overall theme** to choose **Aurora** or **Liquid Glass**. Aurora keeps the existing appearance
 and offers Classic and Glass Home layouts. Liquid Glass applies across Aurora Home, Quick Settings, settings categories,
-pickers, dialogs, Recents, the PC interface and Watched’s catalog and player.
+pickers, dialogs, Recents, and the PC interface.
 Hold OK on **Aurora** or **Liquid Glass** in **Overall theme** to restore that theme’s default appearance. The reset covers
 Home layout and the input picker’s theme and size. Hold OK on one of those setting rows to reset it individually.
-On the TV with the saved **Rudy** preset, choose **Rudy** to recall its Home, PC and streaming appearance, shortcut layout, and
+On the TV with the saved **Rudy** preset, choose **Rudy** to recall its Home and PC appearance, shortcut layout, and
 wallpaper. Hold OK on **Rudy** to copy the Aurora or Liquid Glass style into the preset.
 
 ### Basics
@@ -169,6 +171,9 @@ wallpaper. Hold OK on **Rudy** to copy the Aurora or Liquid Glass style into the
 * **Hold OK** (or hold the pointer click) opens a menu. In the dock: Open, Move, Remove, Add apps…
 * In **Apps**, hold OK to hide a tile or select **Delete app** for an uninstallable app. The **Hidden apps** tile restores
   hidden entries. Deleting an app requires confirmation.
+  The PC player (`com.aurora.pcplayer`), LG Input Hook (`org.webosbrew.inputhook`) and Watched 26 (`cx.watched.webos`) have no tile in Apps, the Quick Settings app picker
+  or the app list, and never appear under Hidden apps (2.5.5). They stay installed; the PC player still opens from the PC tab, and its
+  name and icon still show in Recently opened. PlxNative stays installed and visible.
 * The first three HDMI shortcuts stay above the Home app bar. Their indicators are green for on or connected and idle,
   red for off or inactive, and absent when unplugged. Hold OK on a shortcut to change its icon.
 * The remote's **Input** button and **Quick Settings → Inputs** open the HDMI picker. It shows available ports, including a
@@ -186,7 +191,7 @@ Screen off and profiles are in the header. Press Screen off to turn off the pane
 **Launcher settings** opens in the overlay when Quick Settings is over another app or input.
 **Power (2.5.4).** Launcher settings > Power has **Restart the TV** and **Turn off the TV** in one entry. Hold OK on a category in Launcher settings to pick it up; ◀ ▶ ▲ ▼ or the pointer move it, OK saves, and BACK puts it back.
 **Settings pages (2.5.5).** Launcher settings > Appearance > **Settings pages** chooses how every settings page looks: **Split view** (the default: the category's icon and summary on the left, its settings in named groups on the right with a line on what each does), **Tiles** (a tile per setting), **Sidebar** (every category down the left; moving onto one shows it, ◀ goes back to it) or **Classic** (the single list from before 2.5.5). On / Off settings are switches in the new designs. The main Launcher settings list stays the same.
-Quick Settings also opens over the TV submenu and over a playing title (2.5.1). BACK or the Settings button closes only the drawer.
+Quick Settings opens over a playing title (2.5.1). BACK or the Settings button closes only the drawer.
 
 **Sleep** schedules a full TV shutdown. Open the picker and choose **Cancel sleep timer**, or hold OK on the Sleep
 tile and choose the same action from its menu. The picker also offers **Turn TV off now**. With a remote, press Right
@@ -234,8 +239,7 @@ the oldest eligible entries and their cached images, preserving favorites and th
 The timer runs on the TV independently of the launcher screen.
 
 ### Aurora settings
-Related settings are grouped in categories. In **Reorder categories**, press OK to pick up a category, move it with Up or Down,
-and press OK to save. **Home & header → Header tabs** shows or hides PC, TV, Apps and Wallpapers. **Restart the TV** remains last.
+Related settings are grouped in categories. Hold OK on a category to pick it up; move it with ◀ ▶ ▲ ▼ or the pointer, press OK to save, or BACK to put it back (2.5.4; the Reorder categories entry was removed). **Home & header → Header tabs** shows or hides PC, TV, Apps and Wallpapers. **Restart the TV** remains last.
 
 ### PC (Plex) tab
 Select **PC** in the header or in Quick Settings to open PlxNative. The native app provides Plex sign-in, libraries,
@@ -272,69 +276,11 @@ never leaves the film.
 
 **Empty screen after a film (2.5.4).** When the player quits and nothing is in front, Aurora opens its PC submenu after 1.2 s (Home after other titles). When an input is in front, Aurora waits up to 5 s for the player to quit, then opens the PC submenu.
 
-### Watched and the TV tab
+### TV tab
 
-Aurora blocks LG's Live TV app by default. To restore it, set `blockLiveTv` to `false` in `tv/config.json` and
-deploy. The installer preserves the app and its data.
-Open **Watched** from the apps list, or choose **Aurora settings → TV & streaming → TV tab → Installed app → Watched** to open it from the
-TV tab. Its IPK includes its own catalog service and player. Browse collections, search by title, or choose a season
-and episode. **OK** pauses or resumes, **Left** and **Right** seek ten seconds, and **Back** returns to your selection.
-Press **Green** to show or hide the playback bar. Click or drag on the timeline to jump to a position, or use **−10 s** and **+10 s**.
-With the timeline focused, Left and Right seek ten seconds. Press Down to focus the playback buttons, then use Left, Right and OK.
-Choose **Aurora settings → TV & streaming → Streaming theme** for **Aurora**, **Liquid Glass**, **Midnight Cinema** or
-**Match overall theme**. The selection applies to the TV tab in Aurora and the standalone Watched app. Move through the featured
-titles and poster rows with the remote. The catalog and player option lists hide their scrollbar while keeping wheel and D-pad navigation.
-Wheel input eases to its destination, and Up and Down move between poster rows. In a shelf, pressing Right past the last poster
-focuses **View all**. The layout respects the system’s reduced-motion preference.
-The webOS port supports on-demand movies and series. Account sync and live TV are outside this release.
+The TV tab opens **Watched 26** (`cx.watched.webos`, LG's installed web app, not Aurora's) by default. Aurora shows a short start screen (the same black screen and red spinner as Watched 26) while it opens, and returns to Aurora's view when you go back to Aurora. **Launcher settings > TV & streaming > TV tab** can choose **Browser** (watched.cx, `https://watched.cx/tvui`, in LG's web browser, using the browser's saved session) or **Live TV** (LG's own `com.webos.app.livetv`). On the C4 Live TV is blocked (`blockLiveTv`), so the TV tab shows "Live TV is blocked on this TV" until the block is lifted.
+The TV submenu, its player and the standalone Watched app were removed on 2026-12-12 at the owner's request. Watched 26 is in the TV tab now (2.5.5). Details: [docs/verification/2.5.5.md](docs/verification/2.5.5.md), "Watched 26 as the TV tab" and "TV submenu removed".
 
-**TV submenu (2.5.0).** **Refresh** reads every catalog, title and season again, then the library, and looks for new episodes;
-the rail shows "Refreshing…" until it is done. **Hold OK** (or hold the pointer) on any title card, including Continue watching,
-adds the title to the Watchlist or takes it off; a note says which, and saved titles show a bookmark. If none of Aurora's servers
-has an episode, the player says so and offers **Play on watched.cx**, which opens that episode in the TV's web browser. Some
-anime episodes cannot play through Aurora yet: Watched's anime providers do not carry them, or Watched's own player has them behind
-its browser check. The player's note says watched.cx may first ask to confirm a human; Aurora does not answer it. Press Home in the
-browser (BACK stays in the browser): within 30 minutes Aurora returns to the same submenu and player, which asks again (2.5.1).
-Details: [docs/verification/2.5.0.md](docs/verification/2.5.0.md).
-
-**Watch on watched.cx (2.5.2).** The TV submenu player's Playback settings (⚙) end with **Watch on watched.cx**. It pauses the
-film and opens the title's page in the TV's browser; Home brings back the same player.
-
-**Browser trips and memory (2.5.2).** Every watched.cx page Aurora opens (the TV tab in Browser mode, "Play on watched.cx", "Watch on
-watched.cx") starts a fresh browser, closes heavy background apps first, and closes the browser 3 s after you leave it. A memory guard
-checks the TV every 2 s. When the TV is about to run out of memory with the browser in front, it closes the browser and opens Aurora
-with a note. The 2.5.2 crash was the kernel running out of memory with the browser at about 950 MB. Watched in Aurora (the TV submenu)
-uses far less memory than the browser; the TV tab's Browser mode is the heavy one. Details: [docs/verification/2.5.2.md](docs/verification/2.5.2.md).
-
-**Layout (2.3.0).** The TV submenu follows Watched's TV site. A left rail holds **Home**, **Search**, **Movies**, **Shows**,
-**Anime**, **Watchlist**, **Refresh** and **Back**; it widens with labels when focused. The spotlight at the top shows the
-focused title over its backdrop, with **Play** or **Resume**, **More info** and **Watchlist**. Rows have titles, and Top 10
-rows show rank numbers. Title pages list seasons and episode cards with progress and **More like this**. **Continue watching**
-appears on Home.
-- **Search** has an on-screen a–z and 0–9 keyboard and accepts typed keys. Results appear as you type; with no text it shows **Popular right now**.
-- **Watchlist** keeps titles you save. Watchlist and resume positions are stored on the TV in `/media/developer/aurora/watched-library.json`.
-- **Refresh** reloads the current page past the five-minute catalog cache and syncs the library. Focus stays on **Refresh**.
-- **Back** goes from content to the rail, from the rail to Home, and from Home closes Aurora's Watched view. A title page returns to
-  the page you came from.
-- Live TV is not included: it needs a signed-in Watched account.
-
-**Playback defaults (2.3.0).** In the TV submenu player, the highest resolution starts first, with the English audio when the
-stream has it. Subtitles start on at 50% size, using English first. Choices you make in the player menu stay for that playback.
-The PC player keeps its own defaults.
-
-**Watched in Aurora** opens Aurora Streaming within the launcher. The **TV** label stays in the header.
-The streaming header provides **Home**, **TV**, **Movies**, **Anime** and **Search**. The Watched TV API supplies
-the catalog and playable title IDs. If the first playback response contains a placeholder, Aurora tries the available
-API servers and signed provider routes for that title. The anime route requests all server choices and dual audio.
-Individual titles can still be unavailable from the provider.
-The TV tab supplies webOS with the length and byte ranges of Watched MP4 files so timeline jumps and ten-second skips work.
-The player menu exposes the servers and qualities returned for the title, audio from the stream, subtitles,
-subtitle size, playback speed, screen fit, sound and episode auto-advance. Public streams work without a key.
-For this integrated mode, if Watched issued you a device session token, you can put the raw token in
-`tv/watched.token` before deployment. The backend sends it to Watched. Git ignores this file.
-
-**Browser** opens the TV website using LG Web Browser’s saved session.
-**PlxNative** also opens the native Plex library from the TV tab.
 
 ### Other features
 * **“hello” greeting** at start. Any key skips it; it can be turned off.
@@ -364,7 +310,8 @@ This product uses the TMDB API but is not endorsed or certified by TMDB. Where-t
 * SSH not answering while the TV is on Wi-Fi: open item (2.5.2 and 2.5.4; `docs/verification/2.5.4.md` section 1, not reproduced yet). Read `/media/developer/aurora/logs/aurorad.log` for `power:`, `network:` and `SSH on` lines. `tools/wake-tv.ps1` wakes a TV in standby; `deploy.ps1` runs it when port 22 is closed.
 * Test a button action: `ssh root@10.0.0.6 /media/developer/aurora/tvctl.sh eco`
 * After changing `app/`, run `sh build.sh` in Git Bash (it builds both packages), then `.\deploy.ps1`. Deploying never changes what is
-  on screen: if an input or app is in front, Aurora is reloaded in the background.
+  on screen when an input or another app is in front: Aurora is reloaded in the background. With Aurora itself on screen, its pages
+  are replaced and Aurora reopens with the new version (2.5.5).
 * Slow start: a real restart of the LG C4 showed Aurora at 41.9 s (2.5.1; it was 62.3 s before 2.5.0). webOS shows its first app at
   13 s, so under 10 s is not reachable with the files available. The measured boot log is in `docs/verification/2.5.1.md`
   (section 7) and `docs/verification/2.5.0.md`.

@@ -18,7 +18,7 @@ jobs:
       - name: Verify release version and tests
         run: |
           node -e 'const a=require("./app/appinfo.json"),r=require("./tv/release.json");if(a.version!==r.version || process.env.GITHUB_REF_NAME!=="v"+a.version)throw Error("Tag and package versions must match")'
-          find app tv watched -name '*.js' -exec node --check {} \;
+          find app tv -name '*.js' -exec node --check {} \;
           node --test test/*.test.js
           sh -n tv/install.sh
           sh -n tv/apply-update.sh

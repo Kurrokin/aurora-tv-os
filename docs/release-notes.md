@@ -1,5 +1,9 @@
 # Aurora 2.5.5
 
+- **TV submenu removed; the TV tab opens the browser, or Live TV by choice** (2026-12-12, the owner's request). The TV tab opens watched.cx in
+  LG's web browser. The TV submenu, the Watched player, the standalone Watched app, the Watched relay and the TV tab's app and
+  PlxNative modes are gone from the code and the TV, and the TV tab's Streaming theme setting with them. Settings that no longer exist
+  are dropped at start. Later the same day the TV tab got a choice in Launcher settings > TV & streaming > **TV tab**: Browser (the default) or Live TV. The C4 stays on Browser, and Live TV is blocked there. A new TV submenu is planned. Evidence: docs/verification/2.5.5.md, "TV submenu removed".
 - **Launcher settings pages, four designs**: every settings page (Appearance, Home & header, Quick Settings and the rest) comes in
   **Split view** (the default: the category on the left, its settings in named groups on the right, each with a line that says
   what it does), **Tiles**, **Sidebar** (every category down the left) or **Classic** (the look before 2.5.5). Choose in
