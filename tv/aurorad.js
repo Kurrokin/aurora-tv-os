@@ -1694,7 +1694,7 @@ const COMMANDS = {
   'inputs': async function () {
     readInputStatus(0).catch(function () {});
     if (isLauncher(fgApp)) return pushToPage({ inputs: true }) ? { returnValue: true } : launch(launcherId(), { inputs: true });
-    await captureGlass();
+    captureGlass().catch(() => {});        // in parallel with the launch (2.5.5), see 'control-center'
     armOverlayIdle();
     return launch(CC_APP, { inputs: true });
   },
@@ -1711,7 +1711,10 @@ const COMMANDS = {
       return launch(launcherId(), { controlCenter: true });
     }
     ccAsked = { at: performance.now(), how: 'over ' + (fgApp || 'the screen') };
-    await captureGlass();
+    /* The screen picture for the glass is taken while webOS opens the overlay (2.5.5): waiting for it first cost about
+       0.3 s on the C4 (button 08:31:56.84, launch 57.18). The overlay window is transparent and its drawer off screen
+       until the page has loaded (about 1 s later), so the picture still shows only what was on screen. */
+    captureGlass().catch(() => {});
     armOverlayIdle();
     const r = await launch(CC_APP, { controlCenter: true });
     if (r.returnValue !== false) return r;

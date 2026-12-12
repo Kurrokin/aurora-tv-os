@@ -9,6 +9,12 @@ fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [R
 ## Start here (next session)
 
 **Latest (2026-12-12, Aurora 2.5.5).** Deployed to the C4 at about 23:45 UTC on 2026-12-11 with `.\deploy.ps1` (web packages launcher, cc, watched and the backend; HDMI 3 stayed in front). A second deploy after the PC player checks passed installed the PC player with Next (HDMI 3 stayed in front); a third deploy carries the button-check codes. Evidence: `docs/verification/2.5.5.md`, including its "Not verified" list.
+- Later on 2026-12-12 (deployed): Sidebar design replaces the main settings menu too; Quick Settings in Aurora opens in 10–30 ms
+  (direct page channel) and over HDMI in 1.5–2.2 s (the overlay page load is the rest; webOS ignored keepAlive); after a restart
+  Aurora is steady at 58 s instead of 101 s (the privacy pass's per-service systemd reloads restarted WebAppMgr four times; six
+  leftover boot activities removed); deploys go ahead with Aurora on screen and reopen it (RULES.md 4 updated). The owner asked
+  to assume the TV is on whenever we work on Aurora. A second SSH dropout (08:00–08:12 UTC) had the router answering the TV
+  throughout; the TV now also pings the computers that came over SSH. Evidence: `docs/verification/2.5.5.md`.
 - Owner decisions: a film from the PC submenu keeps returning to Aurora's PC submenu when it ends (closed); Next episode is wanted for the Torrents episodes; all four Launcher settings designs were built (the owner chooses); `ngfts.lge.com` stays unblocked.
 - Remote buttons picture redrawn after the owner's photo. Remote button check done with the owner on 2026-12-12 (quiet mode, about 07:35 UTC): LIST sends 362, ••• (AD/SAP) 994, Apps 1038, VIVO go 1083; the picture and `tv/remote.js` use these codes (Apps and AD/SAP can be remapped). Not yet judged on the TV screen.
 - Launcher settings: Split view (default), Tiles, Sidebar, Classic. Checked in Chromium against the C4 backend. The C4's `settingsDesign` was left at `split`.
@@ -104,13 +110,14 @@ Deployed 2.5.0 hashes (first 12, for the record): `watched-player.js` 4ed34754d5
    - A real press on a remapped button (Yellow → Nothing → the TV's own).
    - The Dolby Vision preset name on screen (the owner's "Dolby vision" is Cinema Home at backlight 33).
    - Turn off the TV (not run yet; it closes open apps first).
-3. SSH reachability: reproduced 2026-12-12 and mitigated (router ping and ARP announce every 15 s). If it happens again, read `/media/developer/aurora/logs/aurorad.log` for `LAN:`, `network:`, `power:` and `SSH on` lines around that time; if the router answered while the PC could not reach the TV, the next step is the router (client isolation, ARP/bridge settings) or a wired connection for the TV. Ask the owner before any change on the TV (RULES.md 3).
-4. The memory guard's last resort (browser closed with the note) is unverified. Test only with the owner's agreement, since it needs the TV near its memory limit.
-5. Older checks still open from 2.5.1 and 2.5.2: Quick Settings over the TV submenu and over a playing title (the look was not judged on the screen); the player's no-source note on screen; crashes and slow Home (read the log if they come back); wake from standby with Aurora in front.
-6. With the owner: Green key, Small subtitles and PC-only language choices in the PC player; a Dolby Vision Profile 8 title; picture-preset editing (external picture-mode refresh and HDMI connection refresh).
-7. Privacy (Round 4): `ngfts.lge.com` stays unblocked (owner, 2026-12-12); `homeprv.lge.com` and `rdl.lge.com` no longer resolve. Open: the owner's "Switch off everything that tracks me" choice, and the choice on the TV tab's Browser mode.
-8. Kitsune when its segments stop answering 502 (both anime audio languages). Overgeared S1E11 still has no server. Tanuki and Prism are behind Cloudflare Turnstile and stay out of Aurora; the viewer completes that check on watched.cx.
-9. Commit and push only when the owner asks.
+3. SSH reachability: reproduced twice on 2026-12-12; the router answered the TV throughout the second one while the PC got nothing. Mitigations deployed (router ping, ARP announce, ping to the SSH computers every 15 s). If it happens again, read `logs/aurorad.log` (`LAN:`, `network:`, `SSH on`); the next step is the router (client isolation, ARP or bridge settings) or a wired connection for the TV. Ask the owner before any change on the TV (RULES.md 3).
+4. Quick Settings over HDMI: the remaining ~1 s is the overlay page loading its scripts (features.js and main.js); a smaller overlay script (settings code loaded on demand) is the next step.
+5. The memory guard's last resort (browser closed with the note) is unverified. Test only with the owner's agreement, since it needs the TV near its memory limit.
+6. Older checks still open from 2.5.1 and 2.5.2: Quick Settings over the TV submenu and over a playing title (the look was not judged on the screen); the player's no-source note on screen; crashes and slow Home (read the log if they come back); wake from standby with Aurora in front.
+7. With the owner: Green key, Small subtitles and PC-only language choices in the PC player; a Dolby Vision Profile 8 title; picture-preset editing (external picture-mode refresh and HDMI connection refresh).
+8. Privacy (Round 4): `ngfts.lge.com` stays unblocked (owner, 2026-12-12); `homeprv.lge.com` and `rdl.lge.com` no longer resolve. Open: the owner's "Switch off everything that tracks me" choice, and the choice on the TV tab's Browser mode.
+9. Kitsune when its segments stop answering 502 (both anime audio languages). Overgeared S1E11 still has no server. Tanuki and Prism are behind Cloudflare Turnstile and stay out of Aurora; the viewer completes that check on watched.cx.
+10. Commit and push only when the owner asks.
 
 **Emulator (for checks that must not touch the TV).**
 - Start the VM: `"C:\Program Files\Oracle\VirtualBox\VBoxManage.exe" startvm aurora-ose-2.28 --type headless`.

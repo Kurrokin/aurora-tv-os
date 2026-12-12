@@ -15,6 +15,11 @@
 - **SSH not reachable** (reproduced 2026-12-12: the TV stayed on Wi-Fi but the PC could not reach it for five minutes): every 15 s the
   TV now pings its router and announces its address, and logs `LAN: router … answers / does not answer`.
 - **Remote picture**: the channel ▲ ▼ arrows are drawn (the TV's fonts lacked the characters used before).
+- **Sidebar design** now replaces the main Launcher settings menu too (hold OK on a category to move it).
+- **Quick Settings**: in Aurora it opens at once (10–30 ms); over HDMI in 1.5–2.2 s (was up to 4.7 s), and the drawer slides only
+  once its glass is ready, so nothing redraws while it moves.
+- **After a restart**: Aurora is steady at about 58 s instead of 101 s; it was closed and reopened four times while the TV started.
+- **Deploy** goes ahead with Aurora on screen and reopens it.
 
 Evidence: docs/verification/2.5.5.md.
 

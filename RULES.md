@@ -12,8 +12,9 @@ Read this before doing anything in this project, together with [HANDOFF.md](HAND
 
 3. The owner is usually watching the TV (often HDMI 3) while asking for changes. Never launch an app, open Aurora, inject a key, start
    the fireworks or switch inputs on the TV without asking first. Read-only checks over SSH are fine.
-4. Deploying (`.\deploy.ps1`) must never change what is on screen: `install.sh` reloads Aurora in the background when an input or app is
-   in front, and aurorad's boot launch skips then too. Keep it that way.
+4. Deploying (`.\deploy.ps1`) must never change what is on screen when an input or another app is in front: `install.sh` reloads
+   Aurora in the background then, and aurorad's boot launch skips then too. Keep it that way. With Aurora itself on screen, deploy
+   anyway (the owner, 2026-12-12): Aurora's pages are replaced and Aurora reopens with the new version.
 5. Test launcher changes in the PC browser against the TV's backend (SSH tunnel to `127.0.0.1:7777`, page served on `127.0.0.1`),
    not on the TV. If such a test faked the fireworks, send `POST /screensaver {"showing":false}` afterwards.
 6. Remote shortcuts show no pop-ups (toasts) on the TV.
