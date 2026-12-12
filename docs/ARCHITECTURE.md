@@ -62,6 +62,12 @@ off until aurorad restarts. Not when memory is under 250 MB available; `settings
 overlay posts its start-up marks with `/cc-shown` ("page ms: html, parsed, main, featuresStart, features, ready, preloaded,
 open, glass, slide").
 
+**Quick Settings smoothness (`app/main.js` `whenSteady`, `measureGlide`, `ccGlided`; `app/style.css` `#cc`).** The drawer fades in
+(opacity .01 → 1 in 0.2 s; .01 so it is drawn before it shows) once four frames in a row came under 22 ms (at most 0.4 s), the
+preloaded page reads the drawer's values while hidden, the status reads run 0.5 s after the fade starts, and the page reports
+its timing and frame gaps in one `/cc-shown` request after the fade ("Quick Settings glide frames: ... | longest N"). The direct
+opening by the preloaded page (`openOverlayDirect`, webOS `activate`) is kept in the code but off (`overlayDirect = false`).
+
 **Cold start (`tv/services.js` `holdDownAll`, `tv/aurorad.js` `armBootLaunch`, `uptimeS`).** The privacy pass holds every service down
 in one mask-reload-stop round: on the C4 each `systemctl daemon-reload` during the start was followed by systemd restarting
 WebAppMgr (which ends every web app), so one round per service closed Aurora four times. Before arming the boot activity, aurorad

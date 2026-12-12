@@ -1131,7 +1131,7 @@
     }).catch(function () { A.toast('Could not restore Default'); });
   }
   function resetAppearance(id, done) {
-    if (id === 'mylook') return confirmBox('Restore Default’s saved appearance?', 'Restore', function () { chooseMyLook(done); });
+    if (id === 'mylook') return confirmBox('Restore the Default theme’s saved appearance?', 'Restore', function () { chooseMyLook(done); });
     resetOption(OVERALL_THEMES[id] + ' appearance', function () {
       save({ overallTheme: id, theme: DEFAULTS.theme, inputPickerTheme: DEFAULTS.inputPickerTheme,
         inputPickerSize: DEFAULTS.inputPickerSize });
@@ -1211,7 +1211,7 @@
             save({ overallTheme: id }); applyTheme(cfg.theme); draw('Overall theme');
           }, function (id, close) {
             if (id === 'mylook') {
-              settingChoices('Copy style to Default', OVERALL_THEMES, cfg.mylookBase, function (source) {
+              settingChoices('Copy a style to Default', OVERALL_THEMES, cfg.mylookBase, function (source) {
                 chooseMyLook(function () { close(); draw('Overall theme'); }, source);
               });
               return;
