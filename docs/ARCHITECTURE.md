@@ -14,8 +14,8 @@ Classic is the 2.5.4 list. A value of On or Off is drawn as a switch (`.isSwitch
 reopens the Appearance page in the new one (`reopenCategory`).
 
 **Remote picture after the owner's remote (`app/features.js` `REMOTE_KEYS`, `REMOTE_PRINT`, `app/themes.css`, `tv/remote.js`).** The
-drawing (260 x 880) follows the owner's photo of 2026-12-12. `tv/remote.js` adds Apps (1098, LG's `IR_KEY_APPS`; the preset leaves it
-to the TV) and names 1083 "VIVO go" (LG's `IR_KEY_USP` slot) and 787 "LIST". The number keys, AD/SAP, volume, mute, the wheel and
+drawing (260 x 880) follows the owner's photo of 2026-12-12. `tv/remote.js` uses the codes the owner's remote sent in the button check of 2026-12-12: Apps 1038 (LG's `IR_KEY_AMAZON` slot) and
+AD/SAP 994 (`IR_KEY_SCREEN_REMOTE`) are new and left to the TV by the preset, LIST is 362 and VIVO go 1083. The number keys, volume, mute, the wheel and
 NETFLIX are drawn as the TV's own.
 
 **Next episode in the PC player for Aurora's grouped episodes (`native/pc-next.patch`, `app/pc-catalog.js`, `tv/aurorad.js`).** The

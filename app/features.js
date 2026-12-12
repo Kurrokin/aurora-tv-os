@@ -1364,11 +1364,12 @@
     var remoteState = null;
     /* Remote buttons (2.5.4; drawn after the owner's own remote in 2.5.5): a picture of the remote instead of a list.
        Point at a button, or move to it with the arrows, to read what it does now and what Aurora's preset makes it do; OK
-       (or a click) changes it: an Aurora action, nothing, or the TV's own. Power, the numbers, AD/SAP, volume, mute, the
+       (or a click) changes it: an Aurora action, nothing, or the TV's own. Power, the numbers, volume, mute, the
        wheel and NETFLIX stay the TV's (drawn dimmed). The layout follows the owner's photo of the remote (2026-12-12):
        power, 1-9, LIST / 0 (QUICK ACCESS) / AD/SAP, the volume and channel rockers with mute and the microphone between
        them, Home and Input, the wheel, BACK and Settings, the four colour keys, then NETFLIX / Apps, Disney+ / VIVO go,
-       LG Channels / alexa and the NFC mark; on a 260 x 880 drawing. [code, face, x, y, width, height, classes, name] */
+       LG Channels / alexa and the NFC mark; on a 260 x 880 drawing. The codes are what each button sent in the button
+       check of 2026-12-12: LIST 362, AD/SAP 994, Apps 1038, VIVO go 1083. [code, face, x, y, width, height, classes, name] */
     var REMOTE_KEYS = [
       ['power', 'svg:power', 94, 54, 44, 44, 'round fixedKey powerKey', 'Power'],
       ['num1', '1', 54, 105, 42, 42, 'round fixedKey digitKey', 'Number 1'], ['num2', '2', 130, 105, 42, 42, 'round fixedKey digitKey', 'Number 2'],
@@ -1376,11 +1377,11 @@
       ['num5', '5', 130, 155, 42, 42, 'round fixedKey digitKey', 'Number 5'], ['num6', '6', 206, 155, 42, 42, 'round fixedKey digitKey', 'Number 6'],
       ['num7', '7', 54, 205, 42, 42, 'round fixedKey digitKey', 'Number 7'], ['num8', '8', 130, 205, 42, 42, 'round fixedKey digitKey', 'Number 8'],
       ['num9', '9', 206, 205, 42, 42, 'round fixedKey digitKey', 'Number 9'],
-      ['787', 'svg:list', 54, 255, 42, 42, 'round'], ['num0', '0', 130, 255, 42, 42, 'round fixedKey digitKey', 'Number 0 (held: Quick Access)'],
-      ['sap', '•••', 206, 255, 42, 42, 'round fixedKey', 'AD/SAP'],
+      ['362', 'svg:list', 54, 255, 42, 42, 'round'], ['num0', '0', 130, 255, 42, 42, 'round fixedKey digitKey', 'Number 0 (held: Quick Access)'],
+      ['994', '•••', 206, 255, 42, 42, 'round'],
       ['volume', '+\n\n\n−', 54, 352, 46, 116, 'rocker fixedKey', 'Volume'],
       ['mute', 'svg:mute', 130, 336, 42, 42, 'round fixedKey', 'Mute'],
-      ['402', '⌃', 206, 324, 46, 58, 'rockerTop'], ['403', '⌄', 206, 381, 46, 58, 'rockerBottom'],
+      ['402', 'svg:chUp', 206, 324, 46, 58, 'rockerTop', 'Channel ▲'], ['403', 'svg:chDown', 206, 381, 46, 58, 'rockerBottom', 'Channel ▼'],
       ['428', 'svg:mic', 130, 404, 42, 42, 'round'],
       ['773', 'svg:home', 54, 440, 44, 44, 'round homeKey'], ['241', 'svg:input', 206, 440, 44, 44, 'round'],
       ['wheel', '', 130, 532, 170, 170, 'wheel fixedKey', 'Wheel and arrows'],
@@ -1388,7 +1389,7 @@
       ['412', 'svg:back', 54, 625, 44, 44, 'round'], ['139', 'svg:settings', 206, 625, 44, 44, 'round'],
       ['398', '•', 50, 668, 44, 18, 'colour red'], ['399', '••', 104, 668, 44, 18, 'colour green'],
       ['400', '•••', 158, 668, 44, 18, 'colour yellow'], ['blue-hold', '••••', 212, 668, 44, 18, 'colour blue'],
-      ['netflix', 'NETFLIX', 76, 708, 100, 32, 'appKey fixedKey netflixKey', 'NETFLIX'], ['1098', 'Apps', 184, 708, 100, 32, 'appKey'],
+      ['netflix', 'NETFLIX', 76, 708, 100, 32, 'appKey fixedKey netflixKey', 'NETFLIX'], ['1038', 'Apps', 184, 708, 100, 32, 'appKey'],
       ['1042', 'Disney+', 76, 746, 100, 32, 'appKey'], ['1083', 'VIVO go', 184, 746, 100, 32, 'appKey'],
       ['1043', 'LG Channels', 76, 784, 100, 32, 'appKey smallApp'], ['1086', 'alexa', 184, 784, 100, 32, 'appKey']
     ];
@@ -1466,7 +1467,10 @@
         if (b.code === '412') p.box.appendChild(el('p', 'help', 'BACK is Aurora\'s (held: Recently opened) or the TV\'s own.'));
         choiceLayer = A.pushLayer({ el: p.box, first: '.current' });
       }
-      var KEY_ICONS = { mic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>',
+      // The channel rocker's arrows are drawn (2.5.5): the ⌃ ⌄ characters are not in the TV's fonts and showed nothing.
+      var KEY_ICONS = { chUp: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 15l6-6 6 6"/></svg>',
+        chDown: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>',
+        mic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>',
         back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 7 4.5 11.5 9 16"/><path d="M5 11.5h9a5 5 0 0 1 0 10h-2"/></svg>',
         list: '<svg viewBox="0 0 30 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 7h9M3 12h9M3 17h9M17 18l4-12M23 12h5"/></svg>',
         power: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 3.5v8M7.2 6.6a7.5 7.5 0 1 0 9.6 0"/></svg>',

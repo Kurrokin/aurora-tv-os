@@ -33,10 +33,10 @@ const ACTIONS = {
   back: 'BACK (held: Recently opened)'
 };
 const COMMON = Object.keys(ACTIONS).filter(id => id !== 'back');
-// The buttons of the owner's Magic Remote that lginputhook can bind, with what Aurora's preset makes them do. Key codes
-// from LG's own key map on the TV (/etc/webos-profile/common/profile_keymap.json): Apps is IR_KEY_APPS (1098); the key
-// the owner's remote labels VIVO go is taken to be 1083 (IR_KEY_USP, LG's "Movies key" slot) until the button check
-// confirms it. Guide (362) is not on the owner's remote; its "switched off" binding stays for remotes that have it.
+// The buttons of the owner's Magic Remote that lginputhook can bind, with what Aurora's preset makes them do. The codes
+// are what each button sent in the owner's button check of 2026-12-12 (lginputhook's log): LIST is 362 (LG's EPG code),
+// the ••• key under AD/SAP is 994 (IR_KEY_SCREEN_REMOTE), Apps is 1038 (IR_KEY_AMAZON, the Amazon key's slot) and VIVO go
+// is 1083 (IR_KEY_USP). Channel List (787) is not on the owner's remote; its "switched off" binding stays for remotes that have it.
 const BUTTONS = [
   { code: '773', button: 'Home', does: 'Opens Aurora\'s Home (instead of LG\'s Home).' },
   { code: '139', button: 'Settings (gear)', does: 'Opens Aurora\'s Quick Settings over whatever is on screen; pressed again it closes.' },
@@ -49,12 +49,13 @@ const BUTTONS = [
   { code: '1042', button: 'Disney+', does: 'Screen off (the sound stays); any button turns the picture back on.' },
   { code: '1043', button: 'LG Channels', does: 'Picture mode Eco; pressed again, Cinema.' },
   { code: '1083', button: 'VIVO go', does: 'Starts or stops Aurora\'s screensaver.' },
-  { code: '1098', button: 'Apps', does: 'The TV\'s own.' },
+  { code: '1038', button: 'Apps', does: 'The TV\'s own.' },
+  { code: '994', button: 'AD/SAP (•••)', does: 'The TV\'s own.' },
   { code: '398', button: 'Red', does: 'Sends Power to the soundbar set up in LG Universal Control.' },
   { code: '399', button: 'Green', does: 'The TV\'s own (players use it to hide their controls).' },
   { code: '400', button: 'Yellow', does: 'The TV\'s own.' },
-  { code: '787', button: 'LIST', does: 'Does nothing (switched off).' },
-  { code: '362', button: 'Guide', does: 'Does nothing (switched off).' },
+  { code: '362', button: 'LIST', does: 'Does nothing (switched off).' },
+  { code: '787', button: 'Channel List', does: 'Does nothing (switched off).' },
   { code: '428', button: 'Microphone', does: 'Does nothing (switched off).' }
 ];
 const BLUE = { code: 'blue-hold', button: 'Blue (held 0.6 s)', does: 'Game Optimizer on or off. A short press stays the Blue button.' };

@@ -93,13 +93,14 @@ For each button, choose **Add keybind**, enter the ID, pick **Execute**, paste t
 | Alexa | 1086 | brightness 0, pressed again back (`bright-zero`) |
 | Disney+ | 1042 | screen off (`screen-off`) |
 | LG Channels | 1043 | Eco, pressed again Cinema (`eco`) |
-| VIVO go (LG's Movies key slot) | 1083 | fireworks on / off (`screensaver`) |
-| Apps | 1098 | the TV's own (can be remapped in Launcher settings > Remote buttons) |
+| VIVO go | 1083 | fireworks on / off (`screensaver`) |
+| Apps | 1038 | the TV's own (can be remapped in Launcher settings > Remote buttons) |
+| ••• (AD/SAP) | 994 | the TV's own (can be remapped) |
 | Home | 773 | Aurora's Home tab (`launcher`; Aurora is also LG Home) |
 | Settings (gear) | 139 | Aurora's control center over whatever is on screen (`control-center`) |
 | Input | 241 | Aurora's HDMI picker over whatever is on screen (`inputs`) |
 | BACK | 412 | taken over: a short press is sent on as BACK, holding it 0.45 s opens Recently opened (`back`) |
-| LIST / Guide | 787 / 362 | switched off (`ignore`): LIST is the button left of 0; the owner's remote has no Guide |
+| LIST / Channel List | 362 / 787 | switched off (`ignore`): LIST, left of 0 on the owner's remote, sends 362 (checked 2026-12-12) |
 | Blue (held 0.6 s) | 401 | Game Optimizer on / off (not a binding: aurorad reads the hook log; a short press stays the blue button) |
 | Red | 398 | Send Power to the optical soundbar configured in LG Universal Control (`soundbar`) |
 
@@ -134,7 +135,7 @@ press, in every app (the TV submenu's player, the PC player, YouTube). `pausedId
 it; 0 turns it off.
 **After a title is paused (2.5.4).** Aurora settings > Screensaver has **After a title is paused**: 15 s, 30 s, 1, 2, 5 or 10 min, or the same as **Screensaver starts after**. Pointer motion from a held Magic Remote no longer restarts that wait; button presses do. BACK while the saver lies over an app only ends the saver; the saver closes whatever is in front.
 Choose **0 fireworks · black screen** in the Fireworks panel for a static black screen. The default shows one firework at a time.
-Tap **Fireworks** in Quick Settings or press the VIVO go button (LG's Movies key, 1083) to toggle it. Hold the Quick Settings shortcut to choose its speed.
+Tap **Fireworks** in Quick Settings or press the VIVO go button (1083) to toggle it. Hold the Quick Settings shortcut to choose its speed.
 LG's own clock screensaver is switched off by aurorad
 (`"lgScreensaver": true` in `tv/config.json` gives it back).
 

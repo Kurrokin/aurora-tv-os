@@ -71,24 +71,26 @@ test('a remote button is mapped to an action, to nothing or back to the TV; BACK
   assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8'))[402], exec('bright-up'));
 });
 
-test('the owner\'s remote (2.5.5): Apps is the TV\'s until mapped, VIVO go keeps the screensaver key', t => {
+test('the owner\'s remote (2.5.5, codes from the button check): Apps 1038 and AD/SAP 994 are the TV\'s until mapped, LIST is 362', t => {
   const base = tmp(t), file = path.join(base, 'hook', 'keybinds.json'), settings = {};
   fs.writeFileSync(path.join(base, 'keybinds-aurora.json'), JSON.stringify({ 1083: exec('screensaver') }));
   fs.mkdirSync(path.dirname(file));
   fs.writeFileSync(file, JSON.stringify({ 1083: exec('screensaver') }));
   const r = remote({ base, file, log: () => {}, settings, saveSettings: change => Object.assign(settings, change) });
   let s = r.status();
-  const apps = s.buttons.find(b => b.code === '1098');
+  const apps = s.buttons.find(b => b.code === '1038');
   assert.equal(apps.button, 'Apps');
   assert.equal(apps.action, 'tv');
   assert.equal(apps.on, null, 'Aurora\'s preset leaves Apps to the TV');
   assert.equal(s.buttons.find(b => b.code === '1083').button, 'VIVO go');
-  assert.equal(s.buttons.find(b => b.code === '787').button, 'LIST');
-  s = r.map('1098', 'recents');
-  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8'))[1098], exec('recents'));
-  assert.equal(s.buttons.find(b => b.code === '1098').action, 'recents');
-  r.map('1098', 'tv');
-  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8'))[1098], undefined);
+  assert.equal(s.buttons.find(b => b.code === '362').button, 'LIST');
+  assert.equal(s.buttons.find(b => b.code === '994').action, 'tv');
+  assert.equal(s.buttons.find(b => b.code === '1098'), undefined, 'LG\'s IR_KEY_APPS is not what the owner\'s Apps key sends');
+  s = r.map('1038', 'recents');
+  assert.deepEqual(JSON.parse(fs.readFileSync(file, 'utf8'))[1038], exec('recents'));
+  assert.equal(s.buttons.find(b => b.code === '1038').action, 'recents');
+  r.map('1038', 'tv');
+  assert.equal(JSON.parse(fs.readFileSync(file, 'utf8'))[1038], undefined);
 });
 
 test('a report is cleaned for the public repository, kept without a token and sent with one', async t => {
