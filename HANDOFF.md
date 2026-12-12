@@ -14,7 +14,8 @@ fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [R
 - Launcher settings: Split view (default), Tiles, Sidebar, Classic. Checked in Chromium against the C4 backend. The C4's `settingsDesign` was left at `split`.
 - Next episode (PC player bar, `native/pc-next.patch`): GitHub Build 48901834623 and Check 48901837824 passed (152 of 152 steps); the package (sha256 `be243011…`) is installed on the C4 (second deploy of the round, HDMI 3 stayed in front). Not yet tried with a real Torrents episode.
 - Node tests on the C4 (Node v20.12.2): 87 of 87 before the button check fixes; see `docs/verification/2.5.5.md`. Committed and pushed to `aurora-2.4` (see Git below).
-- SSH: answered from 22:09 to 22:24 UTC on 2026-12-11; still not reproduced.
+- SSH not reachable: reproduced on 2026-12-12 (about 07:44 to 07:49 UTC; TV on, Wi-Fi associated, its own SSH answering, the PC got nothing). Mitigation deployed: aurorad pings the router and announces the TV every 15 s (`LAN:` lines in `logs/aurorad.log`). Evidence: `docs/verification/2.5.5.md`, "SSH not reachable".
+- Channel ▲ ▼ arrows on the remote picture (owner, 2026-12-12): the TV fonts lacked the characters; now drawn as icons and deployed.
 
 **Previous (2026-12-11, Aurora 2.5.4).** Deployed to the C4 in several runs between about 21:40 and 22:25 UTC, with `.\deploy.ps1`. The PC player package was left out of those runs (the same build was already installed). Evidence: `docs/verification/2.5.4.md`, including its "Not verified" list.
 - Checked on the C4: the PC player black screen after exiting media (an empty foreground opens Aurora's PC submenu after 1.2 s); the screensaver 15 s after a paused PC film; the Pixel Cleaning last-completed hint ("last completed Dec 11, 11:13 PM"); the Power entry (Restart and Turn off; Turn off itself not run).
@@ -103,7 +104,7 @@ Deployed 2.5.0 hashes (first 12, for the record): `watched-player.js` 4ed34754d5
    - A real press on a remapped button (Yellow → Nothing → the TV's own).
    - The Dolby Vision preset name on screen (the owner's "Dolby vision" is Cinema Home at backlight 33).
    - Turn off the TV (not run yet; it closes open apps first).
-3. SSH reachability (the owner's task, TASKS.md). Not reproduced (`docs/verification/2.5.4.md`, section 1; SSH answered 22:09–22:24 UTC on 2026-12-11). After the next failure, read `/media/developer/aurora/logs/aurorad.log` for `power:` (standby), `network:` and `SSH on` lines around that time. Ask the owner before any change on the TV (RULES.md 3).
+3. SSH reachability: reproduced 2026-12-12 and mitigated (router ping and ARP announce every 15 s). If it happens again, read `/media/developer/aurora/logs/aurorad.log` for `LAN:`, `network:`, `power:` and `SSH on` lines around that time; if the router answered while the PC could not reach the TV, the next step is the router (client isolation, ARP/bridge settings) or a wired connection for the TV. Ask the owner before any change on the TV (RULES.md 3).
 4. The memory guard's last resort (browser closed with the note) is unverified. Test only with the owner's agreement, since it needs the TV near its memory limit.
 5. Older checks still open from 2.5.1 and 2.5.2: Quick Settings over the TV submenu and over a playing title (the look was not judged on the screen); the player's no-source note on screen; crashes and slow Home (read the log if they come back); wake from standby with Aurora in front.
 6. With the owner: Green key, Small subtitles and PC-only language choices in the PC player; a Dolby Vision Profile 8 title; picture-preset editing (external picture-mode refresh and HDMI connection refresh).

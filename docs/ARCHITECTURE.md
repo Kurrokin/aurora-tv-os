@@ -36,6 +36,16 @@ own self-test of its bench tool (`ci/test_build_bench.py`), on purpose; they app
 
 Evidence: [docs/verification/2.5.5.md](docs/verification/2.5.5.md).
 
+**LAN presence (`tv/ssh.js` `lanPresence`, `defaultRoute`, `tv/aurorad.js`).** The "SSH not reachable" outage was reproduced on
+2026-12-12: the TV stayed associated and its own SSH answered, yet the PC on the router's wired side reached nothing for five
+minutes. Every 15 s while the TV is on, aurorad now pings the default router (read from `/proc/net/route`) and sends an
+unsolicited ARP for its own address (`arping -U`), and logs a change in the router's answer as `LAN: router <address> answers`
+/ `does not answer` (kept in `logs/aurorad.log`). Broadcast ARP from the TV gets no reply on this network, so the check uses ping.
+
+**Remote button check.** LIST sends 362, the ••• key 994, Apps 1038 and VIVO go 1083 on the owner's remote (quiet mode: every
+key bound to `ignore` for the check; lginputhook logs a key before it applies a binding). The channel rocker's arrows are icons:
+the TV's fonts lack the ⌃ ⌄ characters.
+
 ## 2.5.4 changes
 
 **Power entry and hold-to-move (`app/features.js`, `app/themes.css`).** Launcher settings > Power holds Restart the TV and Turn off

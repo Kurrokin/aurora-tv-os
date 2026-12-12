@@ -82,7 +82,7 @@ function log() {
    also kept in BASE/logs/aurorad.log (2.5.4), which survives a restart: two files of 256 KB at most (aurorad.log and
    aurorad.log.1), written in the background, at most a few lines a minute. */
 const KEEP_LOG = path.join(BASE, 'logs', 'aurorad.log');
-const KEEP_LINES = /^(?:network:|power:|SSH|Homebrew SSH|Restarting unresponsive|Restored the configured|listening on|paused |no screensaver|idle \d|screensaver|closing LG screensaver|PC player|memory low|front:|nothing in front|Aurora opened|TV power-off|sleep timer|picture mode)/;
+const KEEP_LINES = /^(?:network:|LAN:|power:|SSH|Homebrew SSH|Restarting unresponsive|Restored the configured|listening on|paused |no screensaver|idle \d|screensaver|closing LG screensaver|PC player|memory low|front:|nothing in front|Aurora opened|TV power-off|sleep timer|picture mode)/;
 let keepQueue = [], keepWriting = false, keepWritten = 0;
 function keepLine(text, line) {
   if (!KEEP_LINES.test(text) || keepQueue.length > 200) return;
@@ -2134,6 +2134,13 @@ server.listen(cfg.port, '127.0.0.1', function () { log('listening on 127.0.0.1:'
     if (tvPower === 'Active' || isPictureOff(tvPower) || /^screen saver$/i.test(tvPower)) return ensureSsh();
   };
   setInterval(checkSsh, 15000);
+  // LAN presence (2.5.5, tv/ssh.js): every 15 s the TV pings its router and announces its address.
+  const lanTick = require('./ssh').lanPresence({ fs, log, run: (command, args) => new Promise((resolve, reject) => {
+    cp.execFile(command, args, { timeout: 4000 }, error => error ? reject(error) : resolve());
+  }) });
+  setInterval(() => {
+    if (tvPower === 'Active' || isPictureOff(tvPower) || /^screen saver$/i.test(tvPower)) lanTick(networkAddress).catch(err => log('LAN check:', err.message));
+  }, 15000);
   setInterval(() => {
     if (tvPower === 'Active' || isPictureOff(tvPower)) checkSshOutside().catch(err => log('SSH check:', err.message));
   }, 60000);
