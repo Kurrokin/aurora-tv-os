@@ -22,7 +22,7 @@
   /* ------------------------------------------------------------ settings */
   var DEFAULTS = { theme: 'glass', intro: false, notifications: true, dnd: false, profiles: null, activeProfile: 'p1', fwSpeed: 'slow',
     profilesOff: false, tvLaunchMode: 'watched', tvAppId: '', pcAppearance: 'native',
-    overallTheme: 'aurora', inputPickerTheme: 'overall', inputPickerSize: 'medium', streamingTheme: 'overall' };
+    overallTheme: 'aurora', inputPickerTheme: 'overall', inputPickerSize: 'medium', streamingTheme: 'overall', settingsDesign: 'split' };
   // Profiles off: no profile circle next to the clock, no profile button in the control center
   function applyProfiles() { document.body.classList.toggle('noProfiles', !!cfg.profilesOff); }
   var cfg = Object.assign({}, DEFAULTS, A.load('settings', {}));
@@ -1229,6 +1229,12 @@
           });
         }] : null,
         ['Liquid Glass TV settings', onOff(cfg.glassTvSettings), function () { setGlassSettings(!cfg.glassTvSettings); }],
+        ['Settings pages', SETTINGS_DESIGNS[design()], function () {
+          settingChoices('Settings pages', SETTINGS_DESIGNS, design(), function (id) {
+            if (id === design()) return;
+            save({ settingsDesign: id }); reopenCategory('appearance', 'Settings pages');
+          }, null, 'How each Launcher settings page looks. Classic is the look from before 2.5.5. The main Launcher settings list stays the same in all of them.');
+        }],
         ['Restore default appearance', '›', function () {
           resetAppearance(cfg.overallTheme, function () { draw('Restore default appearance'); });
         }],
@@ -1352,29 +1358,43 @@
         ['TV settings', '›', function () { A.launchFirst(['com.palm.app.settings'], 'Settings'); }],
         ['Update launcher', '›', launcherUpdate],
         ['Send a report to GitHub', '›', sendReport],
-        ['Aurora version', '2.5.4', function () { A.toast('Aurora 2.5.4'); }]
+        ['Aurora version', '2.5.5', function () { A.toast('Aurora 2.5.5'); }]
       ]; }
     };
     var remoteState = null;
-    /* Remote buttons (2.5.4): a picture of the remote instead of a list. Point at a button, or move to it with the
-       arrows, to read what it does now and what Aurora's preset makes it do; OK (or a click) changes it: an Aurora
-       action, nothing, or the TV's own. Power, volume, mute, the wheel, 123 and the Netflix and Prime Video buttons stay
-       the TV's (drawn dimmed). Positions follow the C4's Magic Remote (MR24), on a 300 x 780 drawing. */
+    /* Remote buttons (2.5.4; drawn after the owner's own remote in 2.5.5): a picture of the remote instead of a list.
+       Point at a button, or move to it with the arrows, to read what it does now and what Aurora's preset makes it do; OK
+       (or a click) changes it: an Aurora action, nothing, or the TV's own. Power, the numbers, AD/SAP, volume, mute, the
+       wheel and NETFLIX stay the TV's (drawn dimmed). The layout follows the owner's photo of the remote (2026-12-12):
+       power, 1-9, LIST / 0 (QUICK ACCESS) / AD/SAP, the volume and channel rockers with mute and the microphone between
+       them, Home and Input, the wheel, BACK and Settings, the four colour keys, then NETFLIX / Apps, Disney+ / VIVO go,
+       LG Channels / alexa and the NFC mark; on a 260 x 880 drawing. [code, face, x, y, width, height, classes, name] */
     var REMOTE_KEYS = [
-      ['power', 'svg:screenOff', 60, 46, 46, 46, 'round fixedKey powerKey', 'Power'], ['241', 'svg:input', 240, 46, 52, 40, 'round'],
-      ['123', '123', 60, 104, 46, 40, 'round fixedKey', 'Numbers'], ['428', 'svg:mic', 150, 104, 46, 40, 'round'],
-      ['139', 'svg:settings', 240, 104, 46, 40, 'round'],
-      ['volume', '+\nVOL\n−', 60, 232, 58, 132, 'rocker fixedKey', 'Volume'], ['mute', 'MUTE', 150, 182, 50, 36, 'round fixedKey smallKey', 'Mute'],
-      ['773', 'svg:home', 150, 244, 54, 54, 'round homeKey'], ['402', 'CH\n▲', 240, 198, 58, 64, 'rockerTop'],
-      ['403', '▼\nCH', 240, 266, 58, 64, 'rockerBottom'],
-      ['wheel', '', 150, 412, 168, 168, 'wheel fixedKey', 'Wheel and arrows'], ['ok', 'OK', 150, 412, 60, 60, 'round okKey fixedKey', 'OK'],
-      ['412', 'svg:back', 60, 540, 52, 40, 'round'], ['787', 'svg:list', 150, 540, 52, 40, 'round'], ['362', 'GUIDE', 240, 540, 58, 40, 'round smallKey'],
-      ['398', '', 60, 594, 50, 20, 'colour red'], ['399', '', 120, 594, 50, 20, 'colour green'],
-      ['400', '', 180, 594, 50, 20, 'colour yellow'], ['blue-hold', '', 240, 594, 50, 20, 'colour blue'],
-      ['netflix', 'NETFLIX', 95, 644, 100, 34, 'appKey fixedKey', 'Netflix'], ['prime', 'prime video', 205, 644, 100, 34, 'appKey fixedKey', 'Prime Video'],
-      ['1042', 'Disney+', 95, 690, 100, 34, 'appKey'], ['1043', 'LG Channels', 205, 690, 100, 34, 'appKey'],
-      ['1083', 'Movies', 95, 736, 100, 34, 'appKey'], ['1086', 'Alexa', 205, 736, 100, 34, 'appKey']
+      ['power', 'svg:power', 94, 54, 44, 44, 'round fixedKey powerKey', 'Power'],
+      ['num1', '1', 54, 105, 42, 42, 'round fixedKey digitKey', 'Number 1'], ['num2', '2', 130, 105, 42, 42, 'round fixedKey digitKey', 'Number 2'],
+      ['num3', '3', 206, 105, 42, 42, 'round fixedKey digitKey', 'Number 3'], ['num4', '4', 54, 155, 42, 42, 'round fixedKey digitKey', 'Number 4'],
+      ['num5', '5', 130, 155, 42, 42, 'round fixedKey digitKey', 'Number 5'], ['num6', '6', 206, 155, 42, 42, 'round fixedKey digitKey', 'Number 6'],
+      ['num7', '7', 54, 205, 42, 42, 'round fixedKey digitKey', 'Number 7'], ['num8', '8', 130, 205, 42, 42, 'round fixedKey digitKey', 'Number 8'],
+      ['num9', '9', 206, 205, 42, 42, 'round fixedKey digitKey', 'Number 9'],
+      ['787', 'svg:list', 54, 255, 42, 42, 'round'], ['num0', '0', 130, 255, 42, 42, 'round fixedKey digitKey', 'Number 0 (held: Quick Access)'],
+      ['sap', '•••', 206, 255, 42, 42, 'round fixedKey', 'AD/SAP'],
+      ['volume', '+\n\n\n−', 54, 352, 46, 116, 'rocker fixedKey', 'Volume'],
+      ['mute', 'svg:mute', 130, 336, 42, 42, 'round fixedKey', 'Mute'],
+      ['402', '⌃', 206, 324, 46, 58, 'rockerTop'], ['403', '⌄', 206, 381, 46, 58, 'rockerBottom'],
+      ['428', 'svg:mic', 130, 404, 42, 42, 'round'],
+      ['773', 'svg:home', 54, 440, 44, 44, 'round homeKey'], ['241', 'svg:input', 206, 440, 44, 44, 'round'],
+      ['wheel', '', 130, 532, 170, 170, 'wheel fixedKey', 'Wheel and arrows'],
+      ['ok', '', 130, 532, 64, 64, 'round okKey fixedKey', 'OK (press the wheel)'],
+      ['412', 'svg:back', 54, 625, 44, 44, 'round'], ['139', 'svg:settings', 206, 625, 44, 44, 'round'],
+      ['398', '•', 50, 668, 44, 18, 'colour red'], ['399', '••', 104, 668, 44, 18, 'colour green'],
+      ['400', '•••', 158, 668, 44, 18, 'colour yellow'], ['blue-hold', '••••', 212, 668, 44, 18, 'colour blue'],
+      ['netflix', 'NETFLIX', 76, 708, 100, 32, 'appKey fixedKey netflixKey', 'NETFLIX'], ['1098', 'Apps', 184, 708, 100, 32, 'appKey'],
+      ['1042', 'Disney+', 76, 746, 100, 32, 'appKey'], ['1083', 'VIVO go', 184, 746, 100, 32, 'appKey'],
+      ['1043', 'LG Channels', 76, 784, 100, 32, 'appKey smallApp'], ['1086', 'alexa', 184, 784, 100, 32, 'appKey']
     ];
+    // Printed on the remote, not buttons: the captions under the LIST row and the NFC mark. [text, x, y, classes]
+    var REMOTE_PRINT = [['LIST', 54, 282, 'remoteCaption'], ['QUICK\nACCESS', 130, 286, 'remoteCaption'],
+      ['AD/SAP', 206, 282, 'remoteCaption'], ['N', 130, 838, 'remoteNfc']];
     function remotePage() {
       var page = el('div', 'full settings settingsCategory remotePage'), card = el('section', 'settingsCard remoteCard');
       var wrap = el('div', 'remoteWrap'), body = el('div', 'remoteBody'), info = el('div', 'remoteInfo');
@@ -1448,7 +1468,14 @@
       }
       var KEY_ICONS = { mic: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></svg>',
         back: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 7 4.5 11.5 9 16"/><path d="M5 11.5h9a5 5 0 0 1 0 10h-2"/></svg>',
-        list: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M5 7h14M5 12h14M5 17h14"/></svg>' };
+        list: '<svg viewBox="0 0 30 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M3 7h9M3 12h9M3 17h9M17 18l4-12M23 12h5"/></svg>',
+        power: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M12 3.5v8M7.2 6.6a7.5 7.5 0 1 0 9.6 0"/></svg>',
+        mute: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z"/><path d="M15.5 9.5l5 5M20.5 9.5l-5 5"/></svg>' };
+      REMOTE_PRINT.forEach(function (print) {
+        var mark = el('span', print[3], print[0]);
+        mark.style.left = print[1] + 'px'; mark.style.top = print[2] + 'px';
+        body.appendChild(mark);
+      });
       REMOTE_KEYS.forEach(function (key) {
         var icon = /^svg:/.test(key[1]) ? key[1].slice(4) : '';
         var node = button('remoteKey ' + key[6], icon ? '' : key[1], function () { remap(key); });
@@ -1467,27 +1494,200 @@
         remoteState = { error: true, buttons: [] }; now.textContent = 'Remote buttons need the Aurora backend.';
       });
     }
-    function category(id) {
-      if (id === 'remote') return remotePage();
-      var page = el('div', 'full settings settingsCategory'), content = el('section', 'settingsCard');
-      var rows = el('div', 'rows'), layer;
-      content.appendChild(el('h2', '', labels[id])); content.appendChild(rows); page.appendChild(content);
-      if (id === 'streaming') {
-        content.appendChild(el('p', 'settingsCredits', 'Movie and show data: TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB. Where-to-watch data: JustWatch.'));
+    /* Settings pages (2.5.5, the owner's redesign of every Launcher settings page; the main list stays as it is). Four
+       designs, chosen in Appearance > Settings pages:
+       - Split view (the default): the category's icon, name and summary on the left; its settings on the right in
+         named groups, each with a line that says what it does.
+       - Tiles: one tile per setting (icon, name, what it does, its value).
+       - Sidebar: every category down the left (moving onto one shows it on the right), its settings on the right.
+       - Classic: the single list of 2.5.4 and before.
+       In the new designs an On / Off setting is drawn as a switch. META: [group, what it does, icon] per setting. */
+    var SETTINGS_DESIGNS = { split: 'Split view', tiles: 'Tiles', sidebar: 'Sidebar', classic: 'Classic' };
+    function design() { return SETTINGS_DESIGNS[cfg.settingsDesign] ? cfg.settingsDesign : 'split'; }
+    var SUMMARY = { appearance: 'Theme, Liquid Glass, tint and the look of these pages', home: 'Header tabs, clocks and the HDMI shortcuts',
+      quick: 'What Quick Settings shows', inputs: 'The HDMI picker the Input button opens', remote: 'What each button of the remote does',
+      streaming: 'The TV tab and the look of streaming', pc: 'The PC tab and the PC player', apps: 'Apps hidden from the launcher',
+      screensaver: 'When the screensaver starts, and its fireworks', profiles: 'Profiles and who is watching',
+      privacy: 'Ads, tracking and LG\'s own services', system: 'Start-up, updates, reports and the version' };
+    var META = {
+      'Overall theme': ['Look', 'The colours and layout of the whole launcher.', 'image'],
+      'Home layout': ['Look', 'How Home is laid out.', 'home'],
+      'Settings pages': ['Look', 'How these settings pages look.', 'sliders'],
+      'Restore default appearance': ['Look', 'Puts the theme\'s own look back.', 'sync'],
+      'Liquid Glass tint': ['Liquid Glass', 'A colour over every glass surface.', 'leaf'],
+      'Tint strength': ['Liquid Glass', 'How strong the tint is.', 'sun'],
+      'Liquid Glass TV settings': ['Liquid Glass', 'LG\'s own settings app drawn as glass.', 'glassSettings'],
+      'Weather location': ['Weather', 'The place the weather and temperature are for.', 'sun'],
+      'Header tabs': ['Header', 'Which tabs the header shows.', 'apps'],
+      'Second clock': ['Clock', 'A second time zone beside the clock.', 'recent'],
+      'Temperature beside the clock': ['Clock', 'The outside temperature next to the time.', 'sun'],
+      'HDMI shortcuts': ['Home', 'The look of the HDMI shortcuts above the dock.', 'input'],
+      '“hello” greeting at start': ['Home', 'A greeting when the launcher starts.', 'user'],
+      'Second clock in Quick Settings': ['Clock', 'A second time zone in Quick Settings.', 'recent'],
+      'Temperature in Quick Settings': ['Clock', 'The temperature beside the Quick Settings clock.', 'sun'],
+      'Quick settings buttons': ['Buttons', 'Which round buttons and app shortcuts show.', 'sliders'],
+      'Large quick settings shortcuts': ['Buttons', 'Which large tiles show.', 'apps'],
+      'Notification banners': ['Notices', 'Short banners, for example for a new wallpaper.', 'spark'],
+      'Do Not Disturb': ['Notices', 'Holds every banner back.', 'moon'],
+      'Input picker theme': ['Look', 'The look of the HDMI picker.', 'input'],
+      'Liquid Glass picker size': ['Look', 'How large the Liquid Glass picker is.', 'picture'],
+      'Preview input picker': ['Inputs', 'Opens the picker as the Input button would.', 'play'],
+      'Manage picker inputs': ['Inputs', 'Show, hide or rename each input.', 'sliders'],
+      'TV tab': ['TV', 'What the TV header opens.', 'play'],
+      'Streaming theme': ['TV', 'The look of the TV submenu and its player.', 'cinema'],
+      'Search & Cinema Mode': ['Search', 'Needs a TMDB key on the TV.', 'search'],
+      'PC appearance': ['PC', 'The PC tab: the PC player itself, or Aurora\'s catalog.', 'plex'],
+      'PC player settings': ['PC player', 'Quality, subtitles and languages of the PC player.', 'settings'],
+      'Open PC player': ['PC player', 'Opens the PC player app.', 'play'],
+      'Hidden apps': ['Apps', 'Apps hidden from the launcher; bring them back here.', 'apps'],
+      'Screensaver starts after': ['Timing', 'Idle time before the screensaver starts.', 'recent'],
+      'After a title is paused': ['Timing', 'How soon a paused film or show gets the screensaver.', 'recent'],
+      'Fireworks': ['Look', 'Speed and number of the fireworks.', 'spark'],
+      'Profiles': ['Profiles', 'A profile circle beside the clock.', 'user'],
+      'Profile': ['Profiles', 'Who is watching now.', 'user'],
+      'Privacy & ads': ['Privacy', 'Blocklists, and LG\'s ad and tracking settings.', 'dnd'],
+      'Start on Aurora at power-on': ['Start-up', 'Aurora comes up when the TV turns on.', 'home'],
+      'TV settings': ['TV', 'LG\'s own settings app.', 'settings'],
+      'Update launcher': ['Updates', 'Looks for a newer Aurora on GitHub.', 'sync'],
+      'Send a report to GitHub': ['Updates', 'Files a bug report with the logs.', 'spark'],
+      'Aurora version': ['Updates', 'The version that runs now.', 'aurora']
+    };
+    var openPage = null;                  // the category page on screen: { layer, id } (Settings pages reopens it)
+    function reopenCategory(id, focus) {
+      if (openPage && openPage.layer) A.popLayer(openPage.layer);
+      category(id, focus);
+    }
+    // A row moved into view inside a page's own scroll box (split and sidebar pages scroll, tiles and classic fit).
+    function keepInView(box, node) {
+      if (!box || !box.contains(node)) return;
+      var b = box.getBoundingClientRect(), r = node.getBoundingClientRect();
+      if (r.top - 18 < b.top) box.scrollTop -= b.top - r.top + 18;
+      else if (r.bottom + 18 > b.bottom) box.scrollTop += r.bottom - b.bottom + 18;
+    }
+    function settingRow(item, look, catId, run, scroller) {
+      var meta = META[item[0]] || [];
+      var r = row(item[0], item[1], run, item[3]);
+      if (item[4]) r.classList.add(item[4]);      // 'rowWrap': a label that may take two lines
+      if (scroller) r.onFocused = function () { keepInView(scroller, r); };
+      if (look === 'classic') return r;
+      var label = r.querySelector('.rLabel'), text = el('span', 'rText');
+      r.insertBefore(text, label); text.appendChild(label);
+      if (meta[1]) text.appendChild(el('span', 'rDesc', meta[1]));
+      if (look === 'tiles') {
+        var icon = el('span', 'settingsIcon'); icon.innerHTML = A.UI[meta[2]] || A.UI[ico[catId]] || A.UI.sliders;
+        r.insertBefore(icon, r.firstChild);
       }
-      function draw(focus) {
+      if (item[1] === 'On' || item[1] === 'Off') { r.classList.add('isSwitch'); r.classList.toggle('switchOn', item[1] === 'On'); }
+      else if (item[1] === '›') r.classList.add('isLink');
+      return r;
+    }
+    // The settings of category `id` into `holder`, in design `look` (split view groups them under their names).
+    function fillRows(id, holder, look, redraw, focus, layerOf, scroller) {
+      holder.textContent = '';
+      var groups = {}, focused = null;
+      pages[id](redraw).filter(Boolean).forEach(function (item) {
+        var r = settingRow(item, look, id, function () { item[2](); if (A.topLayer() === layerOf()) redraw(item[0]); }, scroller);
+        if (item[0] === 'Search & Cinema Mode') mediaRow = r.querySelector('.rValue');
+        var target = holder;
+        if (look === 'split') {
+          var name = (META[item[0]] || [])[0] || labels[id];
+          if (!groups[name]) {
+            var group = el('div', 'settingsGroup'), list = el('div', 'groupRows');
+            group.appendChild(el('h4', 'settingsGroupName', name)); group.appendChild(list);
+            holder.appendChild(group); groups[name] = list;
+          }
+          target = groups[name];
+        }
+        target.appendChild(r);
+        if (focus === item[0]) focused = r;
+      });
+      if (focused && A.topLayer() === layerOf()) A.setFocus(focused);
+      return focused;
+    }
+    var CREDITS = 'Movie and show data: TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB. Where-to-watch data: JustWatch.';
+    function category(id, focus) {
+      if (id === 'remote') return remotePage();
+      var look = design();
+      if (look === 'sidebar') return sidebarPage(id, focus);
+      var page = el('div', 'full settings settingsCategory settingsDesign-' + look), content = el('section', 'settingsCard');
+      var rows = el('div', 'rows'), layer, scroller = null, side = null;
+      if (look === 'split') {
+        side = el('section', 'settingsCard settingsSplitSide');
+        var hero = el('span', 'settingsHeroIcon'); hero.innerHTML = A.UI[ico[id]] || A.UI.sliders;
+        side.appendChild(hero); side.appendChild(el('h2', '', labels[id])); side.appendChild(el('p', 'settingsSummary', SUMMARY[id] || ''));
+        content.classList.add('settingsSplitMain');
+        scroller = el('div', 'settingsScroll'); scroller.appendChild(rows); content.appendChild(scroller);
+        page.appendChild(side); page.appendChild(content);
+      } else {
+        content.appendChild(el('h2', '', labels[id]));
+        if (look === 'tiles') content.appendChild(el('p', 'settingsSummary', SUMMARY[id] || ''));
+        content.appendChild(rows); page.appendChild(content);
+      }
+      if (id === 'streaming') (side || content).appendChild(el('p', 'settingsCredits', CREDITS));
+      function draw(label) {
         if (layer && A.topLayer() !== layer) return;
-        rows.textContent = '';
-        pages[id](draw).filter(Boolean).forEach(function (d) {
-          var r = row(d[0], d[1], function () { d[2](); if (A.topLayer() === layer) draw(d[0]); }, d[3]);
-          if (d[4]) r.classList.add(d[4]);      // 'rowWrap': a label that may take two lines (Remote buttons)
-          if (d[0] === 'Search & Cinema Mode') mediaRow = r.querySelector('.rValue');
-          rows.appendChild(r);
-          if (focus === d[0]) A.setFocus(r);
-        });
+        fillRows(id, rows, look, draw, label, function () { return layer; }, scroller);
       }
       draw();
       layer = A.pushLayer({ el: page, instant: A.overlay });
+      openPage = { layer: layer, id: id };
+      if (focus) draw(focus);
+    }
+    /* Sidebar design: the categories down the left in your own order, with Power last. Moving onto one shows its
+       settings on the right (after a short pause, so running down the list stays quick); OK on it moves into them;
+       ◀ from the settings goes back to the category. Remote buttons opens its picture of the remote on OK. */
+    function sidebarPage(id, focus) {
+      var page = el('div', 'full settings settingsCategory settingsDesign-sidebar'), layer, current = '', timer = 0;
+      var side = el('nav', 'settingsCard settingsSidebar'), main = el('section', 'settingsCard settingsSideMain');
+      var title = el('h2', '', ''), summary = el('p', 'settingsSummary', ''), scroller = el('div', 'settingsScroll');
+      var rows = el('div', 'rows'), credits = el('p', 'settingsCredits', CREDITS), items = {};
+      scroller.appendChild(rows); main.appendChild(title); main.appendChild(summary); main.appendChild(scroller); main.appendChild(credits);
+      page.appendChild(side); page.appendChild(main);
+      function sideItem(cid, name, iconHtml, run) {
+        var item = button('row settingsSideItem', undefined, run);
+        var icon = el('span', 'settingsIcon'); icon.innerHTML = iconHtml;
+        item.appendChild(icon); item.appendChild(el('span', 'rLabel', name));
+        item.onFocused = function () {
+          clearTimeout(timer);
+          if (cid && cid !== current) timer = setTimeout(function () { if (A.topLayer() === layer) show(cid); }, 160);
+        };
+        side.appendChild(item);
+        return item;
+      }
+      order().forEach(function (cid) {
+        items[cid] = sideItem(cid, labels[cid], A.UI[ico[cid]] || A.UI.sliders, function () {
+          clearTimeout(timer);
+          if (cid === 'remote') return remotePage();
+          if (cid !== current) show(cid);
+          var first = rows.querySelector('.f'); if (first) A.setFocus(first);
+        });
+      });
+      sideItem('', 'Power', A.UI.screenOff, function () { powerPanel(); });
+      function draw(label) {
+        if (layer && A.topLayer() !== layer) return;
+        if (current === 'remote') {
+          rows.textContent = '';
+          rows.appendChild(settingRow(['Open the picture of the remote', '›', remotePage], 'sidebar', 'remote', remotePage, scroller));
+          return;
+        }
+        fillRows(current, rows, 'sidebar', draw, label, function () { return layer; }, scroller);
+      }
+      function show(cid) {
+        current = cid;
+        Object.keys(items).forEach(function (k) { items[k].classList.toggle('on', k === cid); });
+        title.textContent = labels[cid]; summary.textContent = SUMMARY[cid] || '';
+        credits.style.display = cid === 'streaming' ? '' : 'none';
+        scroller.scrollTop = 0;
+        draw();
+      }
+      show(id);
+      layer = A.pushLayer({ el: page, instant: A.overlay, first: '.settingsSideMain .f', onKey: function (direction) {
+        if (direction !== 'left' || !main.contains(S.focus) || !items[current]) return false;
+        A.setFocus(items[current]);
+        return true;
+      } });
+      openPage = { layer: layer, id: id };
+      if (focus) draw(focus);
     }
     function order() {
       var ids = Object.keys(labels), saved = (cfg.settingsOrder || []).filter(function (id) { return labels.hasOwnProperty(id); });

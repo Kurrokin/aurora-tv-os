@@ -33,7 +33,10 @@ const ACTIONS = {
   back: 'BACK (held: Recently opened)'
 };
 const COMMON = Object.keys(ACTIONS).filter(id => id !== 'back');
-// The buttons of the LG C4's Magic Remote (MR24) that lginputhook can bind, with what Aurora's preset makes them do.
+// The buttons of the owner's Magic Remote that lginputhook can bind, with what Aurora's preset makes them do. Key codes
+// from LG's own key map on the TV (/etc/webos-profile/common/profile_keymap.json): Apps is IR_KEY_APPS (1098); the key
+// the owner's remote labels VIVO go is taken to be 1083 (IR_KEY_USP, LG's "Movies key" slot) until the button check
+// confirms it. Guide (362) is not on the owner's remote; its "switched off" binding stays for remotes that have it.
 const BUTTONS = [
   { code: '773', button: 'Home', does: 'Opens Aurora\'s Home (instead of LG\'s Home).' },
   { code: '139', button: 'Settings (gear)', does: 'Opens Aurora\'s Quick Settings over whatever is on screen; pressed again it closes.' },
@@ -45,11 +48,12 @@ const BUTTONS = [
   { code: '1086', button: 'Alexa', does: 'Brightness 0; pressed again, the brightness it had.' },
   { code: '1042', button: 'Disney+', does: 'Screen off (the sound stays); any button turns the picture back on.' },
   { code: '1043', button: 'LG Channels', does: 'Picture mode Eco; pressed again, Cinema.' },
-  { code: '1083', button: 'Movies', does: 'Starts or stops Aurora\'s screensaver.' },
+  { code: '1083', button: 'VIVO go', does: 'Starts or stops Aurora\'s screensaver.' },
+  { code: '1098', button: 'Apps', does: 'The TV\'s own.' },
   { code: '398', button: 'Red', does: 'Sends Power to the soundbar set up in LG Universal Control.' },
   { code: '399', button: 'Green', does: 'The TV\'s own (players use it to hide their controls).' },
   { code: '400', button: 'Yellow', does: 'The TV\'s own.' },
-  { code: '787', button: 'Channel List', does: 'Does nothing (switched off).' },
+  { code: '787', button: 'LIST', does: 'Does nothing (switched off).' },
   { code: '362', button: 'Guide', does: 'Does nothing (switched off).' },
   { code: '428', button: 'Microphone', does: 'Does nothing (switched off).' }
 ];

@@ -24,6 +24,8 @@ Native PC player integration uses the complete pinned upstream client with a sep
 Its final settings-isolation build and remaining hardware checks are tracked explicitly in [TASKS.md](TASKS.md).
 The private GitHub updater is implemented; its TV credential setup is deferred at the owner's request.
 
+Aurora **2.5.5** (2026-12-12) redesigns every Launcher settings page in four designs to choose from in Appearance > **Settings pages**: **Split view** (the default), **Tiles**, **Sidebar** and **Classic** (the look before). The Remote buttons picture follows the owner's own remote, and the PC player shows **Next episode** for the Torrents episodes Aurora groups from file names. Details: [docs/verification/2.5.5.md](docs/verification/2.5.5.md).
+
 Aurora **2.5.4** (2026-12-11) stops the PC player's black screen after a film ends (Aurora opens its PC submenu), keeps the screensaver's paused wait when the pointer moves, and adds **After a title is paused** to the screensaver settings. Launcher settings get one **Power** entry (Restart and Turn off), hold-to-move categories, **Show all presets** for picture modes, and a picture of the remote for Remote buttons, where each button can be remapped. SSH diagnostics persist in `logs/aurorad.log`. Details: [docs/verification/2.5.4.md](docs/verification/2.5.4.md).
 
 Aurora **2.5.2** (2026-12-09) stops the TV running out of memory from the watched.cx browser (a memory guard and trips that close
@@ -91,12 +93,13 @@ For each button, choose **Add keybind**, enter the ID, pick **Execute**, paste t
 | Alexa | 1086 | brightness 0, pressed again back (`bright-zero`) |
 | Disney+ | 1042 | screen off (`screen-off`) |
 | LG Channels | 1043 | Eco, pressed again Cinema (`eco`) |
-| Movies | 1083 | fireworks on / off (`screensaver`) |
+| VIVO go (LG's Movies key slot) | 1083 | fireworks on / off (`screensaver`) |
+| Apps | 1098 | the TV's own (can be remapped in Launcher settings > Remote buttons) |
 | Home | 773 | Aurora's Home tab (`launcher`; Aurora is also LG Home) |
 | Settings (gear) | 139 | Aurora's control center over whatever is on screen (`control-center`) |
 | Input | 241 | Aurora's HDMI picker over whatever is on screen (`inputs`) |
 | BACK | 412 | taken over: a short press is sent on as BACK, holding it 0.45 s opens Recently opened (`back`) |
-| Channel List / Guide | 787 / 362 | switched off (`ignore`): one of them is the button left of 0 |
+| LIST / Guide | 787 / 362 | switched off (`ignore`): LIST is the button left of 0; the owner's remote has no Guide |
 | Blue (held 0.6 s) | 401 | Game Optimizer on / off (not a binding: aurorad reads the hook log; a short press stays the blue button) |
 | Red | 398 | Send Power to the optical soundbar configured in LG Universal Control (`soundbar`) |
 
@@ -118,7 +121,7 @@ To run it by hand: `sh /var/lib/webosbrew/init.d/aurora --inputhook` over SSH. I
 * Pressing Alexa a second time restores your previous brightness. Remote shortcuts show no pop-ups.
 * Brightness changes the picture setting **OLED Pixel Brightness** (`backlight`) in steps of 5. Change the step in `config.json`.
 * Screen-off stays off even when YouTube or another app tries to wake the screen. Press any button to turn the screen back on.
-* **Remote buttons picture (2.5.4).** Launcher settings > Remote buttons shows a picture of the remote. Hover a button to read what it does now and Aurora's preset; OK changes it to the TV's own, nothing, or one of Aurora's actions (`POST /remote {code, action}`). BACK can only be Aurora's or the TV's.
+* **Remote buttons picture (2.5.4; drawn after the owner's remote in 2.5.5).** Launcher settings > Remote buttons shows a picture of the remote. Hover a button to read what it does now and Aurora's preset; OK changes it to the TV's own, nothing, or one of Aurora's actions (`POST /remote {code, action}`). BACK can only be Aurora's or the TV's.
 
 ## 3. Screensaver
 `aurorad` starts the screensaver after **15 seconds** without activity in Aurora or other apps when media is idle, paused or stopped.
@@ -131,7 +134,7 @@ press, in every app (the TV submenu's player, the PC player, YouTube). `pausedId
 it; 0 turns it off.
 **After a title is paused (2.5.4).** Aurora settings > Screensaver has **After a title is paused**: 15 s, 30 s, 1, 2, 5 or 10 min, or the same as **Screensaver starts after**. Pointer motion from a held Magic Remote no longer restarts that wait; button presses do. BACK while the saver lies over an app only ends the saver; the saver closes whatever is in front.
 Choose **0 fireworks · black screen** in the Fireworks panel for a static black screen. The default shows one firework at a time.
-Tap **Fireworks** in Quick Settings or press the dedicated Movies button to toggle it. Hold the Quick Settings shortcut to choose its speed.
+Tap **Fireworks** in Quick Settings or press the VIVO go button (LG's Movies key, 1083) to toggle it. Hold the Quick Settings shortcut to choose its speed.
 LG's own clock screensaver is switched off by aurorad
 (`"lgScreensaver": true` in `tv/config.json` gives it back).
 
@@ -181,6 +184,7 @@ Fireworks, Wallpaper (OK picks a random wallpaper), Eco, Launcher settings, Game
 Screen off and profiles are in the header. Press Screen off to turn off the panel. Hold it to open the restart confirmation.
 **Launcher settings** opens in the overlay when Quick Settings is over another app or input.
 **Power (2.5.4).** Launcher settings > Power has **Restart the TV** and **Turn off the TV** in one entry. Hold OK on a category in Launcher settings to pick it up; ◀ ▶ ▲ ▼ or the pointer move it, OK saves, and BACK puts it back.
+**Settings pages (2.5.5).** Launcher settings > Appearance > **Settings pages** chooses how every settings page looks: **Split view** (the default: the category's icon and summary on the left, its settings in named groups on the right with a line on what each does), **Tiles** (a tile per setting), **Sidebar** (every category down the left; moving onto one shows it, ◀ goes back to it) or **Classic** (the single list from before 2.5.5). On / Off settings are switches in the new designs. The main Launcher settings list stays the same.
 Quick Settings also opens over the TV submenu and over a playing title (2.5.1). BACK or the Settings button closes only the drawer.
 
 **Sleep** schedules a full TV shutdown. Open the picker and choose **Cancel sleep timer**, or hold OK on the Sleep
@@ -254,6 +258,10 @@ the resume setting with each launch that names no title, so the TV does not repl
 **Back during a film (2.5.0, checked on the C4 in 2.5.1).** With the themed PC catalog, Back while a film is open goes to the player,
 which asks **Stop watching?** while it plays; a paused film leaves. Before 2.5.0 aurorad ended the film at once. On the player's
 own screens Back returns to the PC catalog.
+**Next episode for Torrents episodes (2.5.5).** The Torrents library has no Plex show data, so Plex keeps every file as a film. An
+episode opened from a show Aurora grouped from file names carries the episodes after it, and the PC player's bar shows **Next**:
+it plays the following file at once, with the screen black in between and without going back to Aurora. When a film ends, Stop
+or BACK still bring Aurora's PC submenu back (the owner's choice, 2026-12-12).
 
 **Stop question and Green (installed, not yet checked with the owner).** In the Aurora build of the PC player (installed on the
 C4, `plxnative` SHA-256 `8b3b38c2…`), Back during playback asks **Stop watching?** with **Keep watching** (selected) and **Stop**.

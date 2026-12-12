@@ -46,11 +46,15 @@
       if (current(request)) message('Could not get a Plex sign-in code.', 'Try again', link);
     });
   }
-  function play(key, isShow, layer) {
+  /* next (2.5.5): the episodes after this one in a show Aurora grouped from file names (the Torrents library). Plex keeps
+     those files as films with no queue, so the PC player shows Next in its bar only for the keys Aurora names
+     (parameters.aurora.next, native/pc-next.patch). */
+  function play(key, isShow, layer, next) {
     if (launching) return;
     var origin = revision;
     launching = true;
     api('native?key=' + encodeURIComponent(key) + (isShow ? '&action=open' : '')).then(function (params) {
+      if (next && next.length && params && params.aurora) params.aurora.next = next.slice(0, 200);
       if (visible() && origin === revision && A.topLayer() === layer) return A.openNativePlex(params, true);
     }).catch(function () {
       if (visible() && origin === revision) A.toast('Could not open this title in PC player');
@@ -66,9 +70,13 @@
       api('episodes?section=' + encodeURIComponent(selected) + '&group=' + encodeURIComponent(show.key)).then(function (reply) {
         if (!box.isConnected) return;
         wrap.textContent = '';
-        (reply.items || []).forEach(function (episode) {
+        var items = reply.items || [];
+        items.forEach(function (episode, index) {
           var label = 'S' + episode.season + ' E' + episode.episode + ' · ' + (episode.title || show.title);
-          wrap.appendChild(button('row', label, function () { play(episode.key, false, layer); }));
+          wrap.appendChild(button('row', label, function () {
+            play(episode.key, false, layer, items.slice(index + 1).map(function (later) { return String(later.key); })
+              .filter(function (later) { return /^\d{1,20}$/.test(later); }));
+          }));
         });
         if (!wrap.children.length) wrap.textContent = 'No episodes found.';
         if (A.topLayer() === layer) A.setFocus(wrap.querySelector('.f'));
