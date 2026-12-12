@@ -82,7 +82,7 @@ function log() {
    also kept in BASE/logs/aurorad.log (2.5.4), which survives a restart: two files of 256 KB at most (aurorad.log and
    aurorad.log.1), written in the background, at most a few lines a minute. */
 const KEEP_LOG = path.join(BASE, 'logs', 'aurorad.log');
-const KEEP_LINES = /^(?:network:|LAN:|power:|SSH|Homebrew SSH|Restarting unresponsive|Restored the configured|listening on|paused |no screensaver|idle \d|screensaver|closing LG screensaver|PC player|memory low|front:|nothing in front|Aurora opened|TV power-off|sleep timer|picture mode)/;
+const KEEP_LINES = /^(?:network:|LAN:|Quick Settings|launcher start|power:|SSH|Homebrew SSH|Restarting unresponsive|Restored the configured|listening on|paused |no screensaver|idle \d|screensaver|closing LG screensaver|PC player|memory low|front:|nothing in front|Aurora opened|TV power-off|sleep timer|picture mode)/;
 let keepQueue = [], keepWriting = false, keepWritten = 0;
 function keepLine(text, line) {
   if (!KEEP_LINES.test(text) || keepQueue.length > 200) return;
@@ -106,6 +106,10 @@ function flushKeep() {
    PC player kept in the background); webOS then ends apps it does not need. A low moment is logged at most every 10
    minutes, with the app in front. */
 let launcherEvents = 0, lowMemoryLoggedAt = -Infinity;
+// Seconds since the TV started (/proc/uptime), for the cold-start timeline (2.5.5): "launcher start ... | up 44 s".
+function uptimeS() {
+  try { return Math.round(parseFloat(fs.readFileSync('/proc/uptime', 'utf8'))); } catch (_) { return -1; }
+}
 function memAvailableMB() {
   try {
     const m = /MemAvailable:\s+(\d+)/.exec(fs.readFileSync('/proc/meminfo', 'utf8'));
@@ -133,7 +137,7 @@ function swapFreeMB() {
    Memory is read every 2 s (/proc/meminfo); each step is logged. */
 const BROWSER = 'com.webos.app.browser';
 const HEAVY_BACKGROUND = [BROWSER, 'com.aurora.pcplayer', 'netflix', 'amazon', 'com.disney.disneyplus-prod',
-  'com.apple.appletv', 'youtube.leanback.v4', 'airplay'];
+  'com.apple.appletv', 'youtube.leanback.v4', 'airplay', 'com.aurora.cc'];   // the kept Quick Settings overlay (2.5.5)
 let siteTrip = null, memoryGuardAt = -Infinity, memoryBusy = false;
 async function closeApp(id, why) {
   const r = await luna('luna://com.webos.applicationManager/closeByAppId', { id }, 4000);
@@ -545,7 +549,8 @@ function launch(id, params, timeout) {
     params._t = lastLaunchStamp;
   }
   const payload = { id, params };
-  if (isLauncher(id)) payload.keepAlive = true;
+  // Quick Settings' overlay is kept too (2.5.5): its next opening reuses the loaded page (see armOverlayIdle).
+  if (isLauncher(id) || id === CC_APP) payload.keepAlive = true;
   return luna('luna://com.webos.applicationManager/launch', payload, timeout);
 }
 const CC_APP = 'com.aurora.cc';        // the control center, inputs, recents and fireworks overlay (build.sh)
@@ -1688,8 +1693,9 @@ const COMMANDS = {
   'recents': function () { return openRecents(false); },
   'inputs': async function () {
     readInputStatus(0).catch(function () {});
-    if (isLauncher(fgApp)) return launch(launcherId(), { inputs: true });
+    if (isLauncher(fgApp)) return pushToPage({ inputs: true }) ? { returnValue: true } : launch(launcherId(), { inputs: true });
     await captureGlass();
+    armOverlayIdle();
     return launch(CC_APP, { inputs: true });
   },
   // For a remote button: Aurora's control center when Aurora is in front, otherwise the TV settings
@@ -1698,8 +1704,15 @@ const COMMANDS = {
   // keeps playing). In Aurora itself: Aurora's own control center. Pressing again closes it. If the overlay cannot open,
   // the launcher shows it instead, and BACK goes back to the app.
   'control-center': async function () {
-    if (isLauncher(fgApp)) return launch(launcherId(), { controlCenter: true });
+    if (isLauncher(fgApp)) {
+      ccAsked = { at: performance.now(), how: 'in Aurora' };
+      if (pushToPage({ controlCenter: true })) return { returnValue: true };
+      ccAsked.how = 'in Aurora, relaunched';
+      return launch(launcherId(), { controlCenter: true });
+    }
+    ccAsked = { at: performance.now(), how: 'over ' + (fgApp || 'the screen') };
     await captureGlass();
+    armOverlayIdle();
     const r = await launch(CC_APP, { controlCenter: true });
     if (r.returnValue !== false) return r;
     log('control center overlay did not open:', r.errorText, '- using the launcher');
@@ -1727,6 +1740,35 @@ async function captureGlass() {
   const r = await luna('luna://com.webos.service.capture/executeOneShot',
     { path: GLASS_SHOT, method: 'DISPLAY', width: 480, height: 270, format: 'JPEG' }, 600);
   if (r && r.returnValue === true) glassShotAt = Date.now();
+}
+
+/* Quick Settings faster (2.5.5, the owner).
+   - In Aurora: the launcher page keeps one request waiting on GET /page-events; the Settings and Input buttons answer it
+     with their launch parameters, so the page opens Quick Settings or the picker at once instead of webOS relaunching
+     Aurora. With no request waiting (a page between two requests), the relaunch is used as before.
+   - Over another app or HDMI: the overlay app is launched with webOS's keepAlive, so closing it hides it and the next
+     opening reuses the loaded page instead of starting it again. It is ended after 10 minutes without use, and the
+     memory guard closes it like the other heavy apps when memory is short.
+   - Every opening is timed: "Quick Settings shown N ms after the button (...)" in the kept log. */
+const pageWaiters = new Set();
+let ccAsked = null, overlayIdleTimer = 0;
+function pushToPage(params) {
+  if (!pageWaiters.size) return false;
+  const now = Date.now();
+  lastLaunchStamp = lastLaunchStamp > now + 1000 ? now : Math.max(now, lastLaunchStamp + 1);
+  const body = { params: Object.assign({}, params, { _t: lastLaunchStamp }) };
+  for (const res of pageWaiters) send(res, 200, body);
+  pageWaiters.clear();
+  return true;
+}
+function armOverlayIdle() {
+  clearTimeout(overlayIdleTimer);
+  overlayIdleTimer = setTimeout(async function idle() {
+    if (actualForeground === CC_APP) { overlayIdleTimer = setTimeout(idle, 600000); return; }
+    if (!(await runningApps()).includes(CC_APP)) return;
+    const r = await luna('luna://com.palm.webappmanager/killApp', { appId: CC_APP }, 3000);
+    log('Quick Settings overlay ended after 10 minutes unused:', r.returnValue === false ? 'refused ' + (r.errorText || '') : 'ok');
+  }, 600000);
 }
 
 /* ---------------------------------------------------------- http */
@@ -2039,10 +2081,26 @@ const server = http.createServer(async function (req, res) {
     }
     // The launcher's own report for the crash audit: each start of its page (a fresh start after the TV or WebAppMgr
     // ended it shows here) and script errors, with the memory the TV had left at that moment.
+    if (u.pathname === '/page-events' && req.method === 'GET') {
+      pageWaiters.add(res);
+      const timer = setTimeout(() => { if (pageWaiters.delete(res)) send(res, 200, {}); }, 25000);
+      res.on('close', () => { clearTimeout(timer); pageWaiters.delete(res); });
+      return;
+    }
+    if (u.pathname === '/cc-shown' && req.method === 'POST') {
+      const b = await readBody(req) || {};
+      if (ccAsked && performance.now() - ccAsked.at < 10000) {
+        log('Quick Settings shown', Math.round(performance.now() - ccAsked.at) + ' ms after the button (' + ccAsked.how +
+          (/^over /.test(ccAsked.how) ? (b.kept === true ? ', kept page' : ', new page') : '') + ')');
+        ccAsked = null;
+      }
+      return send(res, 200, { ok: true });
+    }
     if (u.pathname === '/launcher-event' && req.method === 'POST') {
       const b = await readBody(req) || {};
       const clean = value => String(value == null ? '' : value).replace(/[\r\n\t]+/g, ' ').slice(0, 300);
-      if (launcherEvents++ < 200) log('launcher', clean(b.event), clean(b.detail), '| MemAvailable', memAvailableMB() + ' MB');
+      if (launcherEvents++ < 200) log('launcher', clean(b.event), clean(b.detail), '| MemAvailable', memAvailableMB() + ' MB' +
+        (b.event === 'start' ? ' | up ' + uptimeS() + ' s' : ''));
       return send(res, 200, { ok: true });
     }
     // Launcher settings > Remote buttons (2.5.3, tv/remote.js): Aurora's button preset, all or one button at a time.
@@ -2134,8 +2192,8 @@ server.listen(cfg.port, '127.0.0.1', function () { log('listening on 127.0.0.1:'
     if (tvPower === 'Active' || isPictureOff(tvPower) || /^screen saver$/i.test(tvPower)) return ensureSsh();
   };
   setInterval(checkSsh, 15000);
-  // LAN presence (2.5.5, tv/ssh.js): every 15 s the TV pings its router and announces its address.
-  const lanTick = require('./ssh').lanPresence({ fs, log, run: (command, args) => new Promise((resolve, reject) => {
+  // LAN presence (2.5.5, tv/ssh.js): every 15 s the TV pings its router and the computers that came over SSH, and announces its address.
+  const lanTick = require('./ssh').lanPresence({ fs, log, peersFile: path.join(BASE, 'lan-peers.json'), run: (command, args) => new Promise((resolve, reject) => {
     cp.execFile(command, args, { timeout: 4000 }, error => error ? reject(error) : resolve());
   }) });
   setInterval(() => {
@@ -2168,7 +2226,7 @@ server.listen(cfg.port, '127.0.0.1', function () { log('listening on 127.0.0.1:'
     if (result.returnValue === true) {
       if (reason === 'boot') fs.closeSync(fs.openSync(bootMarker, 'a'));
       powerGuard = { until: performance.now() + 6000, activity: userActivity, tries: 2 };
-      log('Aurora opened on ' + reason + ' over ' + (foreground || 'an empty screen'));
+      log('Aurora opened on ' + reason + ' over ' + (foreground || 'an empty screen') + ' | up ' + uptimeS() + ' s');
       confirmFront(userActivity, 4);
     } else retry();
   }
@@ -2206,6 +2264,16 @@ server.listen(cfg.port, '127.0.0.1', function () { log('listening on 127.0.0.1:'
         await luna('luna://com.webos.service.activitymanager/cancel', { activityId: state.bootActivity }, 3000);
         delete state.bootActivity; saveState();
       }
+      /* 2.5.5: older boot activities that were never cancelled (one id is remembered; each luna-send is another creator,
+         so "replace" did not catch them, and a cancel that timed out during a busy start still forgot the id) all fired
+         at the cold start of 2026-12-12: five launches of Aurora at 36.5 s; six were found.
+         Every activity with this name is cancelled before the new one is made. */
+      const listed = await luna('luna://com.webos.service.activitymanager/list',
+        { details: true, subscribers: false, current: false, internal: false }, 4000);
+      const old = (Array.isArray(listed?.activities) ? listed.activities : [])
+        .filter(a => a && a.name === 'com.aurora.launcher.boot' && Number.isSafeInteger(a.activityId));
+      for (const a of old) await luna('luna://com.webos.service.activitymanager/cancel', { activityId: a.activityId }, 3000);
+      if (old.length) log('cold start launch: ' + old.length + ' earlier boot ' + (old.length === 1 ? 'activity' : 'activities') + ' removed');
       if (!cfg.launchLauncherOnBoot || settings.startOnLauncher === false) return;
       const created = await luna('luna://com.webos.service.activitymanager/create', { activity: {
         name: 'com.aurora.launcher.boot', description: 'Open Aurora early at a cold start',

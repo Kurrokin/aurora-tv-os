@@ -1557,9 +1557,20 @@
       'Aurora version': ['Updates', 'The version that runs now.', 'aurora']
     };
     var openPage = null;                  // the category page on screen: { layer, id } (Settings pages reopens it)
+    var rootLayer = null, switching = false;   // the settings screen's own layer: the index, or the root sidebar
+    // Settings pages changed (2.5.5): the settings screen is built again in the new design, on the same setting. Sidebar
+    // replaces the main menu as well, so the whole screen is closed (without its onClose) and opened again.
     function reopenCategory(id, focus) {
-      if (openPage && openPage.layer) A.popLayer(openPage.layer);
-      category(id, focus);
+      switching = true;
+      if (rootLayer) A.popLayer(rootLayer);
+      else if (openPage && openPage.layer) A.popLayer(openPage.layer);
+      switching = false;
+      openRoot(id, focus);
+    }
+    function closeSettings() {
+      if (switching) return;
+      if (fromQuickSettings) A.openCC();
+      else if (A.overlay) A.endOverlay();
     }
     // A row moved into view inside a page's own scroll box (split and sidebar pages scroll, tiles and classic fit).
     function keepInView(box, node) {
@@ -1639,34 +1650,67 @@
     }
     /* Sidebar design: the categories down the left in your own order, with Power last. Moving onto one shows its
        settings on the right (after a short pause, so running down the list stays quick); OK on it moves into them;
-       ◀ from the settings goes back to the category. Remote buttons opens its picture of the remote on OK. */
-    function sidebarPage(id, focus) {
-      var page = el('div', 'full settings settingsCategory settingsDesign-sidebar'), layer, current = '', timer = 0;
+       ◀ from the settings goes back to the category. Remote buttons opens its picture of the remote on OK.
+       2.5.5 (the owner): with Sidebar chosen, the main Launcher settings menu is this page too (root): it opens with the
+       focus on the first category, hold OK on a category picks it up (▲ ▼ move it, OK puts it here, BACK cancels), and
+       BACK closes the settings. */
+    function sidebarPage(id, focus, root) {
+      var page = el('div', 'full settings settingsCategory settingsDesign-sidebar' + (root ? ' settingsRoot' : '')), layer,
+        current = '', timer = 0;
       var side = el('nav', 'settingsCard settingsSidebar'), main = el('section', 'settingsCard settingsSideMain');
       var title = el('h2', '', ''), summary = el('p', 'settingsSummary', ''), scroller = el('div', 'settingsScroll');
-      var rows = el('div', 'rows'), credits = el('p', 'settingsCredits', CREDITS), items = {};
+      var rows = el('div', 'rows'), credits = el('p', 'settingsCredits', CREDITS), items = {}, powerItem;
+      var moving = null, movingFrom = null;
       scroller.appendChild(rows); main.appendChild(title); main.appendChild(summary); main.appendChild(scroller); main.appendChild(credits);
+      side.appendChild(el('h3', 'settingsSideTitle', 'Aurora settings'));
       page.appendChild(side); page.appendChild(main);
-      function sideItem(cid, name, iconHtml, run) {
-        var item = button('row settingsSideItem', undefined, run);
+      function sideItem(cid, name, iconHtml, run, hold) {
+        var item = button('row settingsSideItem', undefined, run, hold);
         var icon = el('span', 'settingsIcon'); icon.innerHTML = iconHtml;
         item.appendChild(icon); item.appendChild(el('span', 'rLabel', name));
         item.onFocused = function () {
           clearTimeout(timer);
-          if (cid && cid !== current) timer = setTimeout(function () { if (A.topLayer() === layer) show(cid); }, 160);
+          if (cid && cid !== current && !moving) timer = setTimeout(function () { if (A.topLayer() === layer) show(cid); }, 160);
         };
         side.appendChild(item);
         return item;
       }
+      function categoryItems() { return Array.prototype.filter.call(side.children, function (node) { return node.dataset.category; }); }
+      function pickUp(item) {
+        if (moving) return putDown();
+        clearTimeout(timer);
+        moving = item; movingFrom = categoryItems().map(function (node) { return node.dataset.category; });
+        item.classList.add('moving');
+        summary.textContent = '▲ ▼ move it · OK puts it here · BACK puts it back';
+        A.setFocus(item);
+      }
+      function putDown(cancel) {
+        if (!moving) return false;
+        var item = moving; moving = null;
+        if (cancel) movingFrom.forEach(function (cid) { side.insertBefore(items[cid], powerItem); });
+        else save({ settingsOrder: categoryItems().map(function (node) { return node.dataset.category; }) });
+        item.classList.remove('moving');
+        summary.textContent = SUMMARY[current] || '';
+        A.setFocus(item);
+        return true;
+      }
+      function moveBy(step) {
+        var list = categoryItems(), i = list.indexOf(moving), j = i + step;
+        if (i < 0 || j < 0 || j >= list.length) return;
+        side.insertBefore(moving, step > 0 ? list[j].nextSibling : list[j]);
+        A.setFocus(moving);
+      }
       order().forEach(function (cid) {
-        items[cid] = sideItem(cid, labels[cid], A.UI[ico[cid]] || A.UI.sliders, function () {
+        var item = items[cid] = sideItem(cid, labels[cid], A.UI[ico[cid]] || A.UI.sliders, function () {
+          if (moving) return putDown();
           clearTimeout(timer);
           if (cid === 'remote') return remotePage();
           if (cid !== current) show(cid);
           var first = rows.querySelector('.f'); if (first) A.setFocus(first);
-        });
+        }, function () { pickUp(item); });
+        item.dataset.category = cid;
       });
-      sideItem('', 'Power', A.UI.screenOff, function () { powerPanel(); });
+      powerItem = sideItem('', 'Power', A.UI.screenOff, function () { if (moving) return putDown(); powerPanel(); });
       function draw(label) {
         if (layer && A.topLayer() !== layer) return;
         if (current === 'remote') {
@@ -1685,13 +1729,22 @@
         draw();
       }
       show(id);
-      layer = A.pushLayer({ el: page, instant: A.overlay, first: '.settingsSideMain .f', onKey: function (direction) {
-        if (direction !== 'left' || !main.contains(S.focus) || !items[current]) return false;
-        A.setFocus(items[current]);
-        return true;
-      } });
+      layer = A.pushLayer({ el: page, instant: A.overlay, first: root && !focus ? '.settingsSideItem.on' : '.settingsSideMain .f',
+        onKey: function (direction) {
+          if (moving) {
+            if (direction === 'up' || direction === 'down') moveBy(direction === 'up' ? -1 : 1);
+            return true;
+          }
+          if (direction !== 'left' || !main.contains(S.focus) || !items[current]) return false;
+          A.setFocus(items[current]);
+          return true;
+        },
+        onBack: function () { return putDown(true); },
+        onClose: root ? closeSettings : undefined });
       openPage = { layer: layer, id: id };
+      if (root) rootLayer = layer;
       if (focus) draw(focus);
+      return layer;
     }
     function order() {
       var ids = Object.keys(labels), saved = (cfg.settingsOrder || []).filter(function (id) { return labels.hasOwnProperty(id); });
@@ -1766,16 +1819,23 @@
       list.appendChild(power);
     }
     card.appendChild(indexHint);
-    drawIndex();
-    L = A.pushLayer({ el: box, instant: A.overlay, onKey: function (direction) {
-      if (!moving) return false;
-      var step = direction === 'left' ? -1 : direction === 'right' ? 1 : direction === 'up' ? -columns() : columns();
-      moveBy(step);
-      return true;
-    }, onBack: function () { return putDown(true); }, onClose: function () {
-      if (fromQuickSettings) A.openCC();
-      else if (A.overlay) A.endOverlay();
-    } });
+    // The settings screen in the chosen design (2.5.5): the root sidebar, or the main list with a page opened over it.
+    function openRoot(focusId, focusLabel) {
+      if (design() === 'sidebar') return sidebarPage(focusId || order()[0], focusLabel, true);
+      drawIndex();
+      L = rootLayer = A.pushLayer({ el: box, instant: A.overlay, onKey: function (direction) {
+        if (!moving) return false;
+        var step = direction === 'left' ? -1 : direction === 'right' ? 1 : direction === 'up' ? -columns() : columns();
+        moveBy(step);
+        return true;
+      }, onBack: function () { return putDown(true); }, onClose: closeSettings });
+      if (focusId) {
+        var at = list.querySelector('[data-category="' + focusId + '"]');
+        if (at) A.setFocus(at);
+        category(focusId, focusLabel);
+      }
+    }
+    openRoot();
     A.api('/media/status').then(function (s) {
       tmdb = s.configured ? 'TMDB key found · ' + s.region : 'TMDB key not set';
       if (mediaRow && mediaRow.isConnected) mediaRow.textContent = tmdb;

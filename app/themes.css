@@ -680,3 +680,7 @@ body.bakedGlass[data-hdmi-style="glass"] .hdmi.focus { background: rgba(255, 255
 .settingsCategory.settingsDesign-sidebar .settingsCard .rows { margin: 0; grid-template-columns: 1fr; gap: 12px; }
 .settingsCategory.settingsDesign-sidebar .settingsSideMain .row { min-height: 80px; padding: 10px 26px; }
 .settingsSideMain .settingsCredits { margin-top: 14px; }
+/* Sidebar as the main settings menu (2.5.5): the screen's title above the categories, and a category picked up to move. */
+.settingsSideTitle { margin: 4px 18px 10px; font-size: 22px; font-weight: 600; letter-spacing: .02em; opacity: .7; }
+.settings .settingsSidebar .row.settingsSideItem { min-height: 54px; }
+.settings .settingsSidebar .row.settingsSideItem.moving { box-shadow: 0 0 0 4px #7fb3ff, 0 10px 24px rgba(0, 0, 0, .45); transform: scale(1.02); }

@@ -84,23 +84,36 @@ function create(opts) {
   function item(id) { return CATALOG.filter(function (c) { return c.id === id; })[0] || null; }
 
   // Holds one service down now
-  async function holdDown(it) {
-    const sc = systemctl(), ic = initctl();
-    if (sc && it.unit) {
-      try {
-        fs.mkdirSync(transient, { recursive: true });
-        const m = maskFile(it);
-        if (!fs.existsSync(m)) fs.symlinkSync('/dev/null', m);
-      } catch (e) { log('could not mask', it.id, e.message); return false; }
-      await run(sc, ['daemon-reload']);
-      await run(sc, ['stop', it.unit]);
+  async function holdDown(it) { return (await holdDownAll([it])).length === 1; }
+  /* Holds these services down together (2.5.5): every mask first, then one systemd reload and one stop for all of them.
+     On the C4 each reload during the TV's start took about 6 s, and each mask-reload-stop round was followed by systemd
+     restarting WebAppMgr, which ended Aurora's page: with five services held one by one, Aurora was closed and reopened
+     four times between 70 s and 100 s after power-on (2026-12-12). Returns the services held down. */
+  async function holdDownAll(items) {
+    const sc = systemctl(), ic = initctl(), units = [], held = [];
+    for (const it of items) {
+      if (sc && it.unit) {
+        try {
+          fs.mkdirSync(transient, { recursive: true });
+          const m = maskFile(it);
+          if (!fs.existsSync(m)) fs.symlinkSync('/dev/null', m);
+        } catch (e) { log('could not mask', it.id, e.message); continue; }
+        units.push(it.unit);
+      }
+      held.push(it);
     }
-    if (ic && it.upstart) await run(ic, ['stop', it.upstart]);
-    pidsOf(it.bin).forEach(function (pid) { try { process.kill(pid, 'SIGTERM'); } catch (e) { /* gone */ } });
+    if (units.length) {
+      await run(sc, ['daemon-reload']);
+      await run(sc, ['stop'].concat(units));
+    }
+    for (const it of held) if (ic && it.upstart) await run(ic, ['stop', it.upstart]);
+    held.forEach(function (it) { pidsOf(it.bin).forEach(function (pid) { try { process.kill(pid, 'SIGTERM'); } catch (e) { /* gone */ } }); });
     // Some ignore SIGTERM (LG's nudge sat in "stop-sigterm" for over 40 s on webOS 11.2): masked, it cannot come back, so finish it
-    await new Promise(function (r) { setTimeout(r, opts.killWaitMs === undefined ? 3000 : opts.killWaitMs); });
-    pidsOf(it.bin).forEach(function (pid) { try { process.kill(pid, 'SIGKILL'); log(it.id, 'did not stop, killed'); } catch (e) { /* gone */ } });
-    return true;
+    if (held.length) await new Promise(function (r) { setTimeout(r, opts.killWaitMs === undefined ? 3000 : opts.killWaitMs); });
+    held.forEach(function (it) {
+      pidsOf(it.bin).forEach(function (pid) { try { process.kill(pid, 'SIGKILL'); log(it.id, 'did not stop, killed'); } catch (e) { /* gone */ } });
+    });
+    return held;
   }
   // Lets one service run again (it starts at the next boot or when something needs it)
   async function release(it) {
@@ -154,13 +167,13 @@ function create(opts) {
   // Boot, and every few minutes: hold down again whatever is in the list (the mask lives in /run and is gone after a reboot)
   function apply() { return serialize(applyHeld); }
   async function applyHeld() {
-    const off = disabledList(), done = [];
+    const off = disabledList(), todo = [];
     for (const id of off) {
       const it = item(id);
       if (!it || !exists(it)) continue;
-      if (!isMasked(it) || pidsOf(it.bin).length) { await holdDown(it); done.push(id); }
+      if (!isMasked(it) || pidsOf(it.bin).length) todo.push(it);
     }
-    return done;
+    return (await holdDownAll(todo)).map(function (it) { return it.id; });
   }
   function start() {
     apply().then(function (d) { if (d.length) log('held down at start:', d.join(', ')); }).catch(function () {});

@@ -364,21 +364,27 @@
   /* Over another app or HDMI (the overlay app) there is no wallpaper: aurorad captures the screen just before the overlay
      opens, and that picture is blurred into the glass instead. Without a picture (a protected app captures black, or the
      overlay was opened another way) the graphite glass stays. */
+  /* glassReady (2.5.5): Quick Settings over another app slides in once its glass is baked (at most 120 ms after the picture
+     was asked for), so the drawer does not repaint while it moves. */
+  var glassReady = null;
   function overlayGlass() {
     if (!OVERLAY) return;
     document.body.classList.remove('bakedGlass'); glassURL = '';
-    var img = new Image(), asked = Date.now();
+    var img = new Image(), asked = Date.now(), done;
+    glassReady = new Promise(function (resolve) { done = resolve; setTimeout(resolve, 120); });
     img.crossOrigin = 'anonymous';
+    img.onerror = function () { done(); };
     img.onload = function () {
-      if (Date.now() - asked > 4000) return;
+      if (Date.now() - asked > 4000) return done();
       try {                                         // a black picture keeps the graphite glass
         var c = document.createElement('canvas'); c.width = 16; c.height = 9;
         var g = c.getContext('2d'); g.drawImage(img, 0, 0, 16, 9);
         var d = g.getImageData(0, 0, 16, 9).data, sum = 0;
         for (var i = 0; i < d.length; i += 4) sum += d[i] + d[i + 1] + d[i + 2];
-        if (sum / (d.length / 4) < 6) return;
-      } catch (e) { return; }
+        if (sum / (d.length / 4) < 6) return done();
+      } catch (e) { return done(); }
       bakeGlass(img);
+      done();
     };
     img.src = API + '/glass-shot.jpg?t=' + asked;
   }
@@ -1243,19 +1249,27 @@
     ccBase = S.layers.length; clearTimeout(ccOverT); syncCcStack();
     var drawer = $('cc');
     setFocus(drawer.querySelector('.ccRound .f') || drawer.querySelector('.f'));    // the first round button (your order)
-    if (OVERLAY && !ccDrawn) {
+    if (OVERLAY && (!ccDrawn || document.hidden || glassReady)) {
       // A new overlay window has not drawn the drawer yet: draw it closed, then slide it in once the window shows,
-      // so the slide is seen instead of finishing before webOS presents the window.
+      // so the slide is seen instead of finishing before webOS presents the window. A kept overlay (2.5.5) waits for
+      // its window too, and for the glass of the new screen picture.
       ccDrawn = true;
       void drawer.offsetWidth;
+      var glass = glassReady || Promise.resolve(); glassReady = null;
       whenShown(function () {
-        requestAnimationFrame(function () { requestAnimationFrame(function () { if (S.cc) drawer.classList.remove('hidden'); }); });
+        glass.then(function () {
+          requestAnimationFrame(function () { requestAnimationFrame(function () { if (S.cc) { drawer.classList.remove('hidden'); ccShown(); } }); });
+        });
       });
-    } else drawer.classList.remove('hidden');
+    } else { drawer.classList.remove('hidden'); ccShown(); }
     clearTimeout(ccT);
-    // Status reads write into the drawer: after the slide, so it moves as one finished picture.
-    ccT = setTimeout(function () { if (S.cc) { hook('ccOpen'); refreshStatus(); refreshPicture(); refreshConnectionFeatures(); refreshPixelCleaning(); } }, OVERLAY ? 120 : 240);
+    // Status reads write into the drawer: after the slide (0.22 s), so it moves as one finished picture.
+    ccT = setTimeout(function () { if (S.cc) { hook('ccOpen'); refreshStatus(); refreshPicture(); refreshConnectionFeatures(); refreshPixelCleaning(); } }, 260);
   }
+  /* How long Quick Settings took from the remote button (2.5.5): aurorad notes the button and logs the time when the drawer
+     starts to slide in ("Quick Settings shown N ms after the button (...)"); a kept overlay page says so. */
+  var pageStartedAt = Date.now();
+  function ccShown() { api('/cc-shown', { kept: Date.now() - pageStartedAt > 4000 }, 3000).catch(function () {}); }
   var ccDrawn = false;
   function whenShown(run) {
     if (!document.hidden) return run();
@@ -2264,6 +2278,23 @@
     hook('siteReturn');
     return true;
   }
+  /* Quick Settings and the input picker straight from aurorad (2.5.5): while Aurora is in front, aurorad answers this
+     waiting request with the button's launch parameters instead of asking webOS to relaunch Aurora, which saves the round
+     trip through webOS. The overlay app does not listen (aurorad launches it). */
+  var listening = false;
+  function listenPage() {
+    if (OVERLAY || listening || document.hidden) return;
+    listening = true;
+    api('/page-events', undefined, 30000).then(function (r) {
+      listening = false;
+      if (r && r.params && !document.hidden) handleParams(r.params, true);
+      if (!document.hidden) setTimeout(listenPage, 20);
+    }, function () {
+      listening = false;
+      setTimeout(listenPage, 3000);                 // aurorad not answering: try again a little later
+    });
+  }
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) listenPage(); });
   document.addEventListener('webOSRelaunch', function (e) {
     var d = e && e.detail;
     try { handleParams(d && Object.keys(d).length ? d : launchParams(), true); }
@@ -2452,5 +2483,6 @@
   }
   document.addEventListener('DOMContentLoaded', function () {
     handleParams(launchParams());
+    listenPage();
   });
 })();

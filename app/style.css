@@ -156,7 +156,7 @@ body[data-view="walls"] #notes { top: auto; bottom: 38px; }
   max-height: 1024px; overflow-y: auto; overflow-x: hidden;
   position: absolute; top: 28px; right: 28px; width: 440px; padding: 22px; border-radius: 34px; z-index: 15;
   background: rgba(24, 24, 24, .66); transform: translate3d(0, 0, 0);
-  will-change: transform; contain: layout style; backface-visibility: hidden;
+  will-change: transform; contain: layout style paint; backface-visibility: hidden;
   transition: transform .22s var(--ease-in);
 }
 #cc.hidden { transform: translate3d(500px, 0, 0); pointer-events: none; transition: transform .17s var(--ease-out); }
