@@ -12,6 +12,9 @@
 - **PC player: Next episode** in the player bar for the episodes Aurora groups from file names in the Torrents library (Plex keeps
   those files as films with no next episode). Next plays the following file straight away; the PC player stays open in between.
 - **PC player checks**: the "failed" check of 2.5.3 was an upstream self-test that prints a failure on purpose; the run passed.
+- **SSH not reachable** (reproduced 2026-12-12: the TV stayed on Wi-Fi but the PC could not reach it for five minutes): every 15 s the
+  TV now pings its router and announces its address, and logs `LAN: router … answers / does not answer`.
+- **Remote picture**: the channel ▲ ▼ arrows are drawn (the TV's fonts lacked the characters used before).
 
 Evidence: docs/verification/2.5.5.md.
 
