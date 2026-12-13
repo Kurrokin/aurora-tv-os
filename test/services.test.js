@@ -58,7 +58,10 @@ function setup() {
     fs: batch.fs, path: path, base: '/data', killWaitMs: 0,
     run: async function (cmd, args) { calls.push(args.join(' ')); return null; }, log: function () {}
   });
+  let bootScans = 0;
+  batch.fs.readdirSync = function () { bootScans++; return []; };
   const held = await batched.apply();
+  assert.strictEqual(bootScans, 2, 'one snapshot per signal, regardless of the number of services');
   assert.deepStrictEqual(held, ['uploadd', 'rdxd']);
   assert.deepStrictEqual(calls, ['daemon-reload', 'stop uploadd.service rdxd.service']);
   assert.ok('/run/systemd/transient/uploadd.service' in batch.files && '/run/systemd/transient/rdxd.service' in batch.files);
@@ -66,4 +69,18 @@ function setup() {
   assert.deepStrictEqual(await batched.apply(), [], 'already masked and not running: nothing to do');
   assert.deepStrictEqual(calls, []);
   console.log('ok boot enforcement reloads systemd once for every held service');
+  let scans = 0;
+  batch.fs.readdirSync = function () { scans++; return ['self', '32', '33']; };
+  batch.fs.readlinkSync = function (name) {
+    if (name === '/proc/32/exe') return '/usr/bin/uploadd';
+    throw new Error('exited');
+  };
+  const list = batched.list();
+  assert.strictEqual(scans, 1);
+  assert.strictEqual(list.find(item => item.id === 'uploadd').running, true);
+  assert.strictEqual(list.find(item => item.id === 'rdxd').running, false);
+  batch.fs.readdirSync = function () { scans++; return []; };
+  await batched.apply();
+  assert.strictEqual(scans, 2, 'one new process snapshot for all the masked services');
+  console.log('ok one process scan per status or background check');
 })().catch(function (error) { console.error(error); process.exitCode = 1; });

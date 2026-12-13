@@ -7,7 +7,7 @@
   'use strict';
   var W = 1920, H = 1080;
   var canvas, ctx, raf = 0, running = false, last = 0, nextLaunch = 0, quiet = true;
-  var rockets = [], sparks = [];
+  var rockets = [], sparks = [], sleep = 0;
   var HUES = [0, 30, 50, 120, 190, 220, 280, 320];
   /* time: how fast everything moves; gap: ms between fireworks. solo: one firework at a time (the next one only after the
      last sparks of the previous one have gone out, then `gap`); pair: chance of a second one at the same moment */
@@ -51,7 +51,6 @@
 
   function frame(ts) {
     if (!running) return;
-    raf = requestAnimationFrame(frame);
     var real = Math.min(0.05, (ts - last) / 1000 || 0.016); last = ts;
     var dt = real * speed.time, drag = Math.pow(0.982, speed.time);
 
@@ -64,12 +63,21 @@
       // one at a time: when the sky is empty, wait the gap, then the next firework
       var empty = !rockets.length && !sparks.length;
       if (empty && !quiet) { quiet = true; nextLaunch = ts + rnd(speed.gap[0], speed.gap[1]); }
-      if (empty && ts > nextLaunch) { launch(); quiet = false; }
+      if (empty && ts < nextLaunch) {
+        // The canvas is already clear. Sleep through the gap instead of clearing 2 million pixels per frame.
+        sleep = setTimeout(function () {
+          if (!running) return;
+          last = performance.now(); raf = requestAnimationFrame(frame);
+        }, nextLaunch - ts);
+        return;
+      }
+      if (empty) { launch(); quiet = false; }
     } else if (ts > nextLaunch) {
       launch(); if (Math.random() < speed.pair) launch();
       nextLaunch = ts + rnd(speed.gap[0], speed.gap[1]);
     }
 
+    raf = requestAnimationFrame(frame);
     for (var i = rockets.length - 1; i >= 0; i--) {
       var r = rockets[i];
       r.t += dt; r.vy += 420 * dt; r.x += r.vx * dt; r.y += r.vy * dt;
@@ -80,7 +88,7 @@
     for (var j = sparks.length - 1; j >= 0; j--) {
       var s = sparks[j];
       s.age += dt;
-      if (s.age > s.life) { sparks.splice(j, 1); continue; }
+      if (s.age > s.life) { sparks[j] = sparks[sparks.length - 1]; sparks.pop(); continue; }
       s.vx *= drag; s.vy = s.vy * drag + 70 * dt;
       s.x += s.vx * dt; s.y += s.vy * dt;
       if (s.twinkle && Math.random() < 0.3) continue;
@@ -95,10 +103,11 @@
     SPEEDS: SPEEDS,
     start: function (name) {
       speed = SPEEDS[name] || SPEEDS.slow;
-      cancelAnimationFrame(raf);
+      clearTimeout(sleep); cancelAnimationFrame(raf);
       canvas = canvas || document.getElementById('fw');
       ctx = ctx || canvas.getContext('2d');
-      canvas.width = W; canvas.height = H;
+      if (canvas.width !== W) canvas.width = W;
+      if (canvas.height !== H) canvas.height = H;
       ctx.clearRect(0, 0, W, H);
       rockets = []; sparks = []; nextLaunch = 0; quiet = true;
       canvas.classList.remove('hidden');
@@ -106,7 +115,7 @@
       if (speed !== SPEEDS.off) { last = performance.now(); raf = requestAnimationFrame(frame); }
     },
     stop: function () {
-      running = false; cancelAnimationFrame(raf);
+      running = false; clearTimeout(sleep); cancelAnimationFrame(raf);
       if (canvas) canvas.classList.add('hidden');
     },
     get running() { return running; }

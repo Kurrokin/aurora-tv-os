@@ -39,19 +39,22 @@
     box.appendChild(list); box.appendChild(note);
     function draw(focusIndex) {
       if (!box.isConnected) return;
-      list.innerHTML = '';
-      note.textContent = build(list, draw, function () { A.popLayer(L); }) || '';
+      var fragment = document.createDocumentFragment();
+      note.textContent = build(fragment, draw, function () { A.popLayer(L); }) || '';
+      list.textContent = ''; list.appendChild(fragment);
       var rows = list.children;
       if (rows.length && A.topLayer() === L) A.setFocus(rows[Math.max(0, Math.min(focusIndex || 0, rows.length - 1))]);
     }
     // For a screen that is underneath another one: refresh each row's value and action in place. Rebuilding the rows would
     // drop the element the layer will give focus back to when the screen on top closes.
     function repaint() {
-      var fresh = el('div');
+      if (!box.isConnected) return;
+      var fresh = document.createDocumentFragment();
       var text = build(fresh, draw, function () { A.popLayer(L); }) || '';
       if (fresh.children.length !== list.children.length) return;   // a different shape: it is rebuilt the next time it opens
       for (var i = 0; i < fresh.children.length; i++) {
-        list.children[i].querySelector('.rValue').textContent = fresh.children[i].querySelector('.rValue').textContent;
+        var value = list.children[i].querySelector('.rValue'), next = fresh.children[i].querySelector('.rValue').textContent;
+        if (value.textContent !== next) value.textContent = next;
         list.children[i].run = fresh.children[i].run;
       }
       note.textContent = text;

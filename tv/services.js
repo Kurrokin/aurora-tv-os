@@ -68,15 +68,34 @@ function create(opts) {
     if (item.upstart && initctl() && fs.existsSync('/etc/init/' + item.upstart + '.conf')) return true;
     return false;
   }
-  function pidsOf(bin) {
-    const pids = [];
-    let all = [];
-    try { all = fs.readdirSync(proc); } catch (e) { return pids; }
+  // A list or enforcement pass takes one /proc snapshot for every service. Always rescan
+  // immediately before signalling a process because PIDs can be reused across awaits.
+  function processes() {
+    const bins = new Map();
+    let all;
+    try { all = fs.readdirSync(proc); } catch (e) { return bins; }
     all.forEach(function (p) {
       if (!/^\d+$/.test(p)) return;
-      try { if (path.basename(fs.readlinkSync(path.join(proc, p, 'exe'))) === bin) pids.push(parseInt(p, 10)); } catch (e) { /* gone or not ours */ }
+      try {
+        const name = path.basename(fs.readlinkSync(path.join(proc, p, 'exe')));
+        if (!bins.has(name)) bins.set(name, []);
+        bins.get(name).push(Number(p));
+      } catch (e) { /* exited or inaccessible */ }
     });
-    return pids;
+    return bins;
+  }
+  // Recheck the executable just before a signal. A stop may already have released that PID.
+  function signalHeld(held, signal) {
+    const running = processes();
+    held.forEach(function (it) {
+      (running.get(it.bin) || []).forEach(function (pid) {
+        try {
+          if (path.basename(fs.readlinkSync(path.join(proc, String(pid), 'exe'))) !== it.bin) return;
+          process.kill(pid, signal);
+          if (signal === 'SIGKILL') log(it.id, 'did not stop, killed');
+        } catch (e) { /* gone */ }
+      });
+    });
   }
   function maskFile(item) { return item.unit ? path.join(transient, item.unit) : null; }
   function isMasked(item) { const m = maskFile(item); return !!m && fs.existsSync(m); }
@@ -107,12 +126,12 @@ function create(opts) {
       await run(sc, ['stop'].concat(units));
     }
     for (const it of held) if (ic && it.upstart) await run(ic, ['stop', it.upstart]);
-    held.forEach(function (it) { pidsOf(it.bin).forEach(function (pid) { try { process.kill(pid, 'SIGTERM'); } catch (e) { /* gone */ } }); });
-    // Some ignore SIGTERM (LG's nudge sat in "stop-sigterm" for over 40 s on webOS 11.2): masked, it cannot come back, so finish it
-    if (held.length) await new Promise(function (r) { setTimeout(r, opts.killWaitMs === undefined ? 3000 : opts.killWaitMs); });
-    held.forEach(function (it) {
-      pidsOf(it.bin).forEach(function (pid) { try { process.kill(pid, 'SIGKILL'); log(it.id, 'did not stop, killed'); } catch (e) { /* gone */ } });
-    });
+    if (held.length) {
+      signalHeld(held, 'SIGTERM');
+      // Some ignore SIGTERM. Give them a grace period, then take a fresh snapshot.
+      await new Promise(function (r) { setTimeout(r, opts.killWaitMs === undefined ? 3000 : opts.killWaitMs); });
+      signalHeld(held, 'SIGKILL');
+    }
     return held;
   }
   // Lets one service run again (it starts at the next boot or when something needs it)
@@ -127,10 +146,10 @@ function create(opts) {
   }
 
   function list() {
-    const off = disabledList();
+    const off = disabledList(), running = processes();
     return CATALOG.map(function (c) {
       return { id: c.id, title: c.title, desc: c.desc, recommended: c.recommended, present: exists(c),
-        running: pidsOf(c.bin).length > 0, disabled: off.indexOf(c.id) >= 0 };
+        running: running.has(c.bin), disabled: off.indexOf(c.id) >= 0 };
     });
   }
   let changes = Promise.resolve();
@@ -168,10 +187,13 @@ function create(opts) {
   function apply() { return serialize(applyHeld); }
   async function applyHeld() {
     const off = disabledList(), todo = [];
+    let running;
     for (const id of off) {
       const it = item(id);
       if (!it || !exists(it)) continue;
-      if (!isMasked(it) || pidsOf(it.bin).length) todo.push(it);
+      if (!isMasked(it)) { todo.push(it); continue; }
+      if (!running) running = processes();
+      if (running.has(it.bin)) todo.push(it);
     }
     return (await holdDownAll(todo)).map(function (it) { return it.id; });
   }

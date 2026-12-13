@@ -157,9 +157,12 @@ body[data-view="walls"] #notes { top: auto; bottom: 38px; }
   position: absolute; top: 28px; right: 28px; width: 440px; padding: 22px; border-radius: 34px; z-index: 15;
   background: rgba(24, 24, 24, .66); transform: translate3d(0, 0, 0);
   will-change: transform; contain: layout style; backface-visibility: hidden;
-  transition: transform .22s var(--ease-in);
+  transition: transform .17s var(--ease-in);
 }
-#cc.hidden { transform: translate3d(500px, 0, 0); pointer-events: none; transition: transform .17s var(--ease-out); }
+#cc.hidden { transform: translate3d(500px, 0, 0); pointer-events: none; transition: transform .13s var(--ease-out); }
+@media (prefers-reduced-motion: reduce) {
+  #cc, #cc.hidden { transition: none; }
+}
 /* the drawer scrolls with the remote's focus (main.js setFocus); no scrollbar is drawn */
 #cc { scrollbar-width: none; }
 #cc::-webkit-scrollbar { display: none; width: 0; height: 0; }

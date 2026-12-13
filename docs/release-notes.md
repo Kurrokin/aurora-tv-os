@@ -1,3 +1,15 @@
+# Aurora 2.5.6
+
+- System settings and the version popup show the version from the installed package.
+- Home requests apps immediately and can show saved dock icons while the TV services start. The launcher loads 23% fewer bytes of HTML, CSS and JavaScript up front.
+- Quick Settings starts reading picture and network state when it opens. The drawer defers expensive drawing until the slide finishes. A second press can reverse the slide without losing focus.
+- Apps, wallpapers and the dock reuse existing tiles. The settings editor loads on demand. PC library requests share results for up to 30 seconds, and solo fireworks stop rendering during quiet gaps.
+- Watched 26 remains the default TV tab. Browser and Live TV remain available in Launcher settings.
+
+Deployed to the C4 on December 13 with HDMI 3 left in front. The [physical C4 checks](https://github.com/Kurrokin/aurora-tv-os/blob/v2.5.6/docs/verification/2.5.6.md) include 67 passing tests and measurements in a background WebAppMgr frame. Full restart time and visible animation smoothness still require a live check.
+
+## Earlier releases
+
 # Aurora 2.5.5
 
 - **TV submenu removed; the TV tab opens the browser, or Live TV by choice** (2026-12-12, the owner's request). The TV tab opens watched.cx in

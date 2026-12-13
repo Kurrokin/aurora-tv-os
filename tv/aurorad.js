@@ -1710,7 +1710,9 @@ const COMMANDS = {
   // the launcher shows it instead, and BACK goes back to the app.
   'control-center': async function () {
     if (isLauncher(fgApp)) return launch(launcherId(), { controlCenter: true });
-    await captureGlass();
+    // A second press closes the existing drawer. Never capture the overlay over itself.
+    if (actualForeground === CC_APP) glassShotAt = 0;
+    else await captureGlass();
     const r = await launch(CC_APP, { controlCenter: true });
     if (r.returnValue !== false) return r;
     log('control center overlay did not open:', r.errorText, '- using the launcher');
@@ -1808,7 +1810,14 @@ const server = http.createServer(async function (req, res) {
   if (req.method === 'OPTIONS') return send(res, 204, '');
   try {
     const u = new URL(req.url, 'http://localhost');
-    if (u.pathname === '/apps') return send(res, 200, { apps: await listApps() });
+    // Home gets one consistent app list and dock. The overlay only needs the apps.
+    if (u.pathname === '/apps') {
+      if (u.searchParams.get('home') === '1') {
+        const [apps, dock] = await Promise.all([listApps(), getDock()]);
+        return send(res, 200, { apps, dock });
+      }
+      return send(res, 200, { apps: await listApps() });
+    }
     if (u.pathname === '/apps/uninstall' && req.method === 'POST') {
       const body = await readBody(req);
       if (!authorizedApp(body)) return send(res, 403, { error: 'Launcher authorization required' });
@@ -1947,7 +1956,15 @@ const server = http.createServer(async function (req, res) {
       }
       return send(res, 200, settingsResponse());
     }
-    if (u.pathname === '/settings') return send(res, 200, settingsResponse());
+    if (u.pathname === '/settings') {
+      // This reply does not wait for app enumeration, inputs, network status or Plex.
+      if (u.searchParams.get('home') === '1') {
+        const [, mediaStatus] = await media('/media/status', {});
+        return send(res, 200, { settings: settingsResponse(), recent, mediaStatus,
+          weather: validWeather(settings.weather) || cfg.weather, wallpaper: wallpapers.current() });
+      }
+      return send(res, 200, settingsResponse());
+    }
     // Recently opened: the × above an app stops it and takes it off the list (an HDMI input is only taken off the list)
     if (u.pathname === '/recent/close' && req.method === 'POST') {
       const b = await readBody(req);

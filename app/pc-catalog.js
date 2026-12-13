@@ -9,7 +9,7 @@
   function api(path, body) { return A.api('/plex/' + path, body, 25000); }
   function visible() { return A.S.view === 'plex' && !document.hidden; }
   function current(request) { return request === revision && A.S.view === 'plex'; }
-  function focus(node) { if (node && visible() && !A.topLayer()) A.setFocus(node); }
+  function focus(node) { if (node && visible() && !A.S.cc && !A.topLayer()) A.setFocus(node); }
   function native(params) { A.openNativePlex(params); }
   function nativeSettings() { return A.openPcSettings(); }
   function message(text, label, action) {
@@ -33,6 +33,7 @@
     });
   }
   function link() {
+    libraries = null;
     var request = ++revision;
     message('Getting a Plex sign-in code…');
     api('link', {}).then(function (status) {
@@ -70,14 +71,15 @@
       api('episodes?section=' + encodeURIComponent(selected) + '&group=' + encodeURIComponent(show.key)).then(function (reply) {
         if (!box.isConnected) return;
         wrap.textContent = '';
-        var items = reply.items || [];
+        var items = reply.items || [], rows = document.createDocumentFragment();
         items.forEach(function (episode, index) {
           var label = 'S' + episode.season + ' E' + episode.episode + ' · ' + (episode.title || show.title);
-          wrap.appendChild(button('row', label, function () {
+          rows.appendChild(button('row', label, function () {
             play(episode.key, false, layer, items.slice(index + 1).map(function (later) { return String(later.key); })
               .filter(function (later) { return /^\d{1,20}$/.test(later); }));
           }));
         });
+        wrap.appendChild(rows);
         if (!wrap.children.length) wrap.textContent = 'No episodes found.';
         if (A.topLayer() === layer) A.setFocus(wrap.querySelector('.f'));
       }).catch(function () {
@@ -160,30 +162,44 @@
     if (A.placeGlass) A.placeGlass();             // the rail's glass lines up with the wallpaper (pc-appearance.css)
     focus(rail.querySelector('.on')); page(request);
   }
+  // Opening during prefetch shares the pending read. Never retain a failed or unlinked check.
+  var libraryRead = null, libraries = null, librariesAt = 0;
+  function readLibraries() {
+    if (libraryRead) return libraryRead;
+    var age = Date.now() - librariesAt;
+    if (libraries && age >= 0 && age < 30000) return Promise.resolve(libraries);
+    libraryRead = api('status').then(function (status) {
+      if (!status.linked) return null;
+      return api('sections').then(function (reply) {
+        if (Array.isArray(reply.sections) && reply.sections.length) {
+          libraries = reply; librariesAt = Date.now();
+        }
+        return reply;
+      });
+    }).finally(function () { libraryRead = null; });
+    return libraryRead;
+  }
   function open() {
     var request = ++revision;
     view.dataset.theme = A.cfg.pcTheme || 'classic';
     view.textContent = '';
-    api('status').then(function (status) {
+    readLibraries().then(function (reply) {
       if (!current(request)) return;
-      if (!status.linked) return message('Link your Plex account to use the themed catalog.', 'Link Plex', link);
-      return api('sections').then(function (reply) {
-        if (!current(request)) return;
-        sections = Array.isArray(reply.sections) ? reply.sections : [];
-        if (!sections.length) return message('No libraries were found.', 'Refresh', open);
-        var saved = A.cfg.plexLibs || {}, order = Array.isArray(saved.order) ? saved.order : [];
-        sections = sections.map(function (section, index) {
-          var position = order.indexOf(section.key);
-          return { key: section.key, title: (saved.names || {})[section.key] || section.title,
-            position: position < 0 ? order.length + index : position };
-        }).sort(function (a, b) { return a.position - b.position; });
-        select(sections.some(function (entry) { return entry.key === selected; }) ? selected : sections[0].key);
-      });
+      if (!reply) return message('Link your Plex account to use the themed catalog.', 'Link Plex', link);
+      sections = Array.isArray(reply.sections) ? reply.sections : [];
+      if (!sections.length) return message('No libraries were found.', 'Refresh', open);
+      var saved = A.cfg.plexLibs || {}, order = Array.isArray(saved.order) ? saved.order : [];
+      sections = sections.map(function (section, index) {
+        var position = order.indexOf(section.key);
+        return { key: section.key, title: (saved.names || {})[section.key] || section.title,
+          position: position < 0 ? order.length + index : position };
+      }).sort(function (a, b) { return a.position - b.position; });
+      select(sections.some(function (entry) { return entry.key === selected; }) ? selected : sections[0].key);
     }).catch(function () {
       if (current(request)) message('Could not load your Plex libraries.', 'Try again', open);
     });
   }
-  A.pcCatalog = { open: open, resume: function () {
+  A.pcCatalog = { warm: readLibraries, open: open, resume: function () {
     if (!view.querySelector('.pcLibraries')) return open();
     focus(lastTitle && lastTitle.isConnected ? lastTitle : view.querySelector('.pcLibraries .on'));
   } };

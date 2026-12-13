@@ -1,5 +1,35 @@
 # Architecture
 
+## 2.5.6
+
+The physical C4 runs 2.5.6 following deployment on December 13. Installed scripts and styles match the source. The combined GET endpoints passed live response checks. [Results and test boundaries](verification/2.5.6.md) describe the background checks.
+
+The installer exposes each package’s manifest version through `window.auroraVersion` in its local bootstrap script. System settings and its popup use that value. Older installs can fall back to `GET /update` and its `current` value.
+
+### Startup and data
+
+`app/features.js` applies cached settings once and calls `startHome` in `app/main.js`. Home starts three independent reads and draws the stored dock without waiting for them. The overlay reads settings separately and skips the Home wallpaper stylesheet.
+
+| Read | Purpose |
+| --- | --- |
+| `GET /apps?home=1` | App list and dock, sharing one enumeration when the default dock must be calculated |
+| `GET /settings?home=1` | Settings, recent apps, media availability, weather configuration and current wallpaper |
+| `GET /inputs` | HDMI sources and status, independent of the other two reads |
+
+`tv/aurorad.js` preserves the ordinary endpoints. The new launcher accepts responses from the earlier daemon and reads the missing data separately. Settings writes are ordered. Revision checks protect pending dock, input, picture and wallpaper changes. An unchanged app list, input set or wallpaper gallery can keep its existing nodes and focus. At idle the launcher caches up to twelve dock previews under 32 KiB each. The real icon replaces its preview on success.
+
+### Quick Settings
+
+On Home, the first idle callback after a frame prepares the shortcuts. An earlier press prepares them immediately. The overlay prepares only what it needs on open. Configuration received before the window is revealed can set the initial shortcut order and focus. Picture and status reads start immediately. The transform takes 170 ms to open and 130 ms to close. A transition event releases queued writes, with a timeout fallback for missed events. A new press cancels a pending close. Reduced motion bypasses the slide.
+
+Arrow navigation uses control offsets that ignore the moving panel and the focus scale. Layout changes invalidate them. Glass placement batches geometry reads and encodes the blurred image asynchronously. Old results are discarded and replaced object URLs are released. HDMI capture still precedes overlay launch. No overlay preload, keep-alive or direct page channel was added.
+
+### Other launcher work
+
+`settings-ui.js` and `settings-ui.css` hold the editor, remote layout and wallpaper rotation. Script and style loading share pending promises. A change of view, layer or drawer cancels a pending screen action. Media controls load on first use or during idle time when configured. PC library discovery shares a request with the first open and retains only a linked, nonempty result for 30 seconds. Gallery, PC, media and privacy lists batch DOM changes. The screensaver sleeps between solo bursts and cancels its scheduled wake on stop.
+
+`tv/services.js` takes one process snapshot per check or signal phase and rechecks each executable before signalling. The existing batched systemd reload and boot launch policy remain in place.
+
 ## 2.5.5 changes
 
 **TV submenu and Watched app removed (2026-12-12, the owner's request).** The TV tab opens Watched 26 by default; the `tvTab` setting can also choose watched.cx in LG's browser through
