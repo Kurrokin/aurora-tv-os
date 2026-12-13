@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-/* Drives a page in the webOS emulator through WebAppMgr's DevTools port (9998), with Node's own modules only.
-   Run it inside the emulator (Node 20 has no WebSocket client):
+/* Drives a webOS page through WebAppMgr's DevTools port (9998), with Node's own modules only.
+   Run it on the device (Node 20 has no WebSocket client):
      node cdp.js [--page <url part>] eval '<expression>'
      node cdp.js [--page <url part>] keys Right Right Enter Back Green
      node cdp.js [--page <url part>] shot /tmp/screen.png
@@ -112,4 +112,5 @@ async function main() {
     } else throw new Error('Unknown command ' + command);
   } finally { cdp.close(); }
 }
-main().catch(err => { console.error(err.message); process.exit(1); });
+module.exports = { json, connect };
+if (require.main === module) main().catch(err => { console.error(err.message); process.exit(1); });

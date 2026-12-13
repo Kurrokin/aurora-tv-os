@@ -1,5 +1,9 @@
 # Aurora: launcher and remote tweaks for an LG C4 (webOS, rooted)
 
+**[Aurora 2.5.6](https://github.com/Kurrokin/aurora-tv-os/releases/tag/v2.5.6) · Deployed to the C4.** Home starts loading apps immediately, reuses your dock and saves small icon previews for cold starts. Quick Settings starts reading the TV's picture and network state as it opens. The slide uses a single transform and respects reduced motion. Settings, search and PC screens load their additional code when needed.
+
+The C4 runs 2.5.6. Both packages installed on December 13 after all 67 tests passed on the physical TV. Full restart time and visible animation smoothness remain unverified. [See the measurements and what remains unverified](docs/verification/2.5.6.md).
+
 **Aurora 2.4.1** also lets the Input button open the picker over whatever Aurora shows (no more jump to Home), brings
 back the dark HDMI shortcuts on Home with faster status dots, and adds **Liquid Glass tint** colours (Launcher settings >
 Appearance, now with a Classic option). Quick Settings and the input picker over HDMI or other apps blur the screen behind

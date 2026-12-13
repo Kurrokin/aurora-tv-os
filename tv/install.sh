@@ -253,10 +253,14 @@ if (!/^[a-f0-9]{64}$/.test(key || '')) {
 }
 fs.chmodSync(keyFile, 0o600);
 const keySource = 'window.auroraLocalKey = ' + JSON.stringify(key) + ';\n';
-const launchers = ['/media/developer/apps/usr/palm/applications/com.aurora.launcher', path.join(process.argv[2], 'home-app')];
-for (const app of launchers) if (fs.existsSync(path.join(app, 'index.html'))) fs.writeFileSync(path.join(app, 'app-local.js'), keySource);
-const overlay = '/media/developer/apps/usr/palm/applications/com.aurora.cc/app-local.js';
-if (fs.existsSync(path.dirname(overlay))) fs.writeFileSync(overlay, keySource);
+const apps = ['/media/developer/apps/usr/palm/applications/com.aurora.launcher',
+  '/media/developer/apps/usr/palm/applications/com.aurora.cc', path.join(process.argv[2], 'home-app')];
+for (const app of apps) {
+  const manifest = path.join(app, 'appinfo.json');
+  if (!fs.existsSync(manifest)) continue;
+  const version = JSON.parse(fs.readFileSync(manifest, 'utf8')).version;
+  fs.writeFileSync(path.join(app, 'app-local.js'), keySource + 'window.auroraVersion = ' + JSON.stringify(version) + ';\n');
+}
 NODE
 
 # (re)start backend

@@ -3,9 +3,9 @@
   'use strict';
   var A = window.Aurora, S = A.S, hooks = A.hooks, el = A.el, button = A.button;
 
-  var status = { configured: false };
+  var status = A.mediaStatus || { configured: false };
   function checkStatus() {
-    return A.api('/media/status').then(function (s) { status = s; return s; }).catch(function () { status = { configured: false, offline: true }; return status; });
+    return A.api('/media/status').then(function (s) { A.mediaStatus = status = s; return s; }).catch(function () { status = { configured: false, offline: true }; return status; });
   }
   function query(path, params) {
     var q = Object.keys(params || {}).filter(function (k) { return params[k]; })
@@ -27,7 +27,7 @@
     { provider: /youtube/i, app: /^youtube$/i }
   ];
   function appFor(service) {
-    return Object.keys(S.apps).filter(function (id) { return service.app.test(S.apps[id].title || ''); })[0];
+    return Object.keys(S.apps).find(function (id) { return service.app.test(S.apps[id].title || ''); });
   }
   function appsForProviders(names) {
     var out = [];
@@ -42,7 +42,7 @@
   }
   function serviceOfApp(id) {
     var a = S.apps[id];
-    return a && SERVICES.filter(function (s) { return s.app.test(a.title || ''); })[0];
+    return a && SERVICES.find(function (s) { return s.app.test(a.title || ''); });
   }
   // TMDB ids of the services that have an app on this TV
   function providerIds(type, only) {
@@ -86,7 +86,7 @@
       (extraButtons || []).forEach(function (b) { btns.appendChild(button('btn', b.text, b.run)); });
       if (!hadFocus) return;
       // stay on "Another pick" so pressing OK again never lands on "Open <app>" by surprise
-      var same = Array.prototype.filter.call(btns.children, function (b) { return b.textContent === name; })[0];
+      var same = Array.prototype.find.call(btns.children, function (b) { return b.textContent === name; });
       A.setFocus(name === 'Another pick' && same ? same : btns.firstElementChild);
     }
     function show(item, delay) {
@@ -122,6 +122,7 @@
     var pic = el('div', 'mpic');
     if (item.thumb || item.poster) {
       var img = el('img'); img.alt = ''; img.src = item.thumb || item.poster;
+      img.decoding = 'async'; img.loading = 'lazy';
       img.onerror = function () { img.remove(); };
       pic.appendChild(img);
     }
@@ -132,7 +133,9 @@
   }
   function fillStrip(strip, items, run, onFocus) {
     strip.innerHTML = ''; strip.scrollLeft = 0;
-    items.forEach(function (it) { strip.appendChild(card(it, run, onFocus)); });
+    var fragment = document.createDocumentFragment();
+    items.forEach(function (it) { fragment.appendChild(card(it, run, onFocus)); });
+    strip.appendChild(fragment);
   }
 
   /* ------------------------------------------------------------ search */
@@ -170,7 +173,7 @@
   /* ------------------------------------------------------------ content shelf (Glass theme) */
   // Pressing UP above the apps shows popular titles for the streaming app you were on.
   hooks.upFromHome = function () {
-    if (S.theme !== 'glass' || !status.configured) return false;
+    if (S.theme !== 'glass' || !(A.mediaStatus || status).configured) return false;
     openShelf(S.lastDock);
     return true;
   };
@@ -372,8 +375,6 @@
     timer = setTimeout(intro, 2200);
   }
 
-  var oldCcOpen = hooks.ccOpen;
-  hooks.ccOpen = function () { if (oldCcOpen) oldCcOpen(); paintCinema(); checkStatus(); };
+  hooks.paintCinema = paintCinema;
   paintCinema();
-  checkStatus();
 })();

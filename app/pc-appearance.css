@@ -4,6 +4,8 @@
    the dock's material with the chosen Liquid Glass tint. No colours of its own (2.4.1). */
 .pcLibraries { position: absolute; left: 0; right: 0; top: 116px; }
 #viewPlex .pcPosters { top: 182px; bottom: 30px; left: 70px; right: 70px; }
+/* Isolate poster decodes from the library rail and adjacent cards. */
+#viewPlex .pPic { contain: layout paint; }
 #viewPlex .pPic img { position: absolute; inset: 0; }
 #viewPlex .pcProgress { position: absolute; height: 5px; bottom: 0; left: 0; background: rgba(255, 255, 255, .92); }
 #viewPlex[data-theme="native"] .posters { grid-template-columns: repeat(10,minmax(0,1fr)); gap: 26px 20px; }
