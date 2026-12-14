@@ -131,8 +131,7 @@ test('Live TV can be hidden independently of Anime and website shortcuts',()=>{
   assert.match(run('content()'),/page:Live TV/);
   assert.doesNotMatch(run('cfg.showLive=false;cfg.showAnime=cfg.showFallback=true;header()+content()'),/page:Live TV/);
   assert.match(run('header()'),/page:Anime/);
-  assert.equal(run("cfg.player='TV browser';useBrowser()"),true);
-  assert.equal(run('cfg.showFallback=false;useBrowser()'),false);
+  assert.doesNotMatch(run("cfg.player='TV browser';hosted.toString()"),/browser\(/i);
 });
 
 test('title menu is ordered and changes with membership and recent history',()=>{

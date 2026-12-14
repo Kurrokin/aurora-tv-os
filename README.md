@@ -1,6 +1,6 @@
 # Aurora: launcher and remote tweaks for an LG C4 (webOS, rooted)
 
-**Aurora 2.6.1** includes integrated ReWatched and ReAnime.
+**Aurora 2.6.2** includes integrated ReWatched and ReAnime.
 
 Choose **Launcher settings → TV & streaming → TV tab** for ReWatched or **Launcher settings → TV & streaming → Anime tab** for ReAnime. Each tab defaults to **Integrated** unless a choice was already saved. Select the corresponding **app** to use its separate library. TV also offers Browser and Live TV. The C4 blocks LG Live TV. Both tabs can be hidden under Home → Header tabs.
 
@@ -286,7 +286,9 @@ never leaves the film.
 
 Both menus run inside Aurora without installing either app. Aurora Liquid Glass uses the launcher’s font, glass tint and wallpaper when available. Use Back to leave a title or return to the launcher. The More shortcuts moved into Settings → Browse. Press Green briefly for controls or hold for 650 ms to toggle player settings. Hold OK on a title and choose **Remove from Continue watching/Recently watched** to clear both lists and its resume point. My list stays intact.
 
-Watched requires a top-level window for its hosted player. Aurora opens that page in the TV browser when direct video is unavailable. The website controls hosted playback. Green works in Aurora’s direct player and ReAnime’s episode controls. ReAnime’s provider-specific gear still requires the pointer.
+Integrated ReWatched keeps direct video in its existing controls. Hosted movie and episode playback now uses Aurora TV Player, a hidden component bundled with Aurora. It opens the provider’s own player at watched.cx without launching LG Browser. Website shortcuts and Live TV still use the browser.
+
+The player has its own webOS storage. Phone approval from a different browser or app may not carry over. Sign in once in the new player when prompted. Watched controls session expiry and can require another confirmation. Aurora does not copy credentials or change that expiry.
 
 
 ### Other features

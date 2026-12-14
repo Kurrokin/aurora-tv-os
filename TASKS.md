@@ -6,6 +6,8 @@ Status: ✅ done and verified on the TV · 🟡 done in code, not deployed or no
 
 ### December 14
 
+- 🟡 **2.6.2.** Integrated ReWatched keeps direct video in its existing controls. Hosted movie and episode playback now uses Aurora TV Player, a hidden component bundled with Aurora. It opens the provider’s own player at watched.cx without launching LG Browser. Website shortcuts and Live TV still use the browser. Persistent site storage is enabled through a stable player identity. Permanent approval cannot be guaranteed. No device tests by request.
+
 - 🟡 **2.6.1.** Launcher settings → TV & streaming now contains both TV tab and Anime tab. Each independently chooses Integrated or the corresponding standalone app. Watched 26 has been removed from the choices. Its saved selection falls back to integrated ReWatched. The TV accepted the uninstall request. Tests and verification omitted by request.
 
 - 🟡 **2.6.0 installed, local checks passed.** Built-in TV and Anime, app selection, dedicated Anime settings, shared Liquid Glass, permanent YouTube artwork, animated opening spinner, combined history removal, Green hold and removal of More shipped together. Catalog parsing runs away from the remote event loop. Device testing excluded by owner request. [Verification](docs/verification/2.6.0.md).

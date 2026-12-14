@@ -54,6 +54,11 @@
         return reply.result;
       },
       browser(url) { return A.tryLaunch('com.webos.app.browser', { target: url }); },
+      playTitle(path) {
+        if (kind !== 'tv' || closed || document.hidden || A.topLayer() !== layer) return Promise.resolve(false);
+        return A.api('/launch', { id: 'com.aurora.tvplayer', params: { path } }, 15000)
+          .then(reply => reply.returnValue === true, () => false);
+      },
       close() { if (!closed) A.popLayer(layer); },
       ready(api) {
         controller = api;

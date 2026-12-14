@@ -22,7 +22,7 @@ const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const clean=x=>String(x||'').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim();
 function load(k,d){try{const value=JSON.parse(localStorage.getItem('aurora.tv.'+k));return Array.isArray(d)?(Array.isArray(value)?value.filter(x=>x&&typeof x==='object'):d):value??d}catch{return d}}
 function save(k,v){try{localStorage.setItem('aurora.tv.'+k,JSON.stringify(v))}catch{notify('TV storage is full')}}
-const cfg=Object.assign({showFallback:false,showLive:true,theme:'Aurora Liquid Glass',layout:'Watched',showAnime:false,player:'Automatic',episodeLayout:'Classic',bar:'Server & soundtrack',host:domains[0],lang:'dub',size:50,auto:true,autoplay:true,skip:false,titles:'English'},load('preferences',{}));
+const cfg=Object.assign({showFallback:false,showLive:true,theme:'Aurora Liquid Glass',layout:'Watched',showAnime:false,episodeLayout:'Classic',bar:'Server & soundtrack',host:domains[0],lang:'dub',size:50,auto:true,autoplay:true,skip:false,titles:'English'},load('preferences',{}));
 let refreshTask,foregroundTimer,scanGeneration=0;
 let updatesList=load('newTitles',[]),lastSync=load('lastSync',0);
 let host=cfg.host, saved=load('saved',[]), historyList=load('recent',[]);
@@ -36,8 +36,8 @@ async function read(params){
   }
   return result;
 }
-async function browser(path,hosted=false){
-  if(!hosted&&!cfg.showFallback&&!(path==='/live'&&cfg.showLive))return;
+async function browser(path){
+  if(!cfg.showFallback&&!(path==='/live'&&cfg.showLive))return;
   if(!domains.includes(host)||!/^\/(?!\/)/.test(path))return;
   if(!await frameElement.catalog.browser('https://'+host+path))notify('TV browser unavailable');
 }
@@ -485,7 +485,7 @@ function settings(sel,open){
   const toggleLabel=k=>cfg[k]?'On':'Off';
   const groups=[
     ['Appearance',cfg.layout+' · '+cfg.theme,setting('layout','Home layout',cfg.layout)+setting('showAnime','Show Anime',toggleLabel('showAnime'))+setting('showLive','Show Live TV',toggleLabel('showLive'))+setting('episodeLayout','Episode layout',cfg.episodeLayout)+setting('bar','Playback bar',cfg.bar)+setting('theme','Theme',cfg.theme)+setting('titles','Title language',cfg.titles)],
-    ['Playback',cfg.showFallback?cfg.player:'Automatic',(cfg.showFallback?setting('player','Open playback in',cfg.player):'')+'<p>Watched controls playback on hosted pages. These preferences apply to direct video.</p>'+setting('audio','Soundtrack',cfg.lang==='dub'?'English':'Original')+setting('size','Subtitle size',cfg.size+'%')+setting('autoplay','Auto play',toggleLabel('autoplay'))+setting('auto','Auto next episode',toggleLabel('auto'))+setting('skip','Skip intro & outro',toggleLabel('skip'))],
+    ['Playback','Aurora TV Player','<p>Hosted titles open in Aurora TV Player. Watched may ask for phone confirmation. These preferences apply to direct video.</p>'+setting('audio','Soundtrack',cfg.lang==='dub'?'English':'Original')+setting('size','Subtitle size',cfg.size+'%')+setting('autoplay','Auto play',toggleLabel('autoplay'))+setting('auto','Auto next episode',toggleLabel('auto'))+setting('skip','Skip intro & outro',toggleLabel('skip'))],
     ['Browse','Catalog',setting('page:Schedule','My schedule')+setting('providers','Streaming services')],
     ['Connection',host,setting('showFallback','Show website fallback',toggleLabel('showFallback'))+setting('domains','Watched domain',host)+setting('refresh','Refresh catalog',lastSync?new Date(lastSync).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'}):'')+(cfg.showFallback?setting('web','Open website'):'')],
     ['About','Version '+version,'<p>ReWatched is built into Aurora. Updates come with the launcher. Your library stays on this TV.</p>']
@@ -499,7 +499,7 @@ function settings(sel,open){
 function options(name,key,items,value){
   sheet(name,items.map((v,i)=>btn(key+':'+i,esc(v||'Any')+(value===v?icon('check'):''),'setting '+(value===v?'selected':''))).join(''),key+':'+Math.max(0,items.indexOf(value)));
 }
-const choices={episodeLayout:['Classic','List','Grid'],bar:['Server & soundtrack','Server only','Soundtrack only','Hide both'],player:['Automatic','TV browser'],layout:['Watched','Cinema','Gallery','Spotlight','Netflix','Prime Video','Apple TV'],theme:['Midnight','Liquid Glass','Aurora Liquid Glass'],titles:['English','Original'],lang:['English','Original audio'],size:[50,75,90,100,110,125,150,175,200]};
+const choices={episodeLayout:['Classic','List','Grid'],bar:['Server & soundtrack','Server only','Soundtrack only','Hide both'],layout:['Watched','Cinema','Gallery','Spotlight','Netflix','Prime Video','Apple TV'],theme:['Midnight','Liquid Glass','Aurora Liquid Glass'],titles:['English','Original'],lang:['English','Original audio'],size:[50,75,90,100,110,125,150,175,200]};
 const filters={format:['','Movie','Series'],genre:['','Action','Adventure','Animation','Comedy','Crime','Documentary','Drama','Family','Fantasy','Horror','Mystery','Romance','Science Fiction','Thriller','Western','Action & Adventure','Sci-Fi & Fantasy','Reality'],year:['',...Array.from({length:90},(_,i)=>String(new Date().getFullYear()-i))],sort:['','Top rated','Most votes','Newest']};
 function filterSheet(){
   state.filters={...state.filters,q:$('#query').value.trim()};
@@ -814,13 +814,15 @@ function rememberOpening(a,n){
   historyList=[{...old,...compactTitle(a),n,hideContinue:false},...historyList.filter(x=>x.key!==a.key)].slice(0,36);
   save('recent',historyList);
 }
-function useBrowser(){return cfg.showFallback&&cfg.player==='TV browser'}
-function hosted(a,n){
-  const path=epPath(a,n);
-  rememberOpening(a,n);
+let openingPlayer=false;
+async function hosted(a,n){
+  if(openingPlayer)return;
+  openingPlayer=true;
   if(watch)endPlayer();
-  // Watched requires a top-level browser window for its own player.
-  return browser(path,true);
+  try{
+    if(await frameElement.catalog.playTitle(epPath(a,n)))rememberOpening(a,n);
+    else notify('Could not open Aurora TV Player. Try again.');
+  }finally{openingPlayer=false}
 }
 function directPlayer(sources,tracks,continuous){
   const w=watch;
@@ -858,24 +860,22 @@ function directPlayer(sources,tracks,continuous){
   v.onended=()=>{if(w===watch&&cfg.auto&&!w.nextCanceled)advance()};
   v.onerror=()=>{
     if(w!==watch)return;
-    if(cfg.showFallback)return hosted(w.a,w.n);
-    endPlayer();notify('Video unavailable. Try another title or refresh.');
+    return hosted(w.a,w.n);
   };
   ticker=setInterval(storeProgress,8000);v.src=w.source.url;
 }
 async function startEpisode(n,continuous=false){
+  if(openingPlayer)return;
   const muted=watch?.muted||false;
   if(watch)disposePlayer();
   const a=current(),e=state.data.episodes.find(o=>o.n===n);
   if(!e?.play){notify('This episode is unavailable.');return}
-  if(useBrowser()&&(cfg.autoplay||continuous))return hosted(a,n);
   const id=++serial;
   watch={a,n,time:0,durationSec:0,playing:false,muted,label:e.t||'',row:'timeline'};
   player.innerHTML=transitionView(a,e);focus(player.querySelector('button'));
   let data;
-  try{if(!useBrowser())data=await read({kind:'play',id:a.key,ep:n,season:a.season})}catch{}
+  try{data=await read({kind:'play',id:a.key,ep:n,season:a.season})}catch{}
   if(id!==serial||!watch)return;
-  if(!data&&!cfg.showFallback){endPlayer();notify('Playback page unavailable. Try again later.');return}
   if(data?.sources?.length){
     rememberOpening(a,n);directPlayer(data.sources,data.tracks,continuous);
   }else if(cfg.autoplay||continuous)hosted(a,n);
@@ -964,7 +964,7 @@ function action(key){
     case 'settings':return settings();
     case 'section':return settings('section:'+v,expanded===v?'':v);
     case 'channel':return v==='0'?navigate('Home',{},'root'):v==='1'?navigate('Shows'):v==='2'?navigate('Movies'):navigate('Discover',{filters:{sort:v==='3'?'Top rated':'Newest'}});
-    case 'player':case 'layout':case 'episodeLayout':case 'bar':case 'theme':case 'titles':return options(({player:'Open playback in',layout:'Home layout',episodeLayout:'Episode layout',bar:'Playback bar',theme:'Theme',titles:'Title language'})[a],'set:'+a,choices[a],cfg[a]);
+    case 'layout':case 'episodeLayout':case 'bar':case 'theme':case 'titles':return options(({layout:'Home layout',episodeLayout:'Episode layout',bar:'Playback bar',theme:'Theme',titles:'Title language'})[a],'set:'+a,choices[a],cfg[a]);
     case 'size':return options('Subtitle size','set:size',choices.size,cfg.size);
     case 'audio':return options('Soundtrack','set:lang',choices.lang,choices.lang[cfg.lang==='dub'?0:1]);
     case 'set':

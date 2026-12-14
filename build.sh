@@ -6,7 +6,7 @@ set -e
 cd "$(dirname "$0")"
 VER=$(sed -n 's/.*"version": *"\([^"]*\)".*/\1/p' app/appinfo.json)
 mkdir -p dist
-rm -f dist/com.aurora.launcher_*_all.ipk dist/com.aurora.cc_*_all.ipk dist/com.aurora.watched_*_all.ipk
+rm -f dist/com.aurora.launcher_*_all.ipk dist/com.aurora.cc_*_all.ipk dist/com.aurora.watched_*_all.ipk dist/com.aurora.tvplayer_*_all.ipk
 
 build() {   # build <id> <name>; the app's appinfo.json must already be in $W/data/usr/palm/applications/<id>/
   ID=$1; NAME=$2
@@ -76,4 +76,22 @@ cat > "$W/data/usr/palm/applications/$ID/appinfo.json" <<JSON
 }
 JSON
 build $ID "Aurora quick settings"
+rm -rf "$W"
+
+# Fixed app identity for first-party Watched storage, separate from privileged launcher code.
+ID=com.aurora.tvplayer
+W=$(mktemp -d)
+DIR="$W/data/usr/palm/applications/$ID"
+mkdir -p "$DIR" "$W/data/usr/palm/packages/$ID" "$W/control"
+cp tvplayer/index.html tvplayer/player.js app/icon.png app/largeIcon.png "$DIR/"
+cat > "$DIR/appinfo.json" <<JSON
+{
+  "id":"$ID", "version":"$VER", "vendor":"Aurora", "type":"web",
+  "main":"index.html", "title":"Aurora TV Player", "resolution":"1920x1080",
+  "icon":"icon.png", "largeIcon":"largeIcon.png", "visible":false,
+  "noSplashOnLaunch":true, "spinnerOnLaunch":false,
+  "disableBackHistoryAPI":false, "handlesRelaunch":false
+}
+JSON
+build $ID "Aurora TV Player"
 rm -rf "$W"
