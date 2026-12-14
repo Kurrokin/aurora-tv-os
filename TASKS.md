@@ -4,7 +4,23 @@ Status: ✅ done and verified on the TV · 🟡 done in code, not deployed or no
 
 ## Open tasks — consolidated 2026-12-07 (updated 2026-12-12; new items 2026-12-12 and 2026-12-11)
 
+### December 14
+
+- 🟡 **2.6.0 installed, local checks passed.** Built-in TV and Anime, app selection, dedicated Anime settings, shared Liquid Glass, permanent YouTube artwork, animated opening spinner, combined history removal, Green hold and removal of More shipped together. Catalog parsing runs away from the remote event loop. Device testing excluded by owner request. [Verification](docs/verification/2.6.0.md).
+
 ### December 13
+
+- ✅ **2.5.9 · LG broadcast restarts.** Blocked new starts of the legacy DVB backend on this C4. Verified removal, reapplication and persistence across an Aurora restart. The logs show repeated starts without an exit reason. [Checks and undo](docs/verification/2.5.9.md).
+
+- ✅ **2.5.9 · Quick Settings on HDMI.** Replaced the overlay slide with native show and hide. Two live opens reached the fully open position in 221 and 129 ms. webOS delivery time can still vary. Home skips the slide for delayed commands. Installed and verified on HDMI 3.
+
+- ✅ **2.5.8 · Quick Settings on HDMI.** The C4 prepares a hidden page on HDMI when resources permit, reuses it on normal dismissal and defers status reads. Live checks confirmed reuse but showed stalls addressed in 2.5.9. [Measurements and limits](docs/verification/2.5.8.md).
+
+**2.5.7 installed on the C4 at 08:01 UTC.** [Checks and measurements](docs/verification/2.5.7.md). GitHub remains at 2.5.6.
+
+- 🟡 **Quick Settings opening and closing.** Removed the wait for screen capture over HDMI, shortened slides to 140/100 ms and eliminated an early layout. Median overlay setup fell from 67 to 52 ms. Visible motion and end-to-end remote latency still need observation.
+- 🟡 **Reported launcher crash.** Reproduced and fixed startup failure on damaged profile data and loss of focus when toggling Settings over Picture. Both cases now pass in both windows. No matching crash was logged during the reported session. The older kernel trace points to Wi-Fi Direct channel expiry. Its relationship to this report is unknown.
+- ✅ **Launcher stability and setup.** Early error logging covers the overlay, a failed deferred update no longer blocks the queue, and suspending a slide settles it. Median cached Home setup fell from 72 to 42 ms and empty-storage setup from 65 to 32 ms in the TV's background frame. 67 Node tests and eight background cases passed.
 
 - ✅ **Aurora version in System settings.** The old 2.5.5 label and popup are gone. Both read the installed version, verified as 2.5.6 in all four designs on the C4. The release uses `main` and tag `v2.5.6`.
 
@@ -222,7 +238,7 @@ Evidence: [docs/verification/2.4.1.md](docs/verification/2.4.1.md), "Fourth batc
   HDMI, the earlier dock tint elsewhere). None gives the dock, tabs and clock the same tint as Quick Settings. Desktop
   Chromium: the two compared side by side (Classic rgba(40,40,40,.40), None rgba(53,53,53,.50)). Not compared with an
   earlier screenshot.
-- 🟡 **Quick Settings blackish see-through.** Over HDMI 3 and other apps the overlay now blurs a 480×270 capture of the
+- 🟡 **Quick Settings blackish see-through (superseded for Quick Settings in 2.5.7).** Over HDMI 3 and other apps the overlay previously blurred a 480×270 capture of the
   screen taken just before it opens (`/glass-shot.jpg`, about 30 ms), so it reads as glass. A protected app captures
   black; the overlay then keeps graphite glass. C4: Quick Settings over HDMI 3 shows the picture blurred behind it.
 - ✅ **HDMI shortcuts Liquid Glass option.** Approved by the owner 2026-12-08. Launcher settings > Home & header > HDMI shortcuts: Dark or Liquid Glass

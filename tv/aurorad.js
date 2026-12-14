@@ -182,6 +182,10 @@ async function memoryGuard() {
   memoryGuardAt = performance.now();
   const running = await runningApps();
   const front = actualForeground || await readForeground();
+  if (overlayIdle && running.includes(CC_APP) && front !== CC_APP && fwApp !== CC_APP) {
+    await closeApp(CC_APP, 'release hidden drawer under memory pressure');
+    if (memAvailableMB() >= 250 && swapFreeMB() >= 64) return;
+  }
   for (const id of HEAVY_BACKGROUND) {
     if (!running.includes(id) || id === front || id === fgApp) continue;
     await closeApp(id, 'memory short: ' + mb + ' MB available, ' + swap + ' MB swap free');
@@ -228,7 +232,7 @@ const SETTINGS_FILE = path.join(BASE, 'settings.json');
 const MYLOOK_FILE = path.join(BASE, 'mylook-theme.json');
 const SETTING_TYPES = { theme: 'string', intro: 'boolean', notifications: 'boolean', dnd: 'boolean', profiles: 'object', activeProfile: 'string',
   fwSpeed: 'string', ccOrder: 'object', weather: 'object', idleSeconds: 'number', pausedIdleSeconds: 'number', blueHold: 'boolean', ccShown: 'object', ccApps: 'object', profilesOff: 'boolean',
-  plexLibs: 'object', plexPlayer: 'string', pcTheme: 'string', pcAppearance: 'string', tvTab: 'string',
+  plexLibs: 'object', plexPlayer: 'string', pcTheme: 'string', pcAppearance: 'string', tvTab: 'string', animeTab: 'string',
   headerHidden: 'object', ccGridShown: 'object', ccGridWidths: 'object', hiddenLauncherApps: 'object', settingsOrder: 'object',
   overallTheme: 'string', inputPickerTheme: 'string', inputPickerSize: 'string',
   ccFeatureButtonsManaged: 'boolean', ccPixelButtonsManaged: 'boolean', picturePresets: 'object',
@@ -238,26 +242,23 @@ const SETTING_TYPES = { theme: 'string', intro: 'boolean', notifications: 'boole
 // A second clock's time zone: an IANA name such as America/New_York, or '' for none.
 const TIME_ZONE = /^(?:|UTC|[A-Z][A-Za-z_]+(?:\/[A-Z][A-Za-z_+-]+){1,2})$/;
 const PC_THEMES = ['aurora', 'classic', 'native', 'cinema', 'fusion', 'showcase'];
-const OPTIONAL_TABS = ['plex', 'tv', 'apps', 'walls'];
+const OPTIONAL_TABS = ['plex', 'tv', 'anime', 'apps', 'walls'];
 const LARGE_SHORTCUTS = ['pictureCycle', 'wifi', 'bluetooth', 'sleep', 'dashboard', 'wallpaperCycle', 'pixelCleaningBig'];
-const SETTINGS_CATEGORIES = ['appearance', 'home', 'quick', 'inputs', 'remote', 'streaming', 'pc', 'apps', 'screensaver', 'profiles', 'privacy', 'system'];
+const SETTINGS_CATEGORIES = ['appearance', 'home', 'quick', 'inputs', 'remote', 'streaming', 'anime', 'pc', 'apps', 'screensaver', 'profiles', 'privacy', 'system'];
 // Screensaver start time: the launcher's setting (seconds, 0 = never) wins over config.json
 function idleSecs() {
   const s = settings.idleSeconds;
   return typeof s === 'number' && s >= 0 && s <= 7200 ? s : cfg.idleSeconds;
 }
 const settings = readObject(SETTINGS_FILE);
-// The TV header's old modes (TV submenu, installed app, PlxNative, Live TV) and the TV submenu's theme were removed (2.5.5);
-// the TV header is now tvTab: watched (Watched 26, the default), browser (watched.cx) or livetv. Saved with the next
-// settings change. GET /settings always names it (settingsResponse): the launcher keeps a stored copy of its settings with
-// the defaults filled in, and copies from before 2.5.5 hold tvTab "browser", the old default.
+// Explicit choices survive upgrades. Always send the defaults to replace stale launcher caches.
 const RETIRED_SETTINGS = ['tvLaunchMode', 'tvAppId', 'streamingTheme'];
 RETIRED_SETTINGS.forEach(k => { delete settings[k]; });
 const savedMyLook = readJSON(MYLOOK_FILE, null);
 const mylookTheme = ['aurora', 'glass'].includes(savedMyLook?.appearance?.overallTheme) &&
   /^\d{8}-mylook$/.test(savedMyLook?.wallpaper?.id || '') ? savedMyLook : null;
 function settingsResponse() {
-  const result = { ...settings, tvTab: settings.tvTab || 'watched', blockLiveTv: liveTvDisabled };
+  const result = { ...settings, tvTab: settings.tvTab || 'integrated', animeTab: settings.animeTab || 'integrated', blockLiveTv: liveTvDisabled };
   if (mylookTheme) result.mylookBase = mylookTheme.appearance.overallTheme;
   return result;
 }
@@ -268,7 +269,8 @@ function saveSettings(change) {
   if (!['auto', 'aurora-play', 'aurora', 'plxnative'].includes(settings.plexPlayer)) delete settings.plexPlayer;
   if (!PC_THEMES.includes(settings.pcTheme)) delete settings.pcTheme;
   if (!['native', 'previous'].includes(settings.pcAppearance)) delete settings.pcAppearance;
-  if (!['watched', 'browser', 'livetv'].includes(settings.tvTab)) delete settings.tvTab;
+  if (!['integrated', 'app', 'watched', 'browser', 'livetv'].includes(settings.tvTab)) delete settings.tvTab;
+  if (!['integrated', 'app'].includes(settings.animeTab)) delete settings.animeTab;
   if (!['aurora', 'glass'].includes(settings.overallTheme) && !(mylookTheme && settings.overallTheme === 'mylook'))
     delete settings.overallTheme;
   if (!['overall', 'regular', 'aurora', 'glass'].includes(settings.inputPickerTheme)) delete settings.inputPickerTheme;
@@ -538,6 +540,12 @@ async function restorePicture() {
  * Aurora carries the time it was made (_t): Aurora acts on each one once, and ignores old ones. */
 let lastLaunchStamp = 0;
 function launch(id, params, timeout) {
+  if (id === CC_APP) {
+    clearTimeout(prepareTimer);
+    overlayRequested++;
+    overlayIdle = false;
+    preparingOverlay = false;
+  }
   if (id === LIVE_TV && liveTvDisabled) return Promise.resolve({ returnValue: false, errorText: 'Live TV is blocked' });
   params = Object.assign({}, params || {});
   // The retail TV hands an app its previous parameters again when it is relaunched with none. For the PC player
@@ -564,6 +572,25 @@ function launch(id, params, timeout) {
 }
 const CC_APP = 'com.aurora.cc';        // the control center, inputs, recents and fireworks overlay (build.sh)
 const PC_PLAYER = 'com.aurora.pcplayer';
+// Prepare one hidden page on a settled HDMI input. Ordinary dismissals reuse the
+// same page. Never loop on an app stop or fight webOS when it evicts the page.
+let prepareTimer, overlayRequested = 0, overlayIdle = false, preparingOverlay = false, prepareDisabled = false;
+function prepareOnInput() {
+  clearTimeout(prepareTimer);
+  const input = actualForeground, request = overlayRequested;
+  if (prepareDisabled || tvPower !== 'Active' || !INPUT_ID.test(input)) return;
+  const eligible = () => !prepareDisabled && request === overlayRequested && tvPower === 'Active' &&
+    actualForeground === input && !fwApp && memAvailableMB() >= 300 && swapFreeMB() >= 128;
+  prepareTimer = setTimeout(async () => {
+    if (!eligible()) return;
+    const r = await luna('luna://com.webos.applicationManager/running', {}, 3000);
+    if (!Array.isArray(r.running) || r.running.some(app => app.id === CC_APP) || !eligible()) return;
+    preparingOverlay = true;
+    const result = await luna('luna://com.webos.applicationManager/launch',
+      { id: CC_APP, preload: 'full', params: { prepareDrawer: true } }, 5000);
+    if (result.returnValue === false) preparingOverlay = false;
+  }, 1800);
+}
 let pcReturn = null;
 
 async function launchPcTitle(params) {
@@ -1096,6 +1123,7 @@ function updateForeground(m) {
   if (actualForeground === CC_APP) return;
   const prev = fgApp;
   fgApp = actualForeground;
+  prepareOnInput();
   if (fgApp && fgApp !== failedSaverApp) failedSaverApp = '';
   // Another app (or nothing) in front while the overlay shows the screensaver over an app: the overlay is closed too,
   // or it would stay black over what came (2.5.4). The overlay itself leaving only clears the state.
@@ -1119,6 +1147,17 @@ function updateForeground(m) {
   }
 }
 subscribe(FOREGROUND_URI, {}, updateForeground);
+// An overlay can be visible while the foreground API still reports HDMI.
+subscribe('luna://com.webos.applicationManager/getAppLifeStatus', {}, function (m) {
+  if (m.appId !== CC_APP || typeof m.status !== 'string') return;
+  overlayIdle = /^(background|preloaded)$/i.test(m.status);
+  if (/^(stop|clos|killed)/i.test(m.status)) preparingOverlay = false;
+  if (preparingOverlay && /^foreground$/i.test(m.status)) {
+    preparingOverlay = false;
+    prepareDisabled = true;
+    closeApp(CC_APP, 'unexpected foreground during hidden preparation');
+  }
+});
 /* Nothing in front (2.5.4). When the app in front quits and webOS puts nothing in its place, the TV shows a black screen.
    On the C4 (2026-12-11) the PC player quit after Stop on a film Aurora had started (native/pc-return.patch) and the screen
    stayed black (no app in front, 25 s until another input was chosen): the 2.5.3 return waited for an app to come in
@@ -1618,6 +1657,11 @@ function enforceLiveTv() {
     if (liveTvBlocked !== !!result.blocked) log('Live TV', result.blocked ? 'blocked by SAM' : 'released');
     liveTvBlocked = !!result.blocked;
     if (!result.ok && !result.deferred) log('Live TV SAM policy could not be applied');
+    if (!liveTvDisabled || liveTvBlocked) {
+      return require('./broadcast')({ base: BASE }).apply(liveTvBlocked).then(blocked => {
+        if (blocked) log('Live TV: legacy DVB starts blocked');
+      });
+    }
   }).catch(err => log('Live TV:', err.message)).finally(() => { liveTvCheck = null; });
 }
 try {
@@ -1703,16 +1747,14 @@ const COMMANDS = {
     await captureGlass();
     return launch(CC_APP, { inputs: true });
   },
-  // For a remote button: Aurora's control center when Aurora is in front, otherwise the TV settings
   // Settings button (139): Aurora's control center from anywhere (over HDMI or an app too); BACK goes back there
   // Over another app or input: the overlay app com.aurora.cc (only the control center, the app below stays on screen and
   // keeps playing). In Aurora itself: Aurora's own control center. Pressing again closes it. If the overlay cannot open,
   // the launcher shows it instead, and BACK goes back to the app.
   'control-center': async function () {
     if (isLauncher(fgApp)) return launch(launcherId(), { controlCenter: true });
-    // A second press closes the existing drawer. Never capture the overlay over itself.
-    if (actualForeground === CC_APP) glassShotAt = 0;
-    else await captureGlass();
+    // The overlay can leave HDMI as the foreground app even during a second press.
+    // Both directions must reach webOS immediately, without waiting for screen capture.
     const r = await launch(CC_APP, { controlCenter: true });
     if (r.returnValue !== false) return r;
     log('control center overlay did not open:', r.errorText, '- using the launcher');
@@ -1729,8 +1771,8 @@ const COMMANDS = {
   'wallpaper-next': function () { return wallpapers.pick({ direction: 1 }); }
 };
 
-/* Glass over other apps and HDMI: the overlay app (Quick Settings, the input picker) has no wallpaper behind it, so the
-   screen is captured just before it opens (480x270 JPEG, about 30 ms on the C4) and the overlay blurs that picture into
+/* Glass for the input picker over other apps and HDMI. The
+   screen is captured just before it opens (480x270 JPEG) and the overlay blurs that picture into
    its glass, as the launcher does with the wallpaper. The picture stays in /tmp and is served only to the local pages,
    for a few seconds. A protected app can capture as black; the overlay then keeps its graphite glass. */
 const GLASS_SHOT = '/tmp/aurora-glass-shot.jpg';
@@ -1831,6 +1873,14 @@ const server = http.createServer(async function (req, res) {
       if (!b || !Array.isArray(b.dock)) return send(res, 400, { error: 'expected {dock:[ids]}' });
       writeJSON(DOCK_FILE, b.dock.filter(function (x) { return typeof x === 'string'; }));
       return send(res, 200, { ok: true });
+    }
+    if (req.method === 'POST' && (u.pathname === '/catalog/tv' || u.pathname === '/catalog/anime')) {
+      const query = await readBody(req);
+      if (!query || typeof query.kind !== 'string') return send(res, 400, { error: 'Missing catalog request' });
+      try {
+        const result = await require('./catalog-worker').read(u.pathname.slice(9), query);
+        return send(res, 200, { result });
+      } catch (err) { return send(res, 200, { error: err.message }); }
     }
     if (u.pathname === '/launch' && req.method === 'POST') {
       const b = await readBody(req);
@@ -2249,6 +2299,7 @@ server.listen(cfg.port, '127.0.0.1', function () { log('listening on 127.0.0.1:'
     const before = tvPower;
     if (before === 'Active') foregroundBeforeOff = actualForeground || '';
     tvPower = reply.state;
+    prepareOnInput();
     // Kept across restarts (logs/aurorad.log, 2.5.4): SSH cannot answer while the TV is in standby (Quick Start+ suspends it).
     log('power:', (before || '-') + ' -> ' + tvPower + (reply.processing ? ' (' + reply.processing + ')' : ''));
     noteActivity(false);

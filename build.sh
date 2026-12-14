@@ -49,6 +49,9 @@ ID=com.aurora.cc
 W=$(mktemp -d)
 mkdir -p "$W/data/usr/palm/applications/$ID" "$W/data/usr/palm/packages/$ID" "$W/control"
 cp -r app/. "$W/data/usr/palm/applications/$ID/"
+# The overlay never opens either catalog. Keep the UI and font out of that package.
+rm -rf "$W/data/usr/palm/applications/$ID/catalog"
+rm -f "$W/data/usr/palm/applications/$ID/catalog.js"
 sed -e 's/<html lang="en">/<html lang="en" class="overlay">/' \
   -e '/wallpaper-local.css/d' app/index.html \
   > "$W/data/usr/palm/applications/$ID/overlay.html"

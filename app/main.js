@@ -60,6 +60,23 @@
       clearTimeout(t); return r;
     }, function (e) { clearTimeout(t); throw e; });
   }
+  // Register before boot in both windows. Keep the small error request alive on overlay exit.
+  var launcherReports = 0;
+  function reportLauncher(event, detail, tries) {
+    if (!tries && launcherReports++ >= 12) return;
+    var message = (OVERLAY ? 'overlay ' : '') + String(detail || '').slice(0, 280);
+    api('/launcher-event', { event: event, detail: message }, 4000, event !== 'start').catch(function () {
+      if (event === 'start' && (tries || 0) < 12) setTimeout(function () {
+        reportLauncher(event, detail, (tries || 0) + 1);
+      }, 5000);
+    });
+  }
+  window.addEventListener('error', function (e) {
+    reportLauncher('error', (e.message || 'error') + ' at ' + String(e.filename || '').split('/').pop() + ':' + (e.lineno || 0));
+  });
+  window.addEventListener('unhandledrejection', function (e) {
+    var r = e.reason; reportLauncher('rejection', r && (r.stack || r.message) || r);
+  });
   function store(k, v) { try { localStorage.setItem('aurora.' + k, JSON.stringify(v)); } catch (e) {} }
   function load(k, d) { try { var v = localStorage.getItem('aurora.' + k); return v ? JSON.parse(v) : d; } catch (e) { return d; } }
 
@@ -78,7 +95,8 @@
     h.textContent = msg; h.classList.remove('hidden');
   }
   function iconURL(a) {
-    if (!a || !a.icon) return '';
+    if (a && dockTitle(a.id) === 'YouTube') return 'youtube.webp';
+    if (!a || typeof a.icon !== 'string' || !a.icon) return '';
     if (a.icon.indexOf('/icon?') === 0) return API + a.icon;        // served by aurorad (rooted)
     if (a.icon.charAt(0) === '/') return 'file://' + a.icon;         // direct path (no root)
     return a.icon;
@@ -262,7 +280,7 @@
     if (code >= 95) return ['Thunderstorm', 'storm'];
     return ['', 'cloud'];
   }
-  var weatherCfg = load('weatherCfg', { city: 'London', lat: 51.5074, lon: -0.1278 });
+  var weatherCfg = load('weatherCfg', null) || { city: 'London', lat: 51.5074, lon: -0.1278 };
   var WEATHER_REFRESH_MS = 20 * 60 * 1000, weatherTimer = 0;
   var weather = load('ccWeather', null), weatherRequest = '';
   function paintTemperature() {
@@ -394,12 +412,9 @@
       }, 'image/jpeg', 0.86);
     } catch (e) { clearGlass(); }   // a wallpaper without CORS keeps the fallback material
   }
-  /* Over another app or HDMI (the overlay app) there is no wallpaper: aurorad captures the screen just before the overlay
-     opens, and that picture is blurred into the glass instead. Without a picture (a protected app captures black, or the
-     overlay was opened another way) the graphite glass stays. */
+  // Only the input picker requests captured glass. Quick Settings uses the theme's plain tint over HDMI.
   var glassRequest = 0;
-  function overlayGlass() {
-    if (!OVERLAY) return;
+  function inputGlass() {
     var generation = ++glassRequest;
     clearGlass();
     var img = new Image(), asked = Date.now();
@@ -452,11 +467,11 @@
    * start, the network down) is tried again after 5 s, 10 s, 20 s... up to every 2 minutes, so the wallpaper always ends up
    * on screen; before, a failed first load left the plain background until the next day. */
   var wpFront = 'wpA', wpShown = '', wpLoading = '', wpFails = 0, wpRetryT = 0;
-  var localDay = OVERLAY ? '' : getComputedStyle(document.documentElement).getPropertyValue('--wallpaper-day').trim();
+  var localDay = '';
   var wallId = /^\d{8}(?:-[a-z0-9-]{1,96})?$/;
   // A full preload can run while HDMI is visible. Let webOS present the tiny local
   // preview before decoding the UHD image or reading pixels for the glass effect.
-  var waitingForPreview = wallId.test(localDay);
+  var waitingForPreview = false;
   var pendingWallpaper = null;
   function flushWallpaper() {
     if (document.hidden || waitingForPreview || drawerMoving || activeMedia?.size || !pendingWallpaper) return;
@@ -464,7 +479,11 @@
     pendingWallpaper = null;
     setWallpaper(pending.url, pending.localImage);
   }
-  if (waitingForPreview) {
+  function startWallpaper() {
+    // Read the root style once the dock and header are in place, without forcing an earlier layout.
+    localDay = getComputedStyle(document.documentElement).getPropertyValue('--wallpaper-day').trim();
+    if (!wallId.test(localDay)) return setWallpaper(load('wpUrl', ''));
+    waitingForPreview = true;
     document.body.classList.add('wallpaperPreview');
     requestAnimationFrame(function () {
       requestAnimationFrame(function () {
@@ -474,7 +493,7 @@
     });
   }
   function setWallpaper(url, localImage) {
-    if (!url) return;
+    if (!url || typeof url !== 'string') return;
     if (waitingForPreview || document.hidden || drawerMoving || activeMedia?.size) {
       if (!pendingWallpaper || pendingWallpaper.url !== url || !localImage)
         pendingWallpaper = { url: url, localImage: localImage };
@@ -705,15 +724,15 @@
   }
   // webOS can open Home several seconds before the icon server starts. Save only small dock
   // previews, one per idle callback. The real icon always wins and refreshes an outdated preview.
-  var previews = null, previewQueue = [], failedDockIcons = new Set();
+  var previews = null, previewQueue = [], previewsDirty = false, failedDockIcons = new Set();
   function previewFor(src) {
-    if (!previews) previews = load('dockPreviews', {});
+    if (!previews) previews = load('dockPreviews', null) || {};
     var cached = previews[src];
     return cached && typeof cached.data === 'string' ? cached : null;
   }
   function savePreview() {
     var img = previewQueue.shift();
-    if (img.isConnected && !document.hidden && !S.cc && !topLayer() && $('dock').contains(img)) {
+    if (img.isConnected && !document.hidden && !drawerMoving && !S.cc && !topLayer() && $('dock').contains(img)) {
       try {
         var canvas = document.createElement('canvas');
         canvas.width = canvas.height = 112;
@@ -726,11 +745,16 @@
             if (url === img.src) kept[url] = { data: data, at: Date.now() };
             else if (previews[url]) kept[url] = previews[url];
           });
-          previews = kept; store('dockPreviews', kept);
+          previews = kept; previewsDirty = true;
         }
       } catch (e) { /* Icons without canvas access keep the letter fallback. */ }
     }
     if (previewQueue.length) idleWork(savePreview);
+    else if (previewsDirty) {
+      // Write the preview set once per batch instead of serializing every icon on every idle callback.
+      previewsDirty = false;
+      store('dockPreviews', previews);
+    }
   }
   function retryDockIcons() {
     failedDockIcons.forEach(function (retry) { retry(); });
@@ -777,6 +801,7 @@
     var t = document.createElement('div'); t.className = 'tile f'; t.dataset.app = id; t.app = a;
     var face = document.createElement('div'); face.className = 'face';
     if (a.color) face.style.background = a.color;
+    if (dockTitle(id) === 'YouTube') face.classList.add('youtubeIcon');
     var src = iconURL(a);
     if (src) iconWithRetry(face, src, a.title, dockIcon);
     else letterFace(face, a.title);
@@ -826,6 +851,12 @@
   }
   function scrollDock() {
     var dock = $('dock'), bar = $('dockBar'), t = S.focus && dock.contains(S.focus) ? S.focus : null;
+    // Both layouts pad the first tile by at least 24px. Initial focus needs no layout read.
+    if (t && t === dock.firstElementChild) {
+      dock.style.transform = 'translateX(0px)';
+      S.dockOffset = 0;
+      return;
+    }
     var view = bar.clientWidth, width = dock.scrollWidth, off = S.dockOffset;
     if (t) {
       if (t.offsetLeft + off < 24) off = 24 - t.offsetLeft;
@@ -887,7 +918,7 @@
   function inputIcon(i, box) {
     var drawn = KIND_ICONS[i.shown] || KIND_ICONS.hdmi;
     var src = S.logos[i.shown] || (i.shown === 'tv' ? i.tvIcon : '');
-    if (!src) { box.innerHTML = drawn; return; }
+    if (!src || typeof src !== 'string') { box.innerHTML = drawn; return; }
     var img = document.createElement('img'); img.alt = ''; img.src = src.charAt(0) === '/' ? API + src : src;
     img.onerror = function () { box.innerHTML = drawn; };
     box.appendChild(img);
@@ -921,12 +952,14 @@
     return input.deviceState || (input.connected === false ? 'unplugged' :
       input.signalActive === false ? 'no-signal' : input.connected === true ? 'on' : 'unknown');
   }
+  function validInput(i) { return i && typeof i.id === 'string'; }
   function applyInputs(r) {
     if (!r || !Array.isArray(r.inputs)) return;
-    var sig = JSON.stringify([r.inputs, r.logos || {}]);
+    var inputs = r.inputs.filter(validInput);
+    var sig = JSON.stringify([inputs, r.logos || {}]);
     if (sig === inputsSignature) return;
     inputsSignature = sig;
-    S.inputs = r.inputs; S.logos = r.logos || {};
+    S.inputs = inputs; S.logos = r.logos || {};
     store('inputs', { inputs: S.inputs, logos: S.logos });
     renderInputs();
   }
@@ -934,9 +967,9 @@
   function loadInputs() {
     if (inputsRead) return inputsRead;
     var revision = inputsRevision;
-    inputsRead = api('/inputs').then(function (r) {
+    inputsRead = api('/inputs').then(function (r) { afterDrawer(function () {
       if (revision === inputsRevision && S.mode !== 'menu') applyInputs(r);
-    }).catch(function () {}).then(function () { inputsRead = null; });
+    }); }).catch(function () {}).then(function () { inputsRead = null; });
     return inputsRead;
   }
   function changeInput(change) {
@@ -1067,17 +1100,24 @@
     lazyHook('search', 'media.js');
     lazyHook('cinema', 'media.js');
   }
-  // The TV header (Launcher settings > TV & streaming > TV tab, tvTab): Watched 26 (the default since 2.5.5, the owner's
-  // new TV submenu), watched.cx in the TV's web browser (aurorad openSiteTrip) or the TV's own Live TV app. Aurora's own
-  // TV submenu, its player and the Watched app were removed earlier on 2026-12-12 (the owner's request).
+  // The catalog assets load only when the viewer opens one of these tabs.
   var openingTv = false;
-  function tvTabChoice() {
-    var t = window.Aurora && window.Aurora.cfg && window.Aurora.cfg.tvTab;
-    return t === 'browser' || t === 'livetv' ? t : 'watched';
+  function openCatalog(kind) {
+    var anime = kind === 'anime', mode = window.Aurora.cfg[kind + 'Tab'];
+    if (mode === 'app') {
+      var name = anime ? 'ReAnime' : 'ReWatched';
+      return tryLaunch('io.github.kurrokin.' + name.toLowerCase()).then(function (ok) {
+        if (!ok) toast('Could not open ' + name + '. Choose Integrated in Launcher settings.');
+      }, function () { toast('Could not open ' + name); });
+    }
+    if (!anime && ['watched', 'browser', 'livetv'].includes(mode)) return openTv(mode);
+    var id = ++actionId;
+    return loadAsset('catalog.js').then(function () {
+      if (id === actionId && !S.cc && !topLayer()) window.Aurora.openCatalog(kind);
+    }).catch(function () { toast('Could not load ' + (anime ? 'Anime' : 'TV')); });
   }
-  function openTv() {
+  function openTv(mode) {
     if (openingTv) return;
-    var mode = tvTabChoice();
     // Watched 26 is not on this TV (the app list says so): the browser, as before 2.5.5
     if (mode === 'watched' && S.known.length && !S.apps[WATCHED_APP]) mode = 'browser';
     var live = mode === 'livetv';
@@ -1141,13 +1181,6 @@
   /* ------------------------------------------------------------ focus */
   function setFocus(el) {
     var inDrawer = el && S.cc && $('cc').contains(el);
-    if (inDrawer) {
-      var drawer = $('cc'), rect = drawerLayout && drawerLayout.rects.get(el);
-      var y = rect ? rect.top : el.offsetTop, h = rect ? rect.height : el.offsetHeight;
-      var scroll = drawer.scrollTop, height = drawer.clientHeight;
-      if (y < scroll + 12) drawer.scrollTop = y - 12;
-      else if (y + h > scroll + height - 12) drawer.scrollTop = y + h + 12 - height;
-    }
     if (wallpaperAdjusting && el !== $('ccWallpaperCycle')) adjustWallpaper(false);
     var layer = topLayer(), custom = el && layer && layer.onFocus && layer.el.contains(el);
     if (custom && S.focus === el) return;
@@ -1155,7 +1188,16 @@
     S.focus = el || null;
     if (!el) return;
     el.classList.add('focus');
-    if (inDrawer) { ccHint(el.dataset.act); return; }
+    if (inDrawer) {
+      // Commit focus and hint before the single measurement of the closed drawer.
+      ccHint(el.dataset.act);
+      var drawer = $('cc'), rect = drawerLayout && drawerLayout.rects.get(el);
+      var y = rect ? rect.top : el.offsetTop, h = rect ? rect.height : el.offsetHeight;
+      var scroll = drawer.scrollTop, height = drawer.clientHeight;
+      if (y < scroll + 12) drawer.scrollTop = y - 12;
+      else if (y + h > scroll + height - 12) drawer.scrollTop = y + h + 12 - height;
+      return;
+    }
     if (custom) { layer.onFocus(el); return; }
     var strip = el.closest('.hscroll');
     if (strip) {                                  // keep the focused card inside its horizontal row
@@ -1180,11 +1222,11 @@
   function activeTab() { return document.querySelector('#tabs .tab.f[data-view="' + S.view + '"]') ||
     document.querySelector('#tabs .tab[data-view="home"]'); }
   var VIEW_IDS = { home: 'viewHome', apps: 'viewApps', walls: 'viewWalls', plex: 'viewPlex' };
-  var OPTIONAL_TABS = [['plex', 'PC'], ['tv', 'TV'], ['apps', 'Apps'], ['walls', 'Wallpapers']];
+  var OPTIONAL_TABS = [['plex', 'PC'], ['tv', 'TV'], ['anime', 'Anime'], ['apps', 'Apps'], ['walls', 'Wallpapers']];
   function renderTabs(hidden) {
     hidden = Array.isArray(hidden) ? hidden : [];
     OPTIONAL_TABS.forEach(function (item) {
-      var tab = item[0] === 'tv' ? $('tvTab') : document.querySelector('#tabs [data-view="' + item[0] + '"]');
+      var tab = $(item[0] + 'Tab') || document.querySelector('#tabs [data-view="' + item[0] + '"]');
       var show = hidden.indexOf(item[0]) < 0;
       tab.classList.toggle('hidden', !show); tab.classList.toggle('f', show);
       if (!show && S.focus === tab) setFocus(document.querySelector('#tabs [data-view="home"]'));
@@ -1269,6 +1311,10 @@
   function syncCcStack() {
     if (ccBase > S.layers.length) ccBase = S.layers.length;
     document.body.classList.toggle('ccOver', ccOnTop() && S.layers.length > 0);
+    // A local catalog has its own focused document. Return key ownership to the
+    // launcher while another layer or Quick Settings is in front.
+    var catalog = S.layers[0];
+    if (catalog && catalog.syncFocus) catalog.syncFocus(topLayer() === catalog);
   }
   function topLayer() { return ccOnTop() ? undefined : S.layers[S.layers.length - 1]; }
   // L = { el, first?: selector, onKey?(dir) -> handled, onBack?() -> handled, onClose?(), onChar?(c) }
@@ -1311,10 +1357,15 @@
   }
   /* A closed panel, dialog or settings screen fades and slides out (themes.css .leaving) instead of vanishing; it is no
    * longer a layer, so it takes no focus or pointer while it goes. Players and the overlay app close at once. */
-  var stillMotion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : { matches: false };
+  // Creating the query eagerly forces a full layout before the overlay controls even exist on webOS.
+  var motionQuery;
+  function reducedMotion() {
+    if (!motionQuery && window.matchMedia) motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+    return !!(motionQuery && motionQuery.matches);
+  }
   function leave(L) {
     var node = L.el;
-    if (OVERLAY || L.instant || stillMotion.matches || document.hidden || node.classList.contains('pre') ||
+    if (OVERLAY || L.instant || document.hidden || reducedMotion() || node.classList.contains('pre') ||
         !node.matches('.panel, .backdrop, .settings, .recentsGlass, .recentsClassic, .shelf')) return node.remove();
     node.classList.add('leaving');
     node.leaveTimer = setTimeout(function () { node.leaveTimer = 0; node.classList.remove('leaving'); node.remove(); }, 180);
@@ -1333,7 +1384,7 @@
       if (!el) return;
       el.classList.toggle('hidden', name !== v);
       // a short slide-in for the view that appears (transform + opacity only: composited, no layout)
-      if (changed) el.classList.toggle('enter', name === v && !instant && !stillMotion.matches);
+      if (changed) el.classList.toggle('enter', name === v && !instant && !reducedMotion());
     });
     document.body.dataset.view = v;
     all('#tabs .tab').forEach(function (t) { t.classList.toggle('on', t.dataset.view === v); });
@@ -1394,10 +1445,31 @@
     $('ccWallpaperHint').textContent = on ? 'OK for gallery' : 'OK to adjust';
     if (S.focus === $('ccWallpaperCycle')) ccHint('wallpaperCycle');
   }
-  // The transform is the only thing changing during a slide. Read status immediately, but
-  // defer DOM writes and the glass bake until the transition actually finishes.
-  var ccReturn = null, drawerMoving = false, drawerTimer = 0, drawerFrame = 0;
+  // Keep service reads and the resulting paints outside the slide. On the C4 the calls
+  // spin up several luna-send processes, competing with the first frames after resume.
+  var ccReturn = null, drawerMoving = false, drawerTimer = 0, slideStarted = 0;
   var drawerWrites = [], drawerCloseApp = false, drawerWaiting = false, drawerLayout = null;
+  var parkDrawer = false, hideGuard = 0, drawerRequestedAt = 0;
+  function dismissDrawer(requestedAt) {
+    parkDrawer = OVERLAY && !drawerWaiting && !document.hidden && !ccFrom;
+    closeCC(false, requestedAt);
+  }
+  function leaveDrawer() {
+    // A normal dismissal can release the remote and the window without destroying the page.
+    // Only use this for the drawer. Input selection, app launches and the screensaver still exit.
+    var reuse = parkDrawer;
+    parkDrawer = false;
+    if (reuse && !document.hidden && window.PalmSystem && typeof window.PalmSystem.hide === 'function') {
+      try {
+        hideGuard = setTimeout(function () {
+          if (!document.hidden && !S.cc && !topLayer() && S.mode === 'nav') endOverlay();
+        }, 400);
+        if (window.PalmSystem.hide() !== false) return;
+      } catch (e) { /* webOS versions without hide support close normally */ }
+      clearTimeout(hideGuard);
+    }
+    endOverlay();
+  }
   function afterDrawer(run) {
     if (drawerMoving) drawerWrites.push(run);
     else run();
@@ -1418,46 +1490,60 @@
     drawerMoving = false;
     syncCcStack();
     var writes = drawerWrites; drawerWrites = [];
-    writes.forEach(function (run) { run(); });
-    if (drawerCloseApp && !S.cc && S.mode !== 'fireworks' && !topLayer()) return endOverlay();
+    // Never let a late status update strand a transparent window over the app underneath.
+    if (drawerCloseApp && !S.cc && S.mode !== 'fireworks' && !topLayer()) {
+      var retain = parkDrawer;
+      leaveDrawer();
+      // The next open reuses the model. Apply pending settings after handing the window back.
+      if (!retain) return;
+    }
+    writes.forEach(function (run) {
+      try { run(); }
+      catch (err) { reportLauncher('error', 'drawer update: ' + (err && err.message || err)); }
+    });
     flushWallpaper();
   }
   $('cc').addEventListener('transitionend', function (e) {
-    if (e.target === $('cc') && e.propertyName === 'transform') finishDrawer();
+    if (e.target === $('cc') && e.propertyName === 'transform' && e.timeStamp >= slideStarted) finishDrawer();
   });
   function slideDrawer(open) {
     drawerWaiting = false;
     clearTimeout(drawerTimer);
-    $('cc').classList.toggle('hidden', !open);
+    slideStarted = performance.now();
+    // After resuming the overlay the C4 may present one frame and then stall for
+    // a second, even for a timely relaunch. Use the native window show/hide there.
+    // Home stays live and can slide unless the launch is already overdue.
+    var instant = OVERLAY || (drawerRequestedAt && Date.now() - drawerRequestedAt >= (open ? 150 : 100));
+    var drawer = $('cc');
+    drawer.classList.toggle('instantDrawer', !!instant);
+    drawer.classList.toggle('hidden', !open);
     // webOS may suspend the window or skip the transition on a very quick second press.
-    if (stillMotion.matches || document.hidden) finishDrawer();
-    else drawerTimer = setTimeout(finishDrawer, open ? 220 : 175);
+    if (document.hidden || (instant && !open) || reducedMotion()) finishDrawer();
+    else drawerTimer = setTimeout(finishDrawer, instant ? 100 : open ? 190 : 150);
   }
   function revealDrawer() {
-    if (document.hidden || !drawerWaiting || !S.cc) return;
-    drawerFrame = requestAnimationFrame(function () {
-      if (drawerWaiting && S.cc) slideDrawer(true);
-    });
+    if (!document.hidden && drawerWaiting && S.cc) slideDrawer(true);
   }
-  function openCC() {
+  function openCC(requestedAt) {
     if (S.cc) return;
+    drawerRequestedAt = typeof requestedAt === 'number' ? requestedAt : 0;
+    parkDrawer = false;
+    clearTimeout(hideGuard);
+    if (OVERLAY && glassRequest) { ++glassRequest; clearGlass(); }
     hook('prepareCC');
     if (!$('hint').classList.contains('hidden')) hint('');
     clearTimeout(drawerTimer);
     ccReturn = S.focus;
     S.cc = true; drawerMoving = true; drawerCloseApp = false;
     ccBase = S.layers.length; drawerLayout = null; syncCcStack();
-    var drawer = $('cc');
     setFocus(firstDrawerControl());
-    if (OVERLAY && drawer.classList.contains('hidden') && !stillMotion.matches) {
-      // The initial focus measurement already laid out the closed drawer. One frame suffices.
-      drawerWaiting = true;
-      revealDrawer();
-    } else slideDrawer(true);
-    refreshPicture();
-    refreshStatus();
+    // Focus has already laid out the closed drawer. Start now or as soon as webOS reveals the window.
+    if (OVERLAY && document.hidden && !reducedMotion()) drawerWaiting = true;
+    else slideDrawer(true);
     afterDrawer(function () {
       if (!S.cc) return;
+      refreshPicture();
+      refreshStatus();
       refreshConnectionFeatures();
       refreshPixelCleaning();
     });
@@ -1654,22 +1740,24 @@
 
   // ccFrom: the app the Settings button opened the control center over (closing it with BACK goes back there)
   var ccFrom = '';
-  function closeCC(keepOverlay) {
+  function closeCC(keepOverlay, requestedAt) {
     if (!S.cc) return;
+    drawerRequestedAt = typeof requestedAt === 'number' ? requestedAt : 0;
     if (wallpaperAdjusting) adjustWallpaper(false);
     ccFrom = '';
     if (S.mode === 'ccmove') endCcMove();
     var neverShown = drawerWaiting;
-    cancelAnimationFrame(drawerFrame);
+    cancelHold();
     clearTimeout(pictureTimer);
     S.cc = false; ccBase = -1;
     drawerCloseApp = OVERLAY && !keepOverlay;
     drawerMoving = true; drawerWaiting = false;
     if (neverShown) finishDrawer();
     else slideDrawer(false);
+    var previous = ccReturn; ccReturn = null;
     if (OVERLAY) { setFocus(null); return; }
     var under = topLayer();
-    if (ccReturn && ccReturn.isConnected && reachable(ccReturn)) setFocus(ccReturn);
+    if (previous && previous.isConnected && reachable(previous)) setFocus(previous);
     else if (under) setFocus(under.el.querySelector('.f')); else focusFirstInView();
     if (S.picking) hint('OK adds or removes an app  ·  BACK when done');
   }
@@ -1695,7 +1783,7 @@
   function allPicturePresets() {
     var cfg = (window.Aurora && window.Aurora.cfg) || {}, modes = S.pic.modes || PICTURE_MODES, all = S.pic.allModes || {};
     var hidden = Array.isArray(cfg.pictureHidden) ? cfg.pictureHidden : [], list;
-    if (Array.isArray(cfg.picturePresets)) list = cfg.picturePresets.slice();
+    if (Array.isArray(cfg.picturePresets)) list = cfg.picturePresets.filter(function (p) { return p && typeof p.mode === 'string'; });
     else {
       var seen = {};
       list = [];
@@ -1728,7 +1816,7 @@
       if (!Array.isArray(stored)) return { id: mode, mode: mode, name: MODE_NAMES[mode] || mode };
       presets = stored;
     }
-    var same = presets.filter(function (p) { return p.mode === S.pic.pictureMode; });
+    var same = presets.filter(function (p) { return p && p.mode === S.pic.pictureMode; });
     if (!same.length) return undefined;
     return (S.pic.presetId && same.find(function (p) { return p.id === S.pic.presetId; })) ||
       same.find(function (p) { return p.backlight === S.pic.backlight; }) ||
@@ -2087,6 +2175,7 @@
   }
   function closeOverlays(keepOverlay) {
     actionId++;
+    if (keepOverlay) drawerCloseApp = false;
     cancelHold();
     if (S.mode === 'move') endMove();
     closeMenu(); closeLayers(); closeCC(keepOverlay);
@@ -2218,7 +2307,7 @@
       if (e.repeat) return;
       if (S.cc && wallpaperAdjusting) return adjustWallpaper(false);
       // opened over another app by the Settings button: BACK goes back to that app
-      if (S.cc) { var from = ccFrom; closeCC(); if (from) launch(from); return; }
+      if (S.cc) { var from = ccFrom; dismissDrawer(); if (from) launch(from); return; }
       return goBack();
     }
     if (!dir) return;
@@ -2281,7 +2370,7 @@
     if (S.mode === 'menu') { if (!$('menu').contains(e.target)) { closeMenu(); S.swallowClick = Date.now() + 1000; } return; }
     if (S.mode === 'move') { endMove(); S.swallowClick = Date.now() + 1000; return; }
     if (S.mode === 'ccmove') { endCcMove(); S.swallowClick = Date.now() + 1000; return; }
-    if (!topLayer() && S.cc && !$('cc').contains(e.target)) { closeCC(); S.swallowClick = Date.now() + 1000; return; }
+    if (!topLayer() && S.cc && !$('cc').contains(e.target)) { dismissDrawer(); S.swallowClick = Date.now() + 1000; return; }
     var el = pointerPressedEl;
     if (el && !reachable(el)) return;
     var held = holdAction(el);
@@ -2360,10 +2449,16 @@
   // list, kept for the cache.
   var HELPER_APPS = [PLEX_APP, 'org.webosbrew.inputhook', WATCHED_APP];
   function indexApps(list) {
-    S.known = Array.isArray(list) ? list.filter(function (app) { return app && typeof app.id === 'string' && appAllowed(app.id); }) : [];
     S.apps = Object.create(null);
-    S.known.forEach(function (a) { S.apps[a.id] = a; });
-    S.all = S.known.filter(function (a) { return HELPER_APPS.indexOf(a.id) < 0; });
+    S.known = []; S.all = [];
+    if (!Array.isArray(list)) return;
+    list.forEach(function (app) {
+      if (!app || typeof app.id !== 'string' || !appAllowed(app.id)) return;
+      if (typeof app.title !== 'string') app = Object.assign({}, app, { title: app.id });
+      S.apps[app.id] = app;
+      S.known.push(app);
+      if (HELPER_APPS.indexOf(app.id) < 0) S.all.push(app);
+    });
   }
   function redrawApps(persist) {
     var sig = JSON.stringify(S.known), dock = JSON.stringify(S.dock);
@@ -2439,8 +2534,17 @@
   function justShown() { return document.hidden || Date.now() - shownAt < 1000; }
   // relaunch: Aurora was already running and was opened again (Home button, BACK out of an app, a remote button)
   function handleParams(p, relaunch) {
+    if (OVERLAY && p && p.prepareDrawer) {
+      if (!relaunch && !S.cc && !topLayer() && !handledT) {
+        hook('prepareCC');
+        void $('cc').offsetHeight;
+      }
+      return;
+    }
     p = fresh(p);
     if (!p) return;
+    clearTimeout(hideGuard);
+    parkDrawer = false;
     var request = ++fireworksRequest;
     endBlackout(true);
     if (p.fireworks) {
@@ -2466,13 +2570,21 @@
     stopFireworks();
     if (p.controlCenter) {                 // toggle, so the same remote button closes it again
       paramsAt = Date.now();
-      if (S.cc) { var back = ccFrom; closeCC(); if (back) launch(back); }
-      else if (OVERLAY) { closeOverlays(true); overlayGlass(); openCC(); ccFrom = p.returnTo || ''; }
+      if (S.cc) {
+        // Dismiss only the drawer's children. An orphan panel could keep the overlay open with no focus.
+        actionId++; closeMenu();
+        if (ccBase >= 0 && S.layers.length > ccBase) popLayer(S.layers[ccBase]);
+        var back = ccFrom; dismissDrawer(p._t); if (back) launch(back);
+      }
+      else if (OVERLAY) {
+        closeOverlays(true); openCC(p._t); ccFrom = p.returnTo || '';
+        if (relaunch) afterDrawer(function () { if (S.cc) window.Aurora.readSettings(); });
+      }
       else {
         // In Aurora: over whatever is on screen (the TV submenu, a playing title, settings), which stays below it.
         cancelHold(); if (S.mode === 'move') endMove(); closeMenu();
         S.layers.filter(function (L) { return L.inputPicker; }).forEach(function (L) { popLayer(L); });
-        openCC(); ccFrom = p.returnTo || '';
+        openCC(p._t); ccFrom = p.returnTo || '';
       }
       return;
     }
@@ -2486,7 +2598,7 @@
         if (OVERLAY && !S.layers.length && !S.cc) endOverlay();
         return;
       }
-      if (OVERLAY) { closeOverlays(true); overlayGlass(); }
+      if (OVERLAY) { closeOverlays(true); inputGlass(); }
       else { cancelHold(); if (S.mode === 'move') endMove(); closeMenu(); if (S.cc) closeCC(); }
       hook('inputMenu');
       return;
@@ -2502,7 +2614,7 @@
     if (p.view === 'plex' || p.open === 'openPlex') { paramsAt = Date.now(); closeOverlays(true); return openPlex(p.resumePc === true); }
     if (p.view && VIEW_IDS[p.view]) { paramsAt = Date.now(); closeOverlays(); showView(p.view); return; }
     if (p.open && HOOKS[p.open]) { paramsAt = Date.now(); closeOverlays(); hook(p.open); return; }   // from the overlay
-    if (OVERLAY) { if (!S.cc) { overlayGlass(); openCC(); } return; }
+    if (OVERLAY) { openCC(); return; }
     // the Home button, and anything else that opens Aurora: its Home tab (not webOS's own long-BACK relaunch, see above)
     // aurorad closed the web browser just before the TV ran out of memory (tv/aurorad.js memoryGuard, 2.5.2)
     if (p.memoryNote) toast('The web browser was closed: the TV was about to run out of memory.');
@@ -2511,26 +2623,36 @@
   }
   document.addEventListener('webOSRelaunch', function (e) {
     var d = e && e.detail;
-    try { handleParams(d && Object.keys(d).length ? d : launchParams(), true); }
-    finally { if (window.PalmSystem && typeof window.PalmSystem.activate === 'function') window.PalmSystem.activate(); }
+    var params = d && Object.keys(d).length ? d : launchParams();
+    if (OVERLAY && params.prepareDrawer) return;
+    var dismissing = OVERLAY && params.controlCenter && S.cc;
+    try { handleParams(params, true); }
+    finally {
+      // A delayed second press can have already hidden the window synchronously.
+      if (!dismissing && window.PalmSystem && typeof window.PalmSystem.activate === 'function') window.PalmSystem.activate();
+    }
   });
   var refreshedAt = 0, visT = 0;
   document.addEventListener('visibilitychange', function () {
     S.okDown = false;
     clearTimeout(visT);
     if (document.hidden) {            // another app took over
+      clearTimeout(hideGuard);
       clearTimeout(clockTimer); clearTimeout(pictureTimer);
       actionId++; fireworksRequest++;
       cancelHold();
       endBlackout(true);
+      // A suspended window may get neither transitionend nor its fallback timer.
+      finishDrawer();
       if (S.mode === 'fireworks') dismissFireworks();
       playbackActivity();
       return;
     }
     shownAt = Date.now();
     tick();
-    if (S.cc) refreshPicture();
-    if (OVERLAY) { revealDrawer(); return; }
+    if (OVERLAY) revealDrawer();
+    if (S.cc && !drawerMoving) refreshPicture();
+    if (OVERLAY) return;
     prepareIdleDrawer();
     // back from Watched 26 (or wherever the viewer went from there): the dark curtain shows first, then fades out
     if (tvCurtainUp()) requestAnimationFrame(function () { requestAnimationFrame(function () {
@@ -2540,7 +2662,8 @@
     // slide-in delay or the next poll.
     loadInputs();
     playbackActivity();
-    if (S.mode !== 'fireworks' && Date.now() - paramsAt > 1500 && !guarded()) closeOverlays();
+    if (topLayer()?.catalog) topLayer().syncFocus(true);
+    else if (S.mode !== 'fireworks' && Date.now() - paramsAt > 1500 && !guarded()) closeOverlays();
     // after the page and whatever opened it (recent apps, control center) have finished sliding in: rebuilding the dock
     // or decoding a wallpaper during the animation is what made it stutter
     visT = setTimeout(function () {
@@ -2565,14 +2688,15 @@
     indexApps(load('apps', []));
     var cachedInputs = load('inputs', null);
     if (cachedInputs && Array.isArray(cachedInputs.inputs)) {
-      S.inputs = cachedInputs.inputs;
+      S.inputs = cachedInputs.inputs.filter(validInput);
       S.logos = cachedInputs.logos || {};
       inputsSignature = JSON.stringify([S.inputs, S.logos]);
     }
     tick(); paintTemperature();
     if (OVERLAY) return;
     $('pcTab').run = openPlex;
-    $('tvTab').run = openTv;
+    $('tvTab').run = function () { return openCatalog('tv'); };
+    $('animeTab').run = function () { return openCatalog('anime'); };
     $('qsBtn').innerHTML = UI.sliders;
     $('tabs').firstElementChild.classList.add('on');
     var cachedDock = load('dock', []);
@@ -2580,8 +2704,8 @@
     // Start I/O without waiting for a timer. Cached controls are ready before the first response.
     loadInputs(); refresh();
     if (S.inputs.length) renderInputs();
-    if (!wallId.test(localDay)) setWallpaper(load('wpUrl', ''));
     poke(); redrawApps();
+    startWallpaper();
     prepareIdleDrawer();
   }
   function homeInfo(data, revision) {
@@ -2600,40 +2724,23 @@
     });
   }
   if (!OVERLAY) {
-  /* Crash audit (2.5.1): the page tells aurorad when it starts (a start that is not the TV's own start means webOS ended
-     Aurora meanwhile) and which script errors happen, so /tmp/aurorad.log shows them next to the app changes and memory. */
-  (function () {
-    var reported = 0;
-    function report(event, detail, tries) {
-      if (!tries && reported++ >= 12) return;
-      api('/launcher-event', { event: event, detail: String(detail || '').slice(0, 280) }, 4000).catch(function () {
-        // at a cold start aurorad may not listen yet: the start report is sent again for a minute
-        if (event === 'start' && (tries || 0) < 12) setTimeout(function () { report(event, detail, (tries || 0) + 1); }, 5000);
-      });
-    }
-    window.addEventListener('error', function (e) {
-      report('error', (e.message || 'error') + ' at ' + String(e.filename || '').split('/').pop() + ':' + (e.lineno || 0));
-    });
-    window.addEventListener('unhandledrejection', function (e) {
-      var r = e.reason; report('rejection', r && (r.stack || r.message) || r);
-    });
+    // Only Home reports ordinary starts. A fresh overlay process is expected on each open.
     setTimeout(function () {
       var nav = performance.getEntriesByType && performance.getEntriesByType('navigation')[0];
-      report('start', 'page ready ' + Math.round(nav ? nav.domContentLoadedEventEnd : performance.now()) + ' ms' +
+      reportLauncher('start', 'page ready ' + Math.round(nav ? nav.domContentLoadedEventEnd : performance.now()) + ' ms' +
         (document.hidden ? ', hidden' : '') + ', JS heap ' +
         (performance.memory ? Math.round(performance.memory.usedJSHeapSize / 1e6) + ' MB' : '?'));
     }, 3000);
-  })();
     // Keep the 2 s HDMI and 5 s wallpaper checks while Home is visible. Both pause in the background.
     setInterval(function () {
-      if (!document.hidden && !drawerMoving && S.mode !== 'fireworks') updateWallpaper();
+      if (!document.hidden && !drawerMoving && S.mode !== 'fireworks' && !S.layers[0]?.catalog) updateWallpaper();
     }, 5000);
     setInterval(function () {
       if (!document.hidden && S.view === 'home' && !S.cc && !topLayer() && S.mode === 'nav') loadInputs();
     }, 2000);
   }
   window.Aurora = {
-    API: API, S: S, K: K, SVG: SVG, UI: UI, KIND_ICONS: KIND_ICONS, ICONS: ICONS, hooks: HOOKS, overlay: OVERLAY, endOverlay: endOverlay,
+    catalogActivity: function () { poke(); reportActivity(); }, API: API, S: S, K: K, SVG: SVG, UI: UI, KIND_ICONS: KIND_ICONS, ICONS: ICONS, hooks: HOOKS, overlay: OVERLAY, endOverlay: endOverlay,
     openPlex: openPlex, openNativePlex: openNativePlex,
     openPcSettings: function () { return openNativePlex({ aurora: { settings: true } }); },
     MODES: PICTURE_MODES, MODE_NAMES: MODE_NAMES, RANGE_NAMES: RANGE_NAMES, picturePresets: picturePresets,

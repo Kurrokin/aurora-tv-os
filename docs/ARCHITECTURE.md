@@ -1,8 +1,38 @@
 # Architecture
 
+## 2.6.0
+
+The TV and Anime buttons load catalog.js on demand. The active layer has one local document containing only bundled catalog code and styles. Its lifecycle owns focus, Back, activity, glass properties and cleanup. The launcher transfers focus when Quick Settings opens. Data uses independent aurora.tv and aurora.anime storage prefixes. The Quick Settings package omits both catalogs.
+
+POST /catalog/tv and /catalog/anime delegate to a lazy worker with two fixed readers. Each validates routes and hosts. The worker accepts up to eight outstanding requests, has a timeout and exits after 30 idle seconds. Horizontal shelf movement uses adjacent controls before falling back to geometry. The launcher skips wallpaper polling while catalogs are open. The shared YouTube icon comes from the owner’s local artwork.
+
+Watched requires a top-level window for its hosted player. Aurora opens that page in the TV browser when direct video is unavailable. The website controls hosted playback. Green works in Aurora’s direct player and ReAnime’s episode controls. ReAnime’s provider-specific gear still requires the pointer.
+
+## 2.5.9
+
+Over HDMI and other apps, Quick Settings uses native window show and hide with no CSS slide. Resume sometimes stalled even when webOS delivered the command promptly. An open defers service reads for 100 ms. Home checks the launch timestamp when the drawer can move. If a command has waited a full slide duration (150 ms to open, 100 ms to close), it goes straight to the final position. BACK and pointer actions do not inherit a previous launch timestamp.
+
+LG's Luna service can independently start the legacy DVB tuner. The SAM Live TV app policy does not prevent this. On this C4 only, the owner enabled an additional block. After SAM confirms the app block, `tv/broadcast.js` checks the local `block-legacy-dvb` flag and the DVB profile. It bind-mounts an empty non-executable file from RAM over `/usr/sbin/legacy-broadcast-dvb`. It checks the mount point, device and inode before removing its own mount. Disabling the Live TV policy releases the mount on daemon startup. The optional flag survives package installs and daemon restarts. The mount lasts until release or reboot, so early boot activity before Aurora runs remains possible. [Checks and CLI](verification/2.5.9.md).
+
+## 2.5.8
+
+The C4 keeps the overlay page after a normal Quick Settings dismissal. BACK, another press of Settings or a pointer click outside the drawer can call `PalmSystem.hide()` after the exit. A missing or rejected hide falls back to closing. A timer closes an unresponsive window if it stays visible. A new launch cancels the timer. Input selection, app launches and the screensaver retain their existing close paths.
+
+The backend can request a hidden page once HDMI has been active for 1.8 seconds. It checks available memory (300 MB), free swap (128 MB), foreground input, power, screensaver state and the list of running apps. Any intervening overlay request cancels preparation. An unexpected foreground event during preparation disables it for the session. The memory guard can release a background overlay. Eviction does not start a reload loop.
+
+The page prepares controls while hidden. A real relaunch activates the window. Picture, network and secondary service queries wait until the slide ends, and reused drawers refresh settings. [Physical TV checks](verification/2.5.8.md).
+
+## 2.5.7
+
+The Settings command calls webOS immediately in Home and over an app. Only the dedicated input picker still calls `captureGlass`. Quick Settings uses the selected tint over HDMI and the precomputed wallpaper blur on Home. Switching from Inputs invalidates both pending image loads and pending glass encodes.
+
+The drawer updates focus and its hint before measuring the closed layout. It starts the 140 ms entrance as soon as the window is visible. Closing takes 100 ms. Reduced motion skips both. Events older than the current slide are ignored. Suspension settles a slide even when webOS pauses timers. Closing an overlay discards queued paints before `window.close()`. Remaining updates run independently so a failure in one cannot block the others. A second Settings press removes panels above the drawer, preserving the previous screen and focus. BACK routing is unchanged.
+
+Home indexes apps in one pass, avoids measuring the dock for the first tile, and saves a batch of icon previews in one storage write. Cached profiles, app metadata and inputs are checked before rendering. Both windows report errors to the local `/launcher-event` endpoint. Only Home reports normal starts. See [C4 checks](verification/2.5.7.md).
+
 ## 2.5.6
 
-The physical C4 runs 2.5.6 following deployment on December 13. Installed scripts and styles match the source. The combined GET endpoints passed live response checks. [Results and test boundaries](verification/2.5.6.md) describe the background checks.
+The C4 received 2.5.6 on December 13. Installed scripts and styles matched the source. The combined GET endpoints passed live response checks. [Results and test boundaries](verification/2.5.6.md) describe the background checks.
 
 The installer exposes each package’s manifest version through `window.auroraVersion` in its local bootstrap script. System settings and its popup use that value. Older installs can fall back to `GET /update` and its `current` value.
 
@@ -283,8 +313,8 @@ second press removes only the picker); the overlay app keeps its own behaviour. 
 `ccClockZone`, `ccTemp` (Quick Settings clock: `#ccZone`, `#ccTemp`). `CLOCK_ZONES` lists 21 cities; `zoneTime` uses Intl and
 falls back to a table with the EU, US, Israel, Sydney and Auckland summer-time rules. aurorad validates the zone names.
 
-**Motion.** Quick Settings slides in over 0.22 s and out over 0.17 s (`--ease-in`, `--ease-out`). In the overlay app the drawer
-is drawn closed first and slides in once the window shows (`whenShown`). Closed panels, dialogs, settings screens, recents,
+**Motion.** Quick Settings on Home slides in over 150 ms and out over 100 ms unless delayed or motion is reduced.
+The overlay uses native window visibility. Closed panels, dialogs, settings screens, recents,
 shelves and the TV submenu fade and slide out (`leave()`, `.leaving`); a reopened element cancels its removal.
 
 **Glass TV settings (`tv/tv-settings-glass.js`, `tv/tv-settings-glass.css`).** Setting `glassTvSettings`, switched from a Quick
@@ -621,7 +651,7 @@ Default stores a TV-local appearance snapshot in `mylook-theme.json` and an inde
 Choosing Default restores the snapshot through `POST /settings`. Holding OK on Default selects a new base style through the same
 endpoint. The snapshot's Home layout, shortcut preferences and wallpaper are retained when changing the base style.
 
-The TV tab is `openTv()`: by the `tvTab` setting it opens Watched 26 (`openWatched26()`, the default), watched.cx in LG's web browser (aurorad's `openSiteTrip()`), or Live TV (`com.webos.app.livetv`, blocked on the C4 by `blockLiveTv`). Removed with the TV submenu: `tvLaunchMode` and its modes (Watched in Aurora, installed app,
+Choose **Launcher settings → TV & streaming → TV tab** for ReWatched or **Launcher settings → Anime → Anime tab** for ReAnime. Each tab defaults to **Integrated** unless a choice was already saved. Select the corresponding **app** to use its separate library. TV also keeps Watched 26, Browser and Live TV. The C4 blocks LG Live TV. Both tabs can be hidden under Home → Header tabs.
 PlxNative, Live TV, Browser), the TV submenu and its player, the captions and streaming files (`app/streaming.css`,
 `app/streaming-motion.js`, `app/captions.js`), the standalone Watched app (`com.aurora.watched`, `com.aurora.watched.service`), the
 Watched backend (`tv/watched.js`, `tv/watched-hls.js`, `tv/watched-media.js`) and the `/watched/*`, `/watched-media/*` and
