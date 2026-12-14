@@ -21,7 +21,7 @@
 
   /* ------------------------------------------------------------ settings */
   var DEFAULTS = { theme: 'glass', intro: false, notifications: true, dnd: false, profiles: null, activeProfile: 'p1', fwSpeed: 'slow',
-    profilesOff: false, pcAppearance: 'native', tvTab: 'watched',
+    profilesOff: false, pcAppearance: 'native', tvTab: 'integrated', animeTab: 'integrated',
     overallTheme: 'aurora', inputPickerTheme: 'overall', inputPickerSize: 'medium', settingsDesign: 'split' };
   // Profiles off: no profile circle next to the clock, no profile button in the control center
   function applyProfiles() { document.body.classList.toggle('noProfiles', !!cfg.profilesOff); }
@@ -81,8 +81,12 @@
   var FACES = ['', '🦊', '🐱', '🐼', '🦄', '🐻', '🐯', '🐶', '🐸'];     // '' = first letter of the name
   function profiles() {
     var p = cfg.profiles;
-    if (!p || !p.list || !p.list.length) p = { list: [{ id: 'p1', name: 'Me', color: COLORS[0], face: '' }] };
-    return p;
+    // A damaged cache must not stop either window before it can fetch the saved profiles.
+    if (p && Array.isArray(p.list)) {
+      var valid = p.list.filter(function (x) { return x && typeof x.id === 'string' && typeof x.name === 'string'; });
+      if (valid.length) return valid.length === p.list.length ? p : Object.assign({}, p, { list: valid });
+    }
+    return { list: [{ id: 'p1', name: 'Me', color: COLORS[0], face: '' }] };
   }
   function activeProfile() {
     var list = profiles().list;
@@ -116,7 +120,7 @@
     var p = profiles(), next = p.list.find(function (x) { return x.id === id; });
     if (!next) return;
     saveProfiles(p, id);
-    if (next.dock) {
+    if (Array.isArray(next.dock)) {
       S.dock = next.dock.filter(function (a) { return S.apps[a]; });
       S.lastDock = ''; A.saveDock(); A.renderDock();
     }
@@ -495,6 +499,7 @@
     drawerReady = true;
     document.querySelectorAll('#cc [data-icon]').forEach(function (node) { node.innerHTML = A.UI[node.dataset.icon] || ''; });
     applyCc();
+    $('cc').classList.add('prepared');
   };
   function applyCc() {
     if (!drawerReady) return;
@@ -757,7 +762,8 @@
   hooks.apps = function (list) {
     if ((cfg.ccApps || []).length && S.mode !== 'ccmove') A.afterDrawer(applyCc);     // app shortcuts get their real icons
 
-    var known = new Set(A.load('knownApps', []));
+    var cached = A.load('knownApps', []);
+    var known = new Set(Array.isArray(cached) ? cached : []);
     var ids = list.map(function (a) { return a.id; });
     if (known.size) {
       var added = list.filter(function (a) { return !known.has(a.id); });
@@ -792,6 +798,7 @@
   // The list comes with the launch from the backend (hold BACK) or from the copy kept here, so the screen opens at once
   // instead of after a round trip; the copy is refreshed whenever Aurora comes back to the front.
   var recentIds = A.load('recent', []);
+  if (!Array.isArray(recentIds)) recentIds = [];
   var recentRead;
   function rememberRecent(ids) {
     if (!Array.isArray(ids) || JSON.stringify(ids) === JSON.stringify(recentIds)) return;

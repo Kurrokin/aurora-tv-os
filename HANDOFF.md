@@ -1,6 +1,6 @@
 # Handoff: Aurora TV OS
 
-_Updated 2026-12-13 · 2.5.6 deployed to the C4 · Watched 26 remains the TV tab default_
+_Updated 2026-12-14 · 2.6.0 deployed · TV and Anime integrated_
 
 This file tells whoever picks this up next (a person or an AI session) where things stand.
 **Read [RULES.md](RULES.md) first.** For current status, see [TASKS.md](TASKS.md). For how the parts
@@ -8,7 +8,9 @@ fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [R
 
 ## Start here (next session)
 
-**Latest, 2026-12-13 · Aurora 2.5.6 deployed.** Both packages installed at 07:15 UTC and were updated at 07:26 UTC to correct the Settings label. The version row and popup now use the installed manifest. The running launcher reported 2.5.6. HDMI 3 remained in front. All 67 tests passed again on the physical TV before installation. Installed scripts and styles match the source, as do aurorad.js, services.js and release.json. Combined app and settings endpoints and /home answered successfully. The release branch is `main` and the tag is `v2.5.6`. No reboot or visible motion check was performed.
+**Latest, December 14.** The C4 installer reported success for Aurora 2.6.0, ReAnime 1.0.9 and ReWatched 1.0.3. HDMI 3 stayed selected. All 122 Aurora tests and 25 tests per standalone app passed locally. No device or emulator testing of this release was performed. [Release record](docs/verification/2.6.0.md)
+
+**C4 tuner policy.** LG's legacy DVB backend repeatedly initialized, even with Live TV blocked by SAM. The owner requested a fix or a block. The reversible block is enabled on this set only. Guide and DVR functions may be unavailable. Run `node /media/developer/aurora/broadcast.js unblock` on the TV to undo this layer. Keep the independent HDMI service running. No definitive tuner crash or link to the launcher or the earlier Wi-Fi Direct panic was established.
 
 **Earlier local build, 2026-12-12.** The original baseline was `aurora-2.4` at `4b18d4b`. The C4's installed 2.5.5 files matched this branch. Home, Quick Settings and the rest of the launcher have been optimized. See [C4 verification](docs/verification/2.5.6.md) for measurements, test commands and limits. Two IPKs were built and checked on the C4. No deployment, commit, push or PR.
 
@@ -141,6 +143,14 @@ Deployed 2.5.0 hashes (first 12, for the record): `watched-player.js` 4ed34754d5
   test only (gitignored; remove it before `build.sh`, which packages `app/`).
 
 ## Where things stand (latest first)
+
+* **2026-12-14 · 2.6.0.** Choose **Launcher settings → TV & streaming → TV tab** for ReWatched or **Launcher settings → Anime → Anime tab** for ReAnime. Each tab defaults to **Integrated** unless a choice was already saved. Select the corresponding **app** to use its separate library. TV also keeps Watched 26, Browser and Live TV. The C4 blocks LG Live TV. Both tabs can be hidden under Home → Header tabs. The owner requested deployment only. Do not run tests on the TV or an emulator.
+
+* **2026-12-13 · 2.5.9 installed.** On HDMI 3 the first fully open positions were sampled after 221 and 129 ms. Verified the DVB block, restoration of the original file and reapplication, including one mount after daemon restart. The final build passed 71 Node tests and eight WebAppMgr cases on the TV. No reboot. [Details](docs/verification/2.5.9.md).
+
+* **2026-12-13 · 2.5.8 installed.** HDMI 3 stayed selected. Both packages, local version scripts and backend verified. 67 Node tests and eight WebAppMgr checks passed. The owner's presses on 2.5.7 showed a median 830 ms from launch to window visibility. Ordinary dismissals now hide the overlay, with a close fallback. See [checks](docs/verification/2.5.8.md).
+
+* **2026-12-13 · 2.5.7 installed.** HDMI 3 remained in front. All 67 tests, eight background cases and isolated Settings routing passed. Installed files matched. Nine paired runs showed median cached Home setup of 42 ms and overlay setup of 52 ms. Visible animation remains unverified. Both windows now report script errors locally. The last saved system crash was a December 12 kernel panic in the Wi-Fi Direct path. No changes to the driver or network settings.
 
 * **2026-12-13 · 2.5.6 deployed.** Both packages installed, backend running, remote hook loaded and source files verified. HDMI 3 stayed on screen. All 67 tests passed again. The release branch is `main` and the tag is `v2.5.6`. Full restart timing and visible animation smoothness remain unverified.
 

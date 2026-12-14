@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /* Run from a staged source tree on the TV with Aurora already in the background.
-   node tools/check-launcher.js [--installed | --compare] [--overlay] [--cold] [--legacy] [--runs=5]
+   node tools/check-launcher.js [--installed | --compare] [--overlay] [--cold] [--legacy] [--damaged] [--toggle] [--runs=5]
    Times script execution + initial layout inside WebAppMgr, excluding file I/O and presentation.
    No app launch, key injection, screenshots, persistent storage or backend writes. */
 'use strict';
@@ -30,14 +30,23 @@ async function check(files, data, options) {
     if (!options.cold) {
       for (const key of ['settings', 'apps', 'dock', 'inputs', 'recent']) storage.set('aurora.' + key, JSON.stringify(data[key]));
     }
+    if (options.damaged) {
+      storage.set('aurora.settings', JSON.stringify({ ...data.settings, profiles: { list: [null] } }));
+      storage.set('aurora.inputs', JSON.stringify({ inputs: [null] }));
+      storage.set('aurora.knownApps', '{}');
+      storage.set('aurora.apps', JSON.stringify(data.apps.map(a => ({ ...a, title: 5, icon: {} }))));
+    }
     Object.defineProperty(w, 'localStorage', { value: {
       getItem: key => storage.get(key) || null, setItem: (key, value) => storage.set(key, value)
     } });
     Object.defineProperty(w, 'PalmSystem', { value: {
-      identifier: options.overlay ? 'com.aurora.cc' : 'com.aurora.launcher', launchParams: '{}'
+      identifier: options.overlay ? 'com.aurora.cc' : 'com.aurora.launcher',
+      launchParams: options.overlay ? '{"controlCenter":true}' : '{}'
     } });
     Object.defineProperty(w, 'PalmServiceBridge', { value: undefined });
-    w.close = () => {};
+    let closes = 0;
+    const reports = [];
+    w.close = () => { closes++; };
     if (!options.legacy) w.auroraVersion = data.version;
     // Drive only the frame's animation callbacks. The real window stays hidden throughout.
     const frames = new Map();
@@ -50,9 +59,30 @@ async function check(files, data, options) {
     };
     w.addEventListener('error', e => errors.push(e.message));
     w.addEventListener('unhandledrejection', e => errors.push(String(e.reason)));
+    // A suspended WebAppMgr page can suppress dispatchEvent. Drive only the frame's
+    // registered callbacks, without firing events on the TV's real document.
+    const listeners = new Map();
+    for (const node of [d, d.getElementById('cc')]) {
+      const listen = node.addEventListener.bind(node);
+      node.addEventListener = (name, fn, ...rest) => {
+        if (!['visibilitychange', 'webOSRelaunch', 'transitionend'].includes(name)) return listen(name, fn, ...rest);
+        if (!listeners.has(name)) listeners.set(name, []);
+        listeners.get(name).push(fn.bind(node));
+      };
+    }
+    function fire(name, event) {
+      assert(listeners.has(name), 'missing handler for ' + name);
+      listeners.get(name).forEach(fn => fn(event));
+    }
+    const end = () => fire('transitionend', { propertyName: 'transform', target: drawer, timeStamp: w.performance.now() });
+    const toggle = () => fire('webOSRelaunch', { detail: { controlCenter: true } });
     w.fetch = async (url, init = {}) => {
       const route = new URL(url).pathname;
       calls.push(route);
+      if (route === '/launcher-event') {
+        reports.push(JSON.parse(init.body));
+        return { ok: true, json: async () => ({ ok: true }) };
+      }
       if (init.method === 'POST' || !(route in data.routes)) throw Error('No test route ' + route);
       return { ok: true, json: async () => data.routes[route] };
     };
@@ -95,6 +125,19 @@ async function check(files, data, options) {
     assert(S.cc && drawer.contains(S.focus), 'Quick Settings focus');
     const count = drawer.querySelectorAll('.ccRound .f').length;
     assert(count > 0, 'no shortcuts');
+    if (options.toggle) {
+      // Settings pressed again while Picture is above the drawer. Only this frame sees the event.
+      Object.defineProperty(d, 'hidden', { configurable: true, value: false });
+      if (options.overlay) fire('visibilitychange');
+      advance();
+      A.hooks.picturePanel(); await flush();
+      assert(A.topLayer()?.el.querySelector('.row'), 'missing picture panel');
+      toggle(); end();
+      assert(!S.cc && !A.topLayer() && (options.overlay ? closes === 1 : S.focus?.isConnected),
+        'Settings left an orphan panel or lost focus');
+      delete d.hidden;
+      return { ready, open };
+    }
     if (options.detail) {
       assert(bootCalls.filter(p => p === '/settings').length === 1, 'settings fetched twice');
       if (!options.overlay) {
@@ -111,17 +154,75 @@ async function check(files, data, options) {
       A.closeCC(true);
       // Exercise rapid reversals and the completion path for a visible drawer, entirely offscreen.
       Object.defineProperty(d, 'hidden', { configurable: true, value: false });
-      const end = () => drawer.dispatchEvent(new w.TransitionEvent('transitionend', { propertyName: 'transform' }));
       A.openCC(); advance();
       assert(!drawer.classList.contains('hidden'), 'drawer did not reveal');
       A.closeCC(true); A.openCC(); advance();
+      let reversed = false;
+      A.afterDrawer(() => { reversed = true; });
+      fire('transitionend', { propertyName: 'transform', target: drawer, timeStamp: -1 });
+      assert(!reversed && closes === 0, 'stale transition won after reversal');
       await flush(); end(); await flush();
-      assert(S.cc && drawer.contains(S.focus) && S.pic.backlight === 54, 'interrupted open');
+      assert(reversed && !closes && S.cc && drawer.contains(S.focus) && S.pic.backlight === 54, 'interrupted open');
       assert([...drawer.querySelectorAll('.f')].every(n => !n.offsetWidth || n.offsetParent === drawer), 'unexpected focus geometry');
       A.closeCC(true); end(); await flush();
       assert(!S.cc && drawer.classList.contains('hidden'), 'drawer did not close');
+      let ran = 0;
+      A.openCC();
+      A.afterDrawer(() => { throw Error('test update'); });
+      A.afterDrawer(() => { ran++; });
+      end(); await flush();
+      assert(ran === 1 && reports.some(r => r.event === 'error' && r.detail.includes('test update') &&
+        r.detail.startsWith('overlay ') === options.overlay), 'deferred updates failed or were not reported');
+      A.afterDrawer(() => { ran++; });
+      A.closeCC(true);
+      Object.defineProperty(d, 'hidden', { configurable: true, value: true });
+      fire('visibilitychange');
+      assert(ran === 2, 'suspended slide did not finish');
+      if (options.overlay) {
+        let hides = 0;
+        w.PalmSystem.hide = () => { hides++; };
+        toggle();
+        assert(S.cc && drawer.classList.contains('hidden'), 'showed before activation');
+        Object.defineProperty(d, 'hidden', { configurable: true, value: false });
+        const beforeReads = calls.length;
+        fire('visibilitychange'); advance(); await flush();
+        assert(calls.length === beforeReads, 'service call during opening');
+        end(); await flush();
+        assert(calls.slice(beforeReads).includes('/picture'), 'no status refresh after reveal');
+        toggle(); end();
+        assert(hides === 1 && !closes && !S.cc, 'dismissal destroyed the warm overlay');
+        Object.defineProperty(d, 'hidden', { configurable: true, value: true });
+        fire('visibilitychange'); toggle();
+        Object.defineProperty(d, 'hidden', { configurable: true, value: false });
+        fire('visibilitychange'); advance(); end(); await flush();
+        assert(S.cc && drawer.contains(S.focus), 'reused drawer lost focus');
+        A.closeCC(true); end();
+        const delayed = delta => fire('webOSRelaunch', { detail: { controlCenter: true, _t: Date.now() - delta } });
+        let activations = 0;
+        w.PalmSystem.activate = () => { activations++; };
+        delayed(900);
+        assert(S.cc && drawer.classList.contains('instantDrawer') && !drawer.classList.contains('hidden'), 'late open started offscreen');
+        delayed(400);
+        assert(!S.cc && hides === 2 && activations === 1, 'late close reopened the window');
+        toggle();
+        assert(S.cc && drawer.classList.contains('instantDrawer') && w.getComputedStyle(drawer).transitionDuration === '0s',
+          'warm overlay still depends on a second frame');
+        A.closeCC(true); end();
+        Object.defineProperty(d, 'hidden', { configurable: true, value: true });
+        fire('visibilitychange');
+        A.openCC();
+        A.afterDrawer(() => { ran++; });
+        A.closeCC();
+        assert(closes === 1 && ran === 2, 'invisible overlay ran stale work or failed to close');
+      }
       delete d.hidden;
       if (!options.overlay) {
+        A.openCC(Date.now() - 800);
+        assert(drawer.classList.contains('instantDrawer'), 'late Home launch did not skip stale motion');
+        A.closeCC(true);
+        A.openCC();
+        assert(!drawer.classList.contains('instantDrawer'), 'normal Home slide did not recover');
+        A.closeCC(true);
         const original = S.focus;
         A.showView('apps');
         const first = d.querySelector('#appGrid .tile');
@@ -186,7 +287,8 @@ async function check(files, data, options) {
         const below = A.topLayer(), before = S.focus;
         A.openCC();
         assert(!A.topLayer() && drawer.contains(S.focus), 'drawer did not take focus from settings');
-        A.closeCC(true);
+        A.hooks.picturePanel(); await flush();
+        toggle();
         assert(A.topLayer() === below && S.focus === before, 'drawer lost the underlying screen');
         A.closeLayers();
       }
@@ -212,8 +314,9 @@ async function main() {
     }
     scripts.set(installed, files);
   }
-  const page = (await json('/json/list')).find(p => p.type === 'page' && p.url.endsWith('/com.aurora.launcher/index.html'));
-  if (!page) throw Error('No background launcher page');
+  const host = process.argv.includes('--host-overlay') ? '/com.aurora.cc/overlay.html' : '/com.aurora.launcher/index.html';
+  const page = (await json('/json/list')).find(p => p.type === 'page' && p.url.endsWith(host));
+  if (!page) throw Error('No background Aurora page for ' + host);
   const get = async route => (await fetch('http://127.0.0.1:7777' + route)).json();
   const [settings, { apps }, { dock }, inputs, { recent }] = await Promise.all(['/settings', '/apps', '/dock', '/inputs', '/recent'].map(get));
   const version = JSON.parse(fs.readFileSync(path.join(__dirname, '../app/appinfo.json'), 'utf8')).version;
@@ -235,9 +338,9 @@ async function main() {
     for (let i = 0; i < runs; i++) {
       // Reverse each pair to avoid giving either version the whole of a busy spell on the TV.
       for (const installed of (i % 2 ? sources.slice().reverse() : sources)) {
-        const options = { installed, overlay, cold, legacy, detail: !compare && !installed && i === 0 };
-        const fixture = installed ? { ...data, routes: { ...data.routes, '/apps': { apps }, '/settings': settings } } : data;
-        const expression = '(' + check.toString() + ')(' + [scripts.get(installed), fixture, options].map(x => JSON.stringify(x)).join(',') + ')';
+        const options = { installed, overlay, cold, legacy, damaged: process.argv.includes('--damaged'), toggle: process.argv.includes('--toggle'),
+          detail: !compare && !installed && i === 0 };
+        const expression = '(' + check.toString() + ')(' + [scripts.get(installed), data, options].map(x => JSON.stringify(x)).join(',') + ')';
         const result = await cdp.send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
         if (result.exceptionDetails) throw Error(result.exceptionDetails.exception?.description || result.exceptionDetails.text);
         samples.get(installed).push(result.result.value);

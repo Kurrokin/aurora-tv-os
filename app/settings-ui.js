@@ -11,10 +11,20 @@
   var OVERALL_THEMES = { aurora: 'Aurora', glass: 'Liquid Glass' };
   var PICKER_THEMES = { overall: 'Match overall theme', regular: 'Regular', aurora: 'Aurora', glass: 'Liquid Glass' };
   var PICKER_SIZES = { small: 'Small', medium: 'Medium', large: 'Large' };
-  // What the TV header opens (main.js openTv): Watched 26 (the default, 2.5.5), watched.cx in the web browser, or the
-  // TV's own Live TV app.
-  var TV_TABS = { watched: 'Watched 26', browser: 'Browser', livetv: 'Live TV' };
-  function tvTab() { return TV_TABS[cfg.tvTab] ? cfg.tvTab : 'watched'; }
+  function catalogChoice(draw, key, label, name) {
+    var choices = { integrated: 'Integrated · ' + name, app: name + ' app' };
+    if (key === 'tvTab') {
+      choices.watched = 'Watched 26';
+      choices.browser = 'Browser';
+      choices.livetv = 'Live TV' + (cfg.blockLiveTv !== false ? ' · blocked on this TV' : '');
+    }
+    var value = Object.prototype.hasOwnProperty.call(choices, cfg[key]) ? cfg[key] : DEFAULTS[key];
+    function select(id) { save({ [key]: id }); draw(label); }
+    return [label, choices[value], function () {
+      settingChoices(label, choices, value, select, null,
+        'Integrated opens inside Aurora. Choose the app to use its own library and preferences. The app must be installed.');
+    }, function () { resetOption(label, function () { select(DEFAULTS[key]); }); }];
+  }
 
   function visibilityPanel(title, choices, key, defaults, invert, apply) {
     var p = scrollPanel(title), L;
@@ -263,9 +273,9 @@
       if (versionRow && versionRow.isConnected) versionRow.textContent = version;
     });
     var labels = { appearance: 'Appearance', home: 'Home & header', quick: 'Quick Settings', inputs: 'Inputs', remote: 'Remote buttons',
-      streaming: 'TV & streaming', pc: 'PC', apps: 'Apps', screensaver: 'Screensaver',
+      streaming: 'TV & streaming', anime: 'Anime', pc: 'PC', apps: 'Apps', screensaver: 'Screensaver',
       profiles: 'Profiles', privacy: 'Privacy', system: 'System' };
-    var ico = { appearance: 'image', home: 'home', quick: 'sliders', inputs: 'input', remote: 'remote', streaming: 'play', pc: 'plex',
+    var ico = { appearance: 'image', home: 'home', quick: 'sliders', inputs: 'input', remote: 'remote', streaming: 'play', anime: 'spark', pc: 'plex',
       apps: 'apps', screensaver: 'spark', profiles: 'user', privacy: 'dnd', system: 'settings' };
     var pages = {
       appearance: function (draw) { return [
@@ -352,17 +362,12 @@
         ['Preview input picker', '›', function () { inputMenu(false); }],
         ['Manage picker inputs', '›', function () { inputMenu(true); }]
       ]; },
-      // The TV tab: Watched 26 (the default), Browser (watched.cx) or Live TV (LG's own app; blocked on a TV with blockLiveTv).
+      anime: function (draw) {
+        return [catalogChoice(draw, 'animeTab', 'Anime tab', 'ReAnime')];
+      },
       streaming: function (draw) {
-        var liveBlocked = cfg.blockLiveTv !== false;
-        var choices = { watched: TV_TABS.watched, browser: TV_TABS.browser,
-          livetv: TV_TABS.livetv + (liveBlocked ? ' · blocked on this TV' : '') };
         return [
-        ['TV tab', TV_TABS[tvTab()], function () {
-          settingChoices('TV tab', choices, tvTab(), function (id) { save({ tvTab: id }); draw('TV tab'); }, null,
-            'Watched 26 opens the Watched 26 app. Browser opens watched.cx in the web browser. Live TV opens the TV\'s own Live TV app' +
-            (liveBlocked ? ', which is blocked on this TV (blockLiveTv in config.json): the TV tab opens it once the block is lifted.' : '.'));
-        }, function () { resetOption('TV tab', function () { save({ tvTab: DEFAULTS.tvTab }); draw('TV tab'); }); }],
+        catalogChoice(draw, 'tvTab', 'TV tab', 'ReWatched'),
         ['Search & Cinema Mode', tmdb, function () { A.toast('Save your TMDB key as tv/tmdb.key, then deploy'); }]
       ]; },
       pc: function (draw) {
@@ -571,7 +576,7 @@
     function design() { return SETTINGS_DESIGNS[cfg.settingsDesign] ? cfg.settingsDesign : 'split'; }
     var SUMMARY = { appearance: 'Theme, Liquid Glass, tint and the look of these pages', home: 'Header tabs, clocks and the HDMI shortcuts',
       quick: 'What Quick Settings shows', inputs: 'The HDMI picker the Input button opens', remote: 'What each button of the remote does',
-      streaming: 'The TV tab, search and Cinema Mode', pc: 'The PC tab and the PC player', apps: 'Apps hidden from the launcher',
+      streaming: 'The TV tab, search and Cinema Mode', anime: 'Open ReAnime inside Aurora or use its app', pc: 'The PC tab and the PC player', apps: 'Apps hidden from the launcher',
       screensaver: 'When the screensaver starts, and its fireworks', profiles: 'Profiles and who is watching',
       privacy: 'Ads, tracking and LG\'s own services', system: 'Start-up, updates, reports and the version' };
     var META = {
@@ -598,7 +603,8 @@
       'Liquid Glass picker size': ['Look', 'How large the Liquid Glass picker is.', 'picture'],
       'Preview input picker': ['Inputs', 'Opens the picker as the Input button would.', 'play'],
       'Manage picker inputs': ['Inputs', 'Show, hide or rename each input.', 'sliders'],
-      'TV tab': ['TV', 'What the TV header opens: Watched 26, the browser or Live TV.', 'play'],
+      'TV tab': ['TV', 'Choose integrated ReWatched, its app or another TV source.', 'play'],
+      'Anime tab': ['Anime', 'Choose integrated ReAnime or the installed app.', 'spark'],
       'Search & Cinema Mode': ['Search', 'Needs a TMDB key on the TV.', 'search'],
       'PC appearance': ['PC', 'The PC tab: the PC player itself, or Aurora\'s catalog.', 'plex'],
       'PC player settings': ['PC player', 'Quality, subtitles and languages of the PC player.', 'settings'],

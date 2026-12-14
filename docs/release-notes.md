@@ -1,3 +1,34 @@
+# Aurora 2.6.0
+
+Choose **Launcher settings → TV & streaming → TV tab** for ReWatched or **Launcher settings → Anime → Anime tab** for ReAnime. Each tab defaults to **Integrated** unless a choice was already saved. Select the corresponding **app** to use its separate library. TV also keeps Watched 26, Browser and Live TV. The C4 blocks LG Live TV. Both tabs can be hidden under Home → Header tabs.
+
+Both menus run inside Aurora without installing either app. Aurora Liquid Glass uses the launcher’s font, glass tint and wallpaper when available. Use Back to leave a title or return to the launcher. The More shortcuts moved into Settings → Browse. Press Green briefly for controls or hold for 650 ms to toggle player settings. Hold OK on a title and choose **Remove from Continue watching/Recently watched** to clear both lists and its resume point. My list stays intact.
+
+The YouTube icon is bundled. Catalog reads run in a worker, and shelf navigation avoids measuring the whole page on each horizontal move.
+
+Watched requires a top-level window for its hosted player. Aurora opens that page in the TV browser when direct video is unavailable. The website controls hosted playback. Green works in Aurora’s direct player and ReAnime’s episode controls. ReAnime’s provider-specific gear still requires the pointer.
+
+The C4 installer reported success for Aurora 2.6.0, ReAnime 1.0.9 and ReWatched 1.0.3. HDMI 3 stayed selected. All 122 Aurora tests and 25 tests per standalone app passed locally. No device or emulator testing of this release was performed.
+
+# Aurora 2.5.9
+
+- Quick Settings over HDMI and other apps opens directly into position and hides without waiting for a slide. Home skips delayed animations.
+- Added an optional, reversible block for repeated starts of LG's legacy DVB tuner service. Enabled on this C4 only. This may disable channel listings or recordings. [Verification and undo](verification/2.5.9.md).
+
+## Earlier releases
+
+# Aurora 2.5.8
+
+- Quick Settings can reuse its page after dismissal over HDMI and other apps. The C4 can prepare the page in the background while HDMI is active and memory is available.
+- Picture and network reads wait until the drawer finishes opening so TV service calls do not compete with the slide.
+
+# Aurora 2.5.7
+
+- Quick Settings opens over HDMI and other apps without waiting for a screenshot. The panel uses the chosen tint there. Home retains its wallpaper blur.
+- The drawer slides in over 140 ms and out over 100 ms. Pressing Settings again from Picture closes the panel and the drawer together.
+- Home and Quick Settings recover from damaged cached profiles. A failed background update can no longer block the next drawer update.
+- Home does less work when indexing apps, focusing the first tile and saving icon previews.
+
 # Aurora 2.5.6
 
 - System settings and the version popup show the version from the installed package.
@@ -7,8 +38,6 @@
 - Watched 26 remains the default TV tab. Browser and Live TV remain available in Launcher settings.
 
 Deployed to the C4 on December 13 with HDMI 3 left in front. The [physical C4 checks](https://github.com/Kurrokin/aurora-tv-os/blob/v2.5.6/docs/verification/2.5.6.md) include 67 passing tests and measurements in a background WebAppMgr frame. Full restart time and visible animation smoothness still require a live check.
-
-## Earlier releases
 
 # Aurora 2.5.5
 

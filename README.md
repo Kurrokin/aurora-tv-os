@@ -1,13 +1,15 @@
 # Aurora: launcher and remote tweaks for an LG C4 (webOS, rooted)
 
-**[Aurora 2.5.6](https://github.com/Kurrokin/aurora-tv-os/releases/tag/v2.5.6) · Deployed to the C4.** Home starts loading apps immediately, reuses your dock and saves small icon previews for cold starts. Quick Settings starts reading the TV's picture and network state as it opens. The slide uses a single transform and respects reduced motion. Settings, search and PC screens load their additional code when needed.
+**Aurora 2.6.0** includes ReWatched and ReAnime. [Release](https://github.com/Kurrokin/aurora-tv-os/releases/tag/v2.6.0) · [Verification](docs/verification/2.6.0.md)
 
-The C4 runs 2.5.6. Both packages installed on December 13 after all 67 tests passed on the physical TV. Full restart time and visible animation smoothness remain unverified. [See the measurements and what remains unverified](docs/verification/2.5.6.md).
+Choose **Launcher settings → TV & streaming → TV tab** for ReWatched or **Launcher settings → Anime → Anime tab** for ReAnime. Each tab defaults to **Integrated** unless a choice was already saved. Select the corresponding **app** to use its separate library. TV also keeps Watched 26, Browser and Live TV. The C4 blocks LG Live TV. Both tabs can be hidden under Home → Header tabs.
+
+This C4 also blocks repeated starts of LG's legacy DVB tuner service. This optional block can prevent guide updates and TV recordings. Run `node /media/developer/aurora/broadcast.js unblock` on the TV to remove it. The Live TV app has a separate setting.
 
 **Aurora 2.4.1** also lets the Input button open the picker over whatever Aurora shows (no more jump to Home), brings
 back the dark HDMI shortcuts on Home with faster status dots, and adds **Liquid Glass tint** colours (Launcher settings >
-Appearance, now with a Classic option). Quick Settings and the input picker over HDMI or other apps blur the screen behind
-them, the Home HDMI shortcuts can be Liquid Glass (Home & header), and TV settings glass no longer shows one big box.
+Appearance, now with a Classic option). The input picker over HDMI or other apps blurs the screen behind it.
+Home HDMI shortcuts can be Liquid Glass (Home & header), and TV settings glass no longer shows one big box.
 It fixes the TV submenu's streams (Watched's new regional provider hosts, a provider whose segments fail is
 skipped, a server at its stream limit no longer stops playback) and shows newly released episodes (long seasons in pages of 40,
 anime episodes that aired before TMDB lists them, and "New episode" in Continue watching). Liquid Glass now follows the Glass
@@ -280,10 +282,11 @@ never leaves the film.
 
 **Empty screen after a film (2.5.4).** When the player quits and nothing is in front, Aurora opens its PC submenu after 1.2 s (Home after other titles). When an input is in front, Aurora waits up to 5 s for the player to quit, then opens the PC submenu.
 
-### TV tab
+### TV and Anime
 
-The TV tab opens **Watched 26** (`cx.watched.webos`, LG's installed web app, not Aurora's) by default. Aurora shows a short start screen (the same black screen and red spinner as Watched 26) while it opens, and returns to Aurora's view when you go back to Aurora. **Launcher settings > TV & streaming > TV tab** can choose **Browser** (watched.cx, `https://watched.cx/tvui`, in LG's web browser, using the browser's saved session) or **Live TV** (LG's own `com.webos.app.livetv`). On the C4 Live TV is blocked (`blockLiveTv`), so the TV tab shows "Live TV is blocked on this TV" until the block is lifted.
-The TV submenu, its player and the standalone Watched app were removed on 2026-12-12 at the owner's request. Watched 26 is in the TV tab now (2.5.5). Details: [docs/verification/2.5.5.md](docs/verification/2.5.5.md), "Watched 26 as the TV tab" and "TV submenu removed".
+Both menus run inside Aurora without installing either app. Aurora Liquid Glass uses the launcher’s font, glass tint and wallpaper when available. Use Back to leave a title or return to the launcher. The More shortcuts moved into Settings → Browse. Press Green briefly for controls or hold for 650 ms to toggle player settings. Hold OK on a title and choose **Remove from Continue watching/Recently watched** to clear both lists and its resume point. My list stays intact.
+
+Watched requires a top-level window for its hosted player. Aurora opens that page in the TV browser when direct video is unavailable. The website controls hosted playback. Green works in Aurora’s direct player and ReAnime’s episode controls. ReAnime’s provider-specific gear still requires the pointer.
 
 
 ### Other features
