@@ -1,12 +1,14 @@
 # Handoff: Aurora TV OS
 
-_Updated 2026-12-14 · 2.6.1 · TV and Anime under TV & streaming_
+_Updated 2026-12-14 · 2.6.2 · Integrated ReWatched playback_
 
 This file tells whoever picks this up next (a person or an AI session) where things stand.
 **Read [RULES.md](RULES.md) first.** For current status, see [TASKS.md](TASKS.md). For how the parts
 fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [README.md](README.md).
 
 ## Start here (next session)
+
+**2.6.2.** Integrated ReWatched keeps direct video in its existing controls. Hosted movie and episode playback now uses Aurora TV Player, a hidden component bundled with Aurora. It opens the provider’s own player at watched.cx without launching LG Browser. Website shortcuts and Live TV still use the browser. The player has its own webOS storage. Phone approval from a different browser or app may not carry over. Sign in once in the new player when prompted. Watched controls session expiry and can require another confirmation. Aurora does not copy credentials or change that expiry.
 
 **2.6.1 · December 14.** Launcher settings → TV & streaming now contains both TV tab and Anime tab. Each independently chooses Integrated or the corresponding standalone app. Watched 26 has been removed from the choices. Its saved selection falls back to integrated ReWatched. The C4 accepted the Watched 26 removal request. No tests or follow-up verification requested.
 
@@ -145,6 +147,8 @@ Deployed 2.5.0 hashes (first 12, for the record): `watched-player.js` 4ed34754d5
   test only (gitignored; remove it before `build.sh`, which packages `app/`).
 
 ## Where things stand (latest first)
+
+* **2.6.2.** The new player ships alongside the launcher and overlay. No playback or phone sign-in checks requested. Long-term sign-in depends on the site.
 
 * **2.6.1.** Launcher settings → TV & streaming now contains both TV tab and Anime tab. Each independently chooses Integrated or the corresponding standalone app. Watched 26 has been removed from the choices. Its saved selection falls back to integrated ReWatched.
 

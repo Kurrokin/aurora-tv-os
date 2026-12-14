@@ -137,6 +137,7 @@ function swapFreeMB() {
      restart the TV a moment later anyway. No other app in front is ever closed.
    Memory is read every 2 s (/proc/meminfo); each step is logged. */
 const BROWSER = 'com.webos.app.browser';
+const TV_PLAYER = 'com.aurora.tvplayer';
 const HEAVY_BACKGROUND = [BROWSER, 'com.aurora.pcplayer', 'netflix', 'amazon', 'com.disney.disneyplus-prod',
   'com.apple.appletv', 'youtube.leanback.v4', 'airplay'];
 let siteTrip = null, memoryGuardAt = -Infinity, memoryBusy = false;
@@ -1000,7 +1001,7 @@ setInterval(readHookLog, 100);
 
 // Recently opened apps (for the launcher's app switcher). LG Input Hook comes in front only when Aurora restarts its
 // service (init.d/aurora --inputhook); it is hidden from Aurora's app lists (main.js HELPER_APPS), so not a recent app.
-const NOT_RECENT = ['org.webosbrew.inputhook'];
+const NOT_RECENT = ['org.webosbrew.inputhook', TV_PLAYER];
 let recent = (Array.isArray(state.recent) ? state.recent : []).filter(id => !NOT_RECENT.includes(id));
 function noteRecent(id) {
   if (!id || recent[0] === id || isLauncher(id) || id === cfg.launcherId || NOT_RECENT.includes(id) ||
@@ -1321,7 +1322,7 @@ const STORE_IDS = ['com.webos.app.discovery', 'org.webosbrew.hbchannel'];
 const TITLE_OVERRIDES = { 'com.webos.app.discovery': 'App Store' };
 function removalMethod(app) {
   if (!app || app.removable !== true || app.systemApp || app.id === cfg.launcherId || app.id === HOME_ID ||
-      app.id === CC_APP || STORE_IDS.indexOf(app.id) >= 0) return '';
+      app.id === CC_APP || app.id === TV_PLAYER || STORE_IDS.indexOf(app.id) >= 0) return '';
   if (app.folderPath === '/media/developer/apps/usr/palm/applications/' + app.id) return 'dev/remove';
   if (app.folderPath === '/media/cryptofs/apps/usr/palm/applications/' + app.id) return 'remove';
   return '';
@@ -1342,7 +1343,7 @@ async function readApps() {
   const r = await luna('luna://com.webos.applicationManager/listApps', {}, 8000);
   if (!Array.isArray(r.apps)) throw new Error('Could not read installed apps');
   return r.apps
-    .filter(function (a) { return a.visible !== false && a.id !== cfg.launcherId && a.id !== HOME_ID && cfg.hiddenApps.indexOf(a.id) < 0; })
+    .filter(function (a) { return a.visible !== false && a.id !== TV_PLAYER && a.id !== cfg.launcherId && a.id !== HOME_ID && cfg.hiddenApps.indexOf(a.id) < 0; })
     .map(function (a) {
       let ic = a.extraLargeIcon || a.largeIcon || a.icon || '';
       if (ic && ic.charAt(0) !== '/' && a.folderPath) ic = path.join(a.folderPath, ic);
@@ -1878,6 +1879,20 @@ const server = http.createServer(async function (req, res) {
       const b = await readBody(req);
       if (!b || !b.id) return send(res, 400, { error: 'expected {id}' });
       noteActivity();
+      if (b.id === TV_PLAYER) {
+        const title = b.params?.path;
+        if (typeof title !== 'string' || !/^\/(?:movie\/[1-9]\d{0,9}|tv\/[1-9]\d{0,9}\?s=\d{1,4}&e=[1-9]\d{0,5})$/.test(title))
+          return send(res, 400, { error: 'Invalid title' });
+        if (!isLauncher(await readForeground())) return send(res, 409, { error: 'Catalog is no longer active' });
+        // A suspended hosted page cannot process fresh local launch parameters.
+        // Close just that window on a new selection. Keep its webOS storage intact.
+        if ((await runningApps()).includes(TV_PLAYER)) {
+          await closeApp(TV_PLAYER, 'new TV title');
+          await new Promise(resolve => setTimeout(resolve, 500));
+          if (!isLauncher(await readForeground())) return send(res, 409, { error: 'Catalog is no longer active' });
+        }
+        return send(res, 200, await launch(TV_PLAYER, { path: title }));
+      }
       if (b.id === PC_PLAYER) {
         if (b.returnToPc === true) return send(res, 200, await launchPcTitle(b.params));
         pcReturn = null;
