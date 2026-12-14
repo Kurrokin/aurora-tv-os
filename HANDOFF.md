@@ -1,6 +1,6 @@
 # Handoff: Aurora TV OS
 
-_Updated 2026-12-14 · 2.6.0 deployed · TV and Anime integrated_
+_Updated 2026-12-14 · 2.6.1 · TV and Anime under TV & streaming_
 
 This file tells whoever picks this up next (a person or an AI session) where things stand.
 **Read [RULES.md](RULES.md) first.** For current status, see [TASKS.md](TASKS.md). For how the parts
@@ -8,7 +8,9 @@ fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [R
 
 ## Start here (next session)
 
-**Latest, December 14.** The C4 installer reported success for Aurora 2.6.0, ReAnime 1.0.9 and ReWatched 1.0.3. HDMI 3 stayed selected. All 122 Aurora tests and 25 tests per standalone app passed locally. No device or emulator testing of this release was performed. [Release record](docs/verification/2.6.0.md)
+**2.6.1 · December 14.** Launcher settings → TV & streaming now contains both TV tab and Anime tab. Each independently chooses Integrated or the corresponding standalone app. Watched 26 has been removed from the choices. Its saved selection falls back to integrated ReWatched. The C4 accepted the Watched 26 removal request. No tests or follow-up verification requested.
+
+**Previous build, December 14.** The C4 installer reported success for Aurora 2.6.0, ReAnime 1.0.9 and ReWatched 1.0.3. HDMI 3 stayed selected. All 122 Aurora tests and 25 tests per standalone app passed locally. No device or emulator testing of this release was performed. [Release record](docs/verification/2.6.0.md)
 
 **C4 tuner policy.** LG's legacy DVB backend repeatedly initialized, even with Live TV blocked by SAM. The owner requested a fix or a block. The reversible block is enabled on this set only. Guide and DVR functions may be unavailable. Run `node /media/developer/aurora/broadcast.js unblock` on the TV to undo this layer. Keep the independent HDMI service running. No definitive tuner crash or link to the launcher or the earlier Wi-Fi Direct panic was established.
 
@@ -144,7 +146,9 @@ Deployed 2.5.0 hashes (first 12, for the record): `watched-player.js` 4ed34754d5
 
 ## Where things stand (latest first)
 
-* **2026-12-14 · 2.6.0.** Choose **Launcher settings → TV & streaming → TV tab** for ReWatched or **Launcher settings → Anime → Anime tab** for ReAnime. Each tab defaults to **Integrated** unless a choice was already saved. Select the corresponding **app** to use its separate library. TV also keeps Watched 26, Browser and Live TV. The C4 blocks LG Live TV. Both tabs can be hidden under Home → Header tabs. The owner requested deployment only. Do not run tests on the TV or an emulator.
+* **2.6.1.** Launcher settings → TV & streaming now contains both TV tab and Anime tab. Each independently chooses Integrated or the corresponding standalone app. Watched 26 has been removed from the choices. Its saved selection falls back to integrated ReWatched.
+
+* **2026-12-14 · 2.6.0.** Choose **Launcher settings → TV & streaming → TV tab** for ReWatched or **Launcher settings → TV & streaming → Anime tab** for ReAnime. Each tab defaults to **Integrated** unless a choice was already saved. Select the corresponding **app** to use its separate library. TV also offers Browser and Live TV. The C4 blocks LG Live TV. Both tabs can be hidden under Home → Header tabs. The owner requested deployment only. Do not run tests on the TV or an emulator.
 
 * **2026-12-13 · 2.5.9 installed.** On HDMI 3 the first fully open positions were sampled after 221 and 129 ms. Verified the DVB block, restoration of the original file and reapplication, including one mount after daemon restart. The final build passed 71 Node tests and eight WebAppMgr cases on the TV. No reboot. [Details](docs/verification/2.5.9.md).
 

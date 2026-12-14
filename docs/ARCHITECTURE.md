@@ -1,5 +1,9 @@
 # Architecture
 
+## 2.6.1
+
+Launcher settings → TV & streaming now contains both TV tab and Anime tab. Each independently chooses Integrated or the corresponding standalone app. Watched 26 has been removed from the choices. Its saved selection falls back to integrated ReWatched.
+
 ## 2.6.0
 
 The TV and Anime buttons load catalog.js on demand. The active layer has one local document containing only bundled catalog code and styles. Its lifecycle owns focus, Back, activity, glass properties and cleanup. The launcher transfers focus when Quick Settings opens. Data uses independent aurora.tv and aurora.anime storage prefixes. The Quick Settings package omits both catalogs.
@@ -651,7 +655,7 @@ Rudy stores a TV-local appearance snapshot in `rudy-theme.json` and an independe
 Choosing Rudy restores the snapshot through `POST /settings`. Holding OK on Rudy selects a new base style through the same
 endpoint. The snapshot's Home layout, shortcut preferences and wallpaper are retained when changing the base style.
 
-Choose **Launcher settings → TV & streaming → TV tab** for ReWatched or **Launcher settings → Anime → Anime tab** for ReAnime. Each tab defaults to **Integrated** unless a choice was already saved. Select the corresponding **app** to use its separate library. TV also keeps Watched 26, Browser and Live TV. The C4 blocks LG Live TV. Both tabs can be hidden under Home → Header tabs.
+Choose **Launcher settings → TV & streaming → TV tab** for ReWatched or **Launcher settings → TV & streaming → Anime tab** for ReAnime. Each tab defaults to **Integrated** unless a choice was already saved. Select the corresponding **app** to use its separate library. TV also offers Browser and Live TV. The C4 blocks LG Live TV. Both tabs can be hidden under Home → Header tabs.
 PlxNative, Live TV, Browser), the TV submenu and its player, the captions and streaming files (`app/streaming.css`,
 `app/streaming-motion.js`, `app/captions.js`), the standalone Watched app (`com.aurora.watched`, `com.aurora.watched.service`), the
 Watched backend (`tv/watched.js`, `tv/watched-hls.js`, `tv/watched-media.js`) and the `/watched/*`, `/watched-media/*` and

@@ -226,7 +226,7 @@ async function check(files, data, options) {
         const original = S.focus;
         A.showView('apps');
         const first = d.querySelector('#appGrid .tile');
-        assert(first && !d.querySelector('#appGrid [data-app="cx.watched.webos"]'), 'app visibility');
+        assert(first, 'app visibility');
         A.showView('home');
         A.showView('apps');
         assert(first === d.querySelector('#appGrid .tile'), 'Apps rebuilt without changes');

@@ -263,16 +263,6 @@ body[data-view="apps"] #hint { bottom: 36px; }
 #blackout { position: absolute; inset: 0; background: #000; z-index: 80; opacity: 0; pointer-events: none; transition: opacity .16s ease; }
 #blackout.on { opacity: 1; pointer-events: auto; }
 
-/* ---------- Watched 26 from the TV tab (main.js openWatched26): its own start screen, faded in over Aurora ----------
-   Watched 26's page starts as #090a0e with a 61 px spinner (5 px ring #ffffff27, red top #f32642, 0.9 s a turn) in the
-   middle of the screen. Fades in in 0.14 s, out in 0.2 s (the way back to Aurora). Opacity only: the smoothest on the C4. */
-#tvCurtain { position: fixed; inset: 0; z-index: 90; background: #090a0e; display: flex; align-items: center; justify-content: center;
-  opacity: 0; visibility: hidden; pointer-events: none; transition: opacity .2s ease, visibility 0s linear .2s; }
-#tvCurtain.on { opacity: 1; visibility: visible; pointer-events: auto; transition: opacity .14s ease; }
-#tvCurtain i { box-sizing: border-box; width: 61px; height: 61px; border: 5px solid #ffffff27; border-top-color: #f32642;
-  border-radius: 50%; animation: tvCurtainSpin .9s linear infinite; }
-#tvCurtain.gone { display: none; }             /* after the fade-out: no spinner running unseen */
-@keyframes tvCurtainSpin { to { transform: rotate(360deg); } }
 
 /* ---------- fireworks ---------- */
 #fw { position: absolute; inset: 0; width: 1920px; height: 1080px; background: #000; transition: opacity .4s; z-index: 50; }
