@@ -125,7 +125,6 @@
   }
   var SELF = 'com.aurora.launcher';
   var PLEX_APP = 'com.aurora.pcplayer';
-  var WATCHED_APP = 'cx.watched.webos';          // Watched 26, the TV tab's app (not Aurora's; see openTv)
   function mapApp(a) {
     var ic = a.extraLargeIcon || a.largeIcon || a.icon || '';
     if (ic && ic.charAt(0) !== '/' && a.folderPath) ic = a.folderPath + '/' + ic;
@@ -1110,7 +1109,7 @@
         if (!ok) toast('Could not open ' + name + '. Choose Integrated in Launcher settings.');
       }, function () { toast('Could not open ' + name); });
     }
-    if (!anime && ['watched', 'browser', 'livetv'].includes(mode)) return openTv(mode);
+    if (!anime && ['browser', 'livetv'].includes(mode)) return openTv(mode);
     var id = ++actionId;
     return loadAsset('catalog.js').then(function () {
       if (id === actionId && !S.cc && !topLayer()) window.Aurora.openCatalog(kind);
@@ -1118,59 +1117,17 @@
   }
   function openTv(mode) {
     if (openingTv) return;
-    // Watched 26 is not on this TV (the app list says so): the browser, as before 2.5.5
-    if (mode === 'watched' && S.known.length && !S.apps[WATCHED_APP]) mode = 'browser';
     var live = mode === 'livetv';
     // blockLiveTv (config.json) blocks Live TV in the system: say so instead of a launch that cannot work
     if (live && !appAllowed('com.webos.app.livetv')) { toast('Live TV is blocked on this TV'); return; }
     openingTv = true;
     function launched(ok) {
       openingTv = false;
-      if (!ok) toast(mode === 'watched' ? 'Could not open Watched 26' : live ? 'Could not open Live TV' : 'Could not open Watched in the web browser');
+      if (!ok) toast(live ? 'Could not open Live TV' : 'Could not open Watched in the web browser');
     }
-    (mode === 'watched' ? openWatched26() : live ? tryLaunch('com.webos.app.livetv') :
+    (live ? tryLaunch('com.webos.app.livetv') :
       tryLaunch('com.webos.app.browser', { target: 'https://watched.cx/tvui' }))
       .then(launched, function () { launched(false); });
-  }
-  /* Watched 26 from the TV tab (2.5.5, the owner: "make the transition smooth and fast"). Aurora fades in 0.14 s to
-   * Watched 26's own start screen (its background and its spinner, in the same place) and webOS opens the app without
-   * LG's splash (aurorad launch(): noSplash). A cold start then reads as one screen until Watched 26's page is drawn; a
-   * Watched 26 still in memory (BACK at its top level leaves it there) is in front about 0.1 s after the launch. The
-   * launch leaves 60 ms into the fade, so even that one finds the curtain dark. The curtain stays while Aurora is hidden
-   * and fades out in 0.2 s when Aurora comes back (the visibilitychange handler), so the way back is a fade as well.
-   * While it is up in Aurora, keys wait and BACK lifts it; 8 s after an accepted launch with Aurora still in front it
-   * lifts by itself. */
-  var tvCurtainT = 0, tvCurtainGoneT = 0;
-  function tvCurtainUp() { var c = $('tvCurtain'); return !!c && c.classList.contains('on'); }
-  function openWatched26() {
-    var c = $('tvCurtain');
-    if (!c) {
-      c = document.createElement('div'); c.id = 'tvCurtain';
-      c.appendChild(document.createElement('i'));
-      document.body.appendChild(c);
-    }
-    clearTimeout(tvCurtainT); clearTimeout(tvCurtainGoneT);
-    c.classList.remove('gone');
-    void c.offsetWidth;                        // the fade starts from the drawn, clear curtain
-    c.classList.add('on');
-    return new Promise(function (resolve) {
-      setTimeout(function () {
-        tryLaunch(WATCHED_APP).then(function (ok) {
-          if (!ok) liftTvCurtain(true);
-          else tvCurtainT = setTimeout(function () { if (!document.hidden) liftTvCurtain(); }, 8000);
-          resolve(ok);
-        }, function () { liftTvCurtain(true); resolve(false); });
-      }, 60);
-    });
-  }
-  function liftTvCurtain(instant) {
-    clearTimeout(tvCurtainT);
-    var c = $('tvCurtain'); if (!c || !c.classList.contains('on')) return;
-    if (instant) c.style.transition = 'none';
-    c.classList.remove('on');
-    if (instant) { void c.offsetWidth; c.style.transition = ''; }
-    clearTimeout(tvCurtainGoneT);
-    tvCurtainGoneT = setTimeout(function () { if (!c.classList.contains('on')) c.classList.add('gone'); }, instant ? 0 : 260);
   }
   function pulse(el) {
     var face = el && el.querySelector('.face');
@@ -2250,11 +2207,6 @@
       dismissFireworks();
       return;
     }
-    if (tvCurtainUp()) {               // Watched 26 is opening (openWatched26): keys wait, BACK lifts the curtain
-      e.preventDefault();
-      if (k === K.BACK || k === K.ESC) liftTvCurtain();
-      return;
-    }
     var L = topLayer();
     if (L && L.onMedia && L.onMedia(k, e)) { e.preventDefault(); return; }
     var typing = !!(L && L.onChar);    // a screen with a keyboard: letters and Backspace belong to it
@@ -2444,10 +2396,10 @@
   }
   var drawnApps = '', drawnDock = '';
   // Apps Aurora uses behind the scenes (the owner, 2026-12-12): the PC player (the PC tab plays films in it), LG Input
-  // Hook (carries the remote's buttons to Aurora) and Watched 26 (the TV tab opens it). Never listed (Apps, app pickers,
+  // Hook (carries the remote's buttons to Aurora). Never listed (Apps, app pickers,
   // Hidden apps), but still known by S.apps so recent apps and messages show their names and icons. S.known is the full
   // list, kept for the cache.
-  var HELPER_APPS = [PLEX_APP, 'org.webosbrew.inputhook', WATCHED_APP];
+  var HELPER_APPS = [PLEX_APP, 'org.webosbrew.inputhook'];
   function indexApps(list) {
     S.apps = Object.create(null);
     S.known = []; S.all = [];
@@ -2654,10 +2606,6 @@
     if (S.cc && !drawerMoving) refreshPicture();
     if (OVERLAY) return;
     prepareIdleDrawer();
-    // back from Watched 26 (or wherever the viewer went from there): the dark curtain shows first, then fades out
-    if (tvCurtainUp()) requestAnimationFrame(function () { requestAnimationFrame(function () {
-      if (!document.hidden) liftTvCurtain();
-    }); });
     // The HDMI dots on Home are read at once when Aurora comes back (the TV answers in about 20 ms), not after the
     // slide-in delay or the next poll.
     loadInputs();

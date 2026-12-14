@@ -14,7 +14,6 @@
   function catalogChoice(draw, key, label, name) {
     var choices = { integrated: 'Integrated · ' + name, app: name + ' app' };
     if (key === 'tvTab') {
-      choices.watched = 'Watched 26';
       choices.browser = 'Browser';
       choices.livetv = 'Live TV' + (cfg.blockLiveTv !== false ? ' · blocked on this TV' : '');
     }
@@ -273,9 +272,9 @@
       if (versionRow && versionRow.isConnected) versionRow.textContent = version;
     });
     var labels = { appearance: 'Appearance', home: 'Home & header', quick: 'Quick Settings', inputs: 'Inputs', remote: 'Remote buttons',
-      streaming: 'TV & streaming', anime: 'Anime', pc: 'PC', apps: 'Apps', screensaver: 'Screensaver',
+      streaming: 'TV & streaming', pc: 'PC', apps: 'Apps', screensaver: 'Screensaver',
       profiles: 'Profiles', privacy: 'Privacy', system: 'System' };
-    var ico = { appearance: 'image', home: 'home', quick: 'sliders', inputs: 'input', remote: 'remote', streaming: 'play', anime: 'spark', pc: 'plex',
+    var ico = { appearance: 'image', home: 'home', quick: 'sliders', inputs: 'input', remote: 'remote', streaming: 'play', pc: 'plex',
       apps: 'apps', screensaver: 'spark', profiles: 'user', privacy: 'dnd', system: 'settings' };
     var pages = {
       appearance: function (draw) { return [
@@ -362,12 +361,10 @@
         ['Preview input picker', '›', function () { inputMenu(false); }],
         ['Manage picker inputs', '›', function () { inputMenu(true); }]
       ]; },
-      anime: function (draw) {
-        return [catalogChoice(draw, 'animeTab', 'Anime tab', 'ReAnime')];
-      },
       streaming: function (draw) {
         return [
         catalogChoice(draw, 'tvTab', 'TV tab', 'ReWatched'),
+        catalogChoice(draw, 'animeTab', 'Anime tab', 'ReAnime'),
         ['Search & Cinema Mode', tmdb, function () { A.toast('Save your TMDB key as tv/tmdb.key, then deploy'); }]
       ]; },
       pc: function (draw) {
@@ -576,7 +573,7 @@
     function design() { return SETTINGS_DESIGNS[cfg.settingsDesign] ? cfg.settingsDesign : 'split'; }
     var SUMMARY = { appearance: 'Theme, Liquid Glass, tint and the look of these pages', home: 'Header tabs, clocks and the HDMI shortcuts',
       quick: 'What Quick Settings shows', inputs: 'The HDMI picker the Input button opens', remote: 'What each button of the remote does',
-      streaming: 'The TV tab, search and Cinema Mode', anime: 'Open ReAnime inside Aurora or use its app', pc: 'The PC tab and the PC player', apps: 'Apps hidden from the launcher',
+      streaming: 'TV and Anime tabs, search and Cinema Mode', pc: 'The PC tab and the PC player', apps: 'Apps hidden from the launcher',
       screensaver: 'When the screensaver starts, and its fireworks', profiles: 'Profiles and who is watching',
       privacy: 'Ads, tracking and LG\'s own services', system: 'Start-up, updates, reports and the version' };
     var META = {

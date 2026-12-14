@@ -65,7 +65,6 @@ function writeJSON(file, obj) {
 const cfg = Object.assign({}, DEFAULTS, readJSON(CFG_FILE, {}));
 const independentHome = fs.existsSync(path.join(BASE, 'home-independent'));
 const LIVE_TV = 'com.webos.app.livetv';
-const WATCHED_26 = 'cx.watched.webos';     // Watched 26, what the TV tab opens by default (2.5.5; not Aurora's app)
 const liveTvDisabled = cfg.blockLiveTv !== false;
 if (liveTvDisabled) cfg.hiddenApps = (Array.isArray(cfg.hiddenApps) ? cfg.hiddenApps : []).concat(LIVE_TV);
 if (independentHome) cfg.launcherId = 'com.aurora.launcher';
@@ -131,7 +130,7 @@ function swapFreeMB() {
      a fresh browser, after the heavy apps in the background are closed to make room (openSiteTrip), and the browser is
      closed once the viewer is back in Aurora or another app (siteTripForeground);
    - when memory runs short (under 150 MB available, or under 250 MB with under 64 MB of swap left), heavy apps that are
-     not in front are closed: the browser, the PC player, LG's preloaded streaming apps and, last, Watched 26 (they
+     not in front are closed: the browser, the PC player, LG's preloaded streaming apps (they
      start again on demand);
    - last resort, only for the browser in front: when memory is about to run out (under 90 MB available, or under 180 MB
      with under 32 MB of swap left) the browser is closed and Aurora opens with a note. Without that the kernel would
@@ -139,7 +138,7 @@ function swapFreeMB() {
    Memory is read every 2 s (/proc/meminfo); each step is logged. */
 const BROWSER = 'com.webos.app.browser';
 const HEAVY_BACKGROUND = [BROWSER, 'com.aurora.pcplayer', 'netflix', 'amazon', 'com.disney.disneyplus-prod',
-  'com.apple.appletv', 'youtube.leanback.v4', 'airplay', WATCHED_26];   // Watched 26 last: kept in memory, it reopens at once
+  'com.apple.appletv', 'youtube.leanback.v4', 'airplay'];
 let siteTrip = null, memoryGuardAt = -Infinity, memoryBusy = false;
 async function closeApp(id, why) {
   const r = await luna('luna://com.webos.applicationManager/closeByAppId', { id }, 4000);
@@ -244,13 +243,14 @@ const TIME_ZONE = /^(?:|UTC|[A-Z][A-Za-z_]+(?:\/[A-Z][A-Za-z_+-]+){1,2})$/;
 const PC_THEMES = ['aurora', 'classic', 'native', 'cinema', 'fusion', 'showcase'];
 const OPTIONAL_TABS = ['plex', 'tv', 'anime', 'apps', 'walls'];
 const LARGE_SHORTCUTS = ['pictureCycle', 'wifi', 'bluetooth', 'sleep', 'dashboard', 'wallpaperCycle', 'pixelCleaningBig'];
-const SETTINGS_CATEGORIES = ['appearance', 'home', 'quick', 'inputs', 'remote', 'streaming', 'anime', 'pc', 'apps', 'screensaver', 'profiles', 'privacy', 'system'];
+const SETTINGS_CATEGORIES = ['appearance', 'home', 'quick', 'inputs', 'remote', 'streaming', 'pc', 'apps', 'screensaver', 'profiles', 'privacy', 'system'];
 // Screensaver start time: the launcher's setting (seconds, 0 = never) wins over config.json
 function idleSecs() {
   const s = settings.idleSeconds;
   return typeof s === 'number' && s >= 0 && s <= 7200 ? s : cfg.idleSeconds;
 }
 const settings = readObject(SETTINGS_FILE);
+if (settings.tvTab === 'watched') settings.tvTab = 'integrated';
 // Explicit choices survive upgrades. Always send the defaults to replace stale launcher caches.
 const RETIRED_SETTINGS = ['tvLaunchMode', 'tvAppId', 'streamingTheme'];
 RETIRED_SETTINGS.forEach(k => { delete settings[k]; });
@@ -269,7 +269,7 @@ function saveSettings(change) {
   if (!['auto', 'aurora-play', 'aurora', 'plxnative'].includes(settings.plexPlayer)) delete settings.plexPlayer;
   if (!PC_THEMES.includes(settings.pcTheme)) delete settings.pcTheme;
   if (!['native', 'previous'].includes(settings.pcAppearance)) delete settings.pcAppearance;
-  if (!['integrated', 'app', 'watched', 'browser', 'livetv'].includes(settings.tvTab)) delete settings.tvTab;
+  if (!['integrated', 'app', 'browser', 'livetv'].includes(settings.tvTab)) delete settings.tvTab;
   if (!['integrated', 'app'].includes(settings.animeTab)) delete settings.animeTab;
   if (!['aurora', 'glass'].includes(settings.overallTheme) && !(mylookTheme && settings.overallTheme === 'mylook'))
     delete settings.overallTheme;
@@ -560,14 +560,6 @@ function launch(id, params, timeout) {
   }
   const payload = { id, params };
   if (isLauncher(id)) payload.keepAlive = true;
-  // Watched 26 (the TV tab): no LG splash. On a cold start webOS drew its splash (the app's large icon) for about 1.5 s
-  // (/var/log/messages, 2026-12-12 15:53 UTC); Aurora's page shows Watched 26's own start screen instead
-  // (app/main.js openWatched26). If this firmware ever refuses the flags, the launch is sent again without them.
-  if (id === WATCHED_26) {
-    return luna('luna://com.webos.applicationManager/launch', Object.assign({ noSplash: true, spinner: false }, payload), timeout)
-      .then(r => r.returnValue === false && !/timed? ?out/i.test(r.errorText || '')
-        ? luna('luna://com.webos.applicationManager/launch', payload, timeout) : r);
-  }
   return luna('luna://com.webos.applicationManager/launch', payload, timeout);
 }
 const CC_APP = 'com.aurora.cc';        // the control center, inputs, recents and fireworks overlay (build.sh)
