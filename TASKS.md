@@ -4,6 +4,17 @@ Status: ✅ done and verified on the TV · 🟡 done in code, not deployed or no
 
 ## Open tasks — consolidated 2026-12-07 (updated 2026-12-12; new items 2026-12-12 and 2026-12-11)
 
+### December 16
+
+- ✅ **2.6.3 · TV episodes jumped to the next one on their own.** Root cause found on the C4 with the owner's own seek clicks (A Quiet Series S6 E4): the CDN answers a seek's open range with a 2.35 MB piece; the TV's pipeline took it for the end of the file and reported `ended`, and watched.cx opened the next episode. Fixed with a stream relay in aurorad (seek to 20:00 keeps playing on the TV) and a false-end guard in Aurora TV Player. [Evidence](docs/verification/2.6.3.md). Checked on the TV in both players.
+- ✅ **2.6.3 · Watched API setting** (TV menu Settings → Connection, default on): catalog and direct streams from the app API (owner's OpenAPI file); pages and Aurora TV Player as fallback. Checked on the TV: switch, catalog, own player through the relay with a seek and a pause. The API has no cast photos, scores or air dates (My schedule reads the pages).
+- ✅ **2.6.3 · TV exit route like Anime** (checked on the TV in both players). BACK in a TV episode → **Leave this episode?** → Back to episodes (that episode selected) → BACK → TV Home → BACK → launcher.
+- 🟡 **2.6.3 · New TV title page after watched.cx/browse/tv/100001** (logo, facts panel, rating, Mark as watched, episode cards with stills, Cast, More like this, season drop-down, smooth glide). Font setting: DM Sans, Outfit or the launcher's font. Checked in desktop Chromium with recorded data; reviewed by Codec and Layoutc (findings applied).
+- ✅ **2.6.3 · Anime next episode sometimes did not start** (checked on the TV: Up next → OK → next episode). OK on the Up next prompt paused the episode instead; now it plays the next one, the end advances also on Paused, one lookup retry. New Up next card (Anime and TV) and the same Leave card in both players.
+- 🟡 **2.6.3 · Launcher settings switches** printed On/Off under the knob; fixed.
+- ⬜ **Anime submenu: an episode layout with each episode's thumbnail** (owner, 2026-12-16).
+- ⬜ **Anime submenu: an episode layout like the new TV title page** (owner, 2026-12-16).
+
 ### December 14
 
 - 🟡 **2.6.2.** Integrated ReWatched keeps direct video in its existing controls. Hosted movie and episode playback now uses Aurora TV Player, a hidden component bundled with Aurora. It opens the provider’s own player at watched.cx without launching LG Browser. Website shortcuts and Live TV still use the browser. Persistent site storage is enabled through a stable player identity. Permanent approval cannot be guaranteed. No device tests by request.

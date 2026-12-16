@@ -1,6 +1,6 @@
 # Aurora: launcher and remote tweaks for an LG C4 (webOS, rooted)
 
-**Aurora 2.6.2** includes integrated ReWatched and ReAnime.
+**Aurora 2.6.3** includes integrated ReWatched and ReAnime.
 
 Choose **Launcher settings → TV & streaming → TV tab** for ReWatched or **Launcher settings → TV & streaming → Anime tab** for ReAnime. Each tab defaults to **Integrated** unless a choice was already saved. Select the corresponding **app** to use its separate library. TV also offers Browser and Live TV. The C4 blocks LG Live TV. Both tabs can be hidden under Home → Header tabs.
 
@@ -61,6 +61,9 @@ tv/         runs on the TV as root
   aurorad.js       backend: app list/launch, 4K Bing wallpaper, idle screensaver, screen-off lock, button actions, BACK takeover
   home.js          Aurora in LG Home's place
   plex.js          the PC (Plex) library: sign-in by code, libraries, posters (cached on the TV), playback
+  catalog-tv.js    TV menu reader (watched.cx pages); catalog-tv-api.js reads watched.cx's app API (Settings → Watched API)
+  stream-relay.js  serves progressive video streams in full ranges, so the TV's player keeps playing after a jump
+  tvplayer-guard.js / tvplayer-page.js  Aurora TV Player helper: false-end guard, relay, BACK → "Leave this episode?"
   media.js         movie / show info from TMDB (search, Cinema Mode)
   tvctl.sh         button actions, called by lginputhook
   config.json      idle time, screensaver type, weather city, brightness step...

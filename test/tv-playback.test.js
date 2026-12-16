@@ -94,8 +94,9 @@ test('bar visibility does not remove options from player settings',()=>{
 });
 test('episode layouts preserve numbers, titles and runtimes',()=>{
   const {run}=harness();
-  assert.equal(run('cfg.episodeLayout'),'Classic');
-  assert.equal(run('choices.episodeLayout.join()'),'Classic,List,Grid');
+  // 2.6.3: the watched.cx title page is the default; the earlier three stay as choices.
+  assert.equal(run('cfg.episodeLayout'),'Watched');
+  assert.equal(run('choices.episodeLayout.join()'),'Watched,Classic,List,Grid');
   assert.match(run("episodeButton({n:1164,t:'A & B',runtime:44,play:true})"),/<b>1164<\/b><span>A &amp; B<\/span><small>44 min<\/small>/);
 });
 test('Anime is opt-in, including in the service strip and local index',()=>{

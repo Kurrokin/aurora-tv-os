@@ -127,3 +127,8 @@
 .settingsSideTitle { margin: 4px 18px 10px; font-size: 22px; font-weight: 600; letter-spacing: .02em; opacity: .7; }
 .settings .settingsSidebar .row.settingsSideItem { min-height: 54px; }
 .settings .settingsSidebar .row.settingsSideItem.moving { box-shadow: 0 0 0 4px #7fb3ff, 0 10px 24px rgba(0, 0, 0, .45); transform: scale(1.02); }
+/* 2.6.3: a switch shows its state by itself. The design rules above give .rValue a font size of their own (19 px in
+   Split view, Sidebar and Tiles), which beat the switch's font-size: 0 and left "On" / "Off" printed under the knob. */
+.settings .row.isSwitch .rValue, .settingsCategory .row.isSwitch .rValue { font-size: 0; line-height: 0; color: transparent;
+  text-indent: -999px; overflow: hidden; padding: 0; }
+.settings .row.isSwitch .rValue::after, .settingsCategory .row.isSwitch .rValue::after { text-indent: 0; }

@@ -12,7 +12,7 @@
     box.appendChild(frame);
     let controller, timer, lastFocus, closed = false;
     const layer = {
-      el: box, instant: true, catalog: true,
+      el: box, instant: true, catalog: true, kind,
       onBack() { if (!controller) return false; controller.back(); return true; },
       onFocus() { layer.syncFocus(true); },
       syncFocus(active) {
@@ -59,6 +59,11 @@
         return A.api('/launch', { id: 'com.aurora.tvplayer', params: { path } }, 15000)
           .then(reply => reply.returnValue === true, () => false);
       },
+      // The hosted player's last episode and position (aurorad, 2.6.3): { key, season, n, time, duration, at } or null.
+      lastPlayback() {
+        if (kind !== 'tv' || closed) return Promise.resolve(null);
+        return A.api('/tvplayer/last', null, 3000).then(reply => reply && reply.last || null, () => null);
+      },
       close() { if (!closed) A.popLayer(layer); },
       ready(api) {
         controller = api;
@@ -75,7 +80,7 @@
       }
     };
     frame.srcdoc = '<!doctype html><html lang="en"><head><meta charset="utf-8">' +
-      '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; img-src https: data: \'self\'; media-src https: blob:; frame-src https://flixcloud.cc; style-src \'self\' \'unsafe-inline\'; object-src \'none\'; base-uri \'none\'">' +
+      '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; img-src https: data: \'self\'; media-src https: blob: http://127.0.0.1:7777; frame-src https://flixcloud.cc; style-src \'self\' \'unsafe-inline\'; object-src \'none\'; base-uri \'none\'">' +
       '<link rel="stylesheet" href="catalog/' + kind + '.css"><link rel="stylesheet" href="catalog/glass.css"></head>' +
       '<body class="glass aurora"><div id="app"><div class="startup" role="status" aria-label="Loading"><div class="spinner"></div></div></div>' +
       '<div id="overlay"></div><div id="player"></div><div id="notice" role="status"></div>' +

@@ -56,6 +56,13 @@ function page(html){
 }
 const str=x=>typeof x==='string'&&!/^\$[a-z0-9]+$/i.test(x)?x:'';
 const art=(v,size='w500')=>/^\/[\w.-]+$/.test(v)?'https://image.tmdb.org/t/p/'+size+v:/^https:\/\//.test(v)?v:'';
+// Episode stills: TMDB paths, or IMDb's image host at full size, which is asked for 544 px wide (two 272 px cards' worth).
+function still(v){
+  if(typeof v!=='string')return '';
+  if(/^\/[\w.-]+$/.test(v))return 'https://image.tmdb.org/t/p/w300'+v;
+  if(/^https:\/\/m\.media-amazon\.com\/images\/M\/[\w@%.-]+$/.test(v))return v.replace(/\._V1_[^/]*?\.(jpg|png|webp)$/i,'._V1_QL80_UX544_.$1');
+  return /^https:\/\/[\w.-]+\/[^\s"'<>]+$/.test(v)?v:'';
+}
 function card(x,kind,extra={}){
   if(!x||!Number.isSafeInteger(x.id)||x.id<1||x.adult===true||x.softcore===true)return;
   const type=x.media_type||x.type||kind||(x.name?'tv':'movie');
@@ -125,9 +132,17 @@ function parse(q,html){
   if(q.kind==='counts')return {episodeCount:a.episodeCount};
   a.season=propsDetail.activeSeason??seasons[0]?.n??1;
   const active=x.seasons?.find(s=>s.number===a.season);
-  const episodes=a.format==='Movie'?[{n:1,t:x.title,play:true}]:(active?.episodes||[]).map(e=>({n:e.number,t:str(e.name),runtime:e.runtime,date:str(e.airDate),play:true}));
+  const episodes=a.format==='Movie'?[{n:1,t:x.title,play:true}]:(active?.episodes||[]).map(e=>({n:e.number,t:str(e.name),
+    runtime:Number.isFinite(e.runtime)&&e.runtime>0?Math.round(e.runtime):undefined,date:str(e.airDate),still:still(e.still),
+    overview:str(e.overview).slice(0,420),play:true}));
   if(!episodes.length&&active)for(let n=1;n<=Math.min(active.episodeCount,2500);n++)episodes.push({n,t:'Episode '+n,play:true});
-  a.relations=cards(x.similar||[]);a.cast=(x.cast||[]).map(v=>str(v.name)).filter(Boolean);a.runtime=x.runtime;
+  a.relations=cards(x.similar||[]);a.runtime=x.runtime;
+  // 2.6.3: the title page shows the site's cast cards (photo, actor, role) and its facts panel.
+  const people=(Array.isArray(x.cast)?x.cast:[]).filter(v=>str(v?.name)).slice(0,24);
+  a.cast=people.map(v=>str(v.name));
+  a.people=people.map(v=>({name:str(v.name),role:str(v.role||v.character).slice(0,80),photo:art(v.profile||v.profile_path,'w185')}));
+  a.released=str(x.release_date||x.first_air_date||x.releaseDate).slice(0,10);
+  a.tagline=str(x.tagline).slice(0,200);
   return {title:a,seasons,episodes};
 }
 function fetchText(url,redirects=0){
@@ -151,7 +166,7 @@ function fetchText(url,redirects=0){
     req.on('close',()=>clearTimeout(timeout));req.on('error',reject);
   });
 }
-async function read(q,request=fetchText){
+async function readPages(q,request=fetchText){
   const path=route(q);
   let error;
   for(const host of new Set([q.host,...domains].filter(h=>domains.includes(h)))){
@@ -162,4 +177,14 @@ async function read(q,request=fetchText){
   }
   throw error||Error('No site available');
 }
-module.exports={read,page,parse,route,domains};
+// 2.6.3: with "Watched API" on (TV menu Settings → Connection), the app API answers first; the pages are the fallback,
+// so a call the API does not have (Anime, some filters) or an API outage never leaves the menu empty.
+const API_KINDS=['home','movies','shows','provider','counts','detail','play'];
+async function read(q,request=fetchText,api){
+  if(q.api===true&&API_KINDS.includes(q.kind)){
+    try{return Object.assign(await (api||require('./catalog-tv-api')).read(q),{via:'api'})}
+    catch(err){if(q.kind==='play'&&/isn't on watched/.test(err.message))return {sources:[],tracks:[],via:'api'}}
+  }
+  return readPages(q,request);
+}
+module.exports={read,readPages,page,parse,route,domains};

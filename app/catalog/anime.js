@@ -461,7 +461,11 @@ function confirmStop(){
   if(!player.querySelector('iframe')||player.querySelector('.transitionView:not(.leaving)'))return endPlayer();
   watch.closing={play:watch.playing};
   send('pause');clearTimeout(controlsTimer);
-  player.insertAdjacentHTML('beforeend','<div class="confirmPlayer"><section role="dialog" aria-label="Leave episode"><h2>Leave this episode?</h2><p>Episode '+watch.n+' · '+stamp(watch.time)+' watched</p><div class="actions">'+btn('stay',icon('play')+' Stay','btn primary')+btn('leave','Back to episodes')+'</div></section></div>');
+  // The same question as Aurora TV Player's (tv/tvplayer-page.js): where you are, how far, Stay or Back to episodes.
+  const pct=watch.durationSec>0?Math.min(100,watch.time*100/watch.durationSec):0;
+  player.insertAdjacentHTML('beforeend','<div class="confirmPlayer"><section role="dialog" aria-label="Leave episode"><p class="cpKicker">'+esc('Episode '+watch.n)+'</p><h2>Leave this episode?</h2><p class="cpShow">'+esc(title(watch.a))+'</p>'+
+    '<div class="cpTime"><span>'+stamp(watch.time)+'</span><i class="cpBar"><b style="width:'+pct.toFixed(1)+'%"></b></i><span>'+(watch.durationSec?stamp(watch.durationSec):'')+'</span></div>'+
+    '<div class="actions">'+btn('stay',icon('play')+'<span>Stay</span>','btn primary')+btn('leave','Back to episodes')+'</div></section></div>');
   focus(player.querySelector('[data-action="stay"]'),false);
 }
 function stay(){
@@ -592,7 +596,7 @@ function playbackRow(row){
   if(!watch)return;
   if(row==='top'&&$('.upNext')&&!$('.upNext').hidden)row='next';
   watch.row=row;
-  const target=row==='next'?'.upNext [data-action="cancelNext"]':row==='top'?'[data-action="stop"]':row==='bottom'?'[data-action="toggle"]':'.track';
+  const target=row==='next'?'.upNext [data-action="nextEpisode"]':row==='top'?'[data-action="stop"]':row==='bottom'?'[data-action="toggle"]':'.track';
   focus(player.querySelector(target),false);
 }
 
@@ -605,19 +609,57 @@ function revealEpisode(){
   cover.classList.add('leaving');setTimeout(()=>cover.remove(),320);
   focusTimeline();showControls();
 }
+/* Up next (2.6.3): a card slides in 15 s before the end with the next episode, a Play now / Cancel pair and a bar that
+ * fills until it starts. OK plays it at once wherever the focus is on the timeline (before, OK on the prompt paused
+ * the episode, and a paused episode never moved on). The bar is a CSS animation timed from the seconds left, so it
+ * moves smoothly although the player reports its time once a second. */
+const NEXT_AT=15;
+const nextEpisode=()=>watch&&state.data?.episodes?.find(e=>e.n>watch.n&&e.play);
+const upNextShown=()=>{const p=player.querySelector('.upNext');return !!p&&!p.hidden&&p.classList.contains('on')};
+function upNextCard(next){
+  const a=watch.a,art=banner(a)||cover(a);
+  return '<div class="unArt">'+img(art,'')+'<span class="unTag">Up next</span></div><div class="unCopy">'+
+    '<small class="unKicker">Episode '+esc(next.n)+(next.filler?' · Filler':'')+'</small><strong class="unTitle">'+esc(next.t||'Episode '+next.n)+'</strong>'+
+    '<div class="unActions">'+btn('nextEpisode',icon('play')+'<span>Play now</span>','unPlay')+btn('cancelNext','Cancel','unCancel')+'</div>'+
+    '<div class="unLine">Starts in <b class="unCount"></b></div></div><i class="unBar"><b></b></i>';
+}
+function hideUpNext(){
+  const pane=player.querySelector('.upNext');
+  if(!pane||pane.hidden)return;
+  const had=pane.contains(document.activeElement);
+  pane.classList.remove('on');pane.dataset.n='';
+  clearTimeout(pane.hideTimer);pane.hideTimer=setTimeout(()=>{if(!pane.classList.contains('on'))pane.hidden=true},320);
+  if(had||watch?.row==='next')focusTimeline();
+}
+function timeUpNext(pane,left){
+  const bar=pane.querySelector('.unBar b');if(!bar)return;
+  const now=Date.now(),playing=!!watch.playing;
+  pane.classList.toggle('paused',!playing);
+  // Restart the fill when the time jumped (a seek) or the playing state changed; otherwise leave it running.
+  const expected=pane.endsAt?(pane.endsAt-now)/1000:NaN;
+  if(pane.wasPlaying===playing&&Math.abs(expected-left)<1.5)return;
+  pane.wasPlaying=playing;pane.endsAt=now+left*1000;
+  const fresh=bar.cloneNode(false);
+  fresh.style.setProperty('--from',String(Math.max(0,Math.min(1,1-left/NEXT_AT))));
+  fresh.style.setProperty('--left',Math.max(.1,left).toFixed(2)+'s');
+  bar.replaceWith(fresh);
+}
 function checkNext(){
   if(!watch||watch.closing||watch.settings||watch.reloading||!watch.durationSec)return;
   const pane=player.querySelector('.upNext'),left=watch.durationSec-watch.time;
   if(!pane)return;
-  if(left>12){pane.hidden=true;watch.nextCanceled=false;if(watch.row==='next')focusTimeline();return}
-  const next=state.data.episodes.find(e=>e.n>watch.n&&e.play);
-  if(!next||watch.nextCanceled||!cfg.auto){pane.hidden=true;if(watch.row==='next')focusTimeline();return}
-  if(pane.hidden){
-    pane.innerHTML='<small></small><strong>'+esc(next.t||'Episode '+next.n)+'</strong><div class="actions">'+btn('nextEpisode',icon('play')+' Play next','btn chip primary')+btn('cancelNext','Cancel','btn chip')+'</div>';
-    pane.hidden=false;
+  if(left>NEXT_AT){watch.nextCanceled=false;return hideUpNext()}
+  const next=nextEpisode();
+  if(!next||watch.nextCanceled||!cfg.auto)return hideUpNext();
+  if(pane.hidden||pane.dataset.n!==String(next.n)){
+    clearTimeout(pane.hideTimer);
+    pane.dataset.n=next.n;pane.endsAt=0;pane.innerHTML=upNextCard(next);pane.hidden=false;
+    void pane.offsetWidth;pane.classList.add('on');
   }
-  pane.querySelector('small').textContent='Up next · Episode '+next.n+' in '+Math.max(0,Math.ceil(left))+'s';
-  if(left<=.5&&watch.playing)advance();
+  pane.querySelector('.unCount').textContent=Math.max(0,Math.ceil(left))+'s';
+  timeUpNext(pane,left);
+  // The end: moves on unless the viewer paused on purpose (the player can report Paused rather than Ended there).
+  if(left<=.6&&!watch.userPaused)advance();
 }
 // The player owns the gear and its settings. The TV overlay passes pointer
 // input to that gear, then to the native menu and the video behind it.
@@ -717,7 +759,9 @@ async function startEpisode(n,continuous=false){
   watch={a,n,time:0,durationSec:0,playing:false,muted,label:e.t||'',row:'timeline',pausedStart:!cfg.autoplay&&!continuous};
   player.innerHTML=transitionView(a,e);focus(player.querySelector('button'));
   try{
-    const result=await read({kind:'embed',anilist:a.anilist_id||a.anilist,mal:a.mal_id||a.mal,ep:n});
+    // One retry: a next episode that failed to open was most often a single slow or failed lookup (2.6.3).
+    const ask=()=>read({kind:'embed',anilist:a.anilist_id||a.anilist,mal:a.mal_id||a.mal,ep:n});
+    const result=await ask().catch(async err=>{await new Promise(r=>setTimeout(r,1200));if(id!==serial||!watch)throw err;return ask()});
     if(id!==serial||!watch)return;
     const servers=watch.servers=result.servers.filter(s=>/^https:\/\/flixcloud\.cc\/e\/[a-z0-9]+$/i.test(s.url));
     const server=servers.find(s=>s.lang===cfg.lang&&s.name==='HD-2')||servers.find(s=>s.lang===cfg.lang)||servers[0];
@@ -746,14 +790,17 @@ async function startEpisode(n,continuous=false){
   }
 }
 function advance(){
-  const next=state.data.episodes.find(e=>e.n>watch.n&&e.play);
-  if(next)startEpisode(next.n,true);else notify('No later episode available');
+  // Once per episode: the countdown, Ended and Paused-at-the-end can all arrive within the same second.
+  if(!watch||watch.advancing)return;
+  const next=nextEpisode();
+  if(next){watch.advancing=true;startEpisode(next.n,true)}else notify('No later episode available');
 }
 addEventListener('message',ev=>{
   if(!watch||ev.origin!=='https://flixcloud.cc'||ev.source!==player.querySelector('iframe')?.contentWindow)return;
   const d=ev.data;if(!d)return;
   if(d.playerStatus){
     if(dismissVideoTap(d.playerStatus))return;
+    if(d.playerStatus==='Playing')watch.userPaused=false;
     if(d.playerStatus==='Playing'&&!watch.playing){
       watch.playing=true;if(!watch.closing)revealEpisode();showControls();send(watch.muted?'mute':'unmute');
       if(watch.closing||watch.pausedStart||document.hidden){send('pause');watch.pausedStart=false}
@@ -769,7 +816,9 @@ addEventListener('message',ev=>{
       watch.playing=false;
     }
     const t=player.querySelector('[data-action="toggle"]');if(t)t.innerHTML=icon(watch.playing?'pause':'play');
-    if(d.playerStatus==='Ended'&&cfg.auto&&!watch.nextCanceled&&watch.time>0&&!watch.closing)advance();
+    // The provider's player can stop at the end with Paused instead of Ended: both move on (not a pause chosen by the viewer).
+    const atEnd=d.playerStatus==='Ended'||(d.playerStatus==='Paused'&&watch.durationSec>0&&watch.durationSec-watch.time<=1.5&&!watch.userPaused);
+    if(atEnd&&cfg.auto&&!watch.nextCanceled&&watch.time>0&&!watch.closing&&!watch.settings&&!overlay.innerHTML)advance();
   }
   if(!watch.reloading&&Number.isFinite(d.currentTime)&&Number.isFinite(d.duration)&&d.duration>0&&$('#clock')){
     watch.time=d.currentTime;watch.durationSec=d.duration;
@@ -818,10 +867,10 @@ function action(key){
         if(prev)startEpisode(prev.n,true);else notify('This is the first episode');return
       }
       case 'skipAhead':return jump(watch.time+30);
-      case 'cancelNext':watch.nextCanceled=true;$('.upNext').hidden=true;focusTimeline();return;
+      case 'cancelNext':watch.nextCanceled=true;hideUpNext();focusTimeline();return;
       case 'timeline':return jump(watch.previewTime);
       case 'stop':return confirmStop();
-      case 'toggle':watch.pausedStart=false;send(watch.playing?'pause':'play');return;
+      case 'toggle':watch.pausedStart=false;watch.userPaused=!!watch.playing;send(watch.playing?'pause':'play');return;
       case 'rewind':case 'forward':return jump(watch.time+(a==='rewind'?-10:10));
       case 'sound':watch.muted=!watch.muted;send(watch.muted?'mute':'unmute');player.querySelector('[data-action="sound"]').innerHTML=icon(watch.muted?'mute':'sound');return;
       case 'nextEpisode':return advance();
@@ -962,7 +1011,7 @@ document.addEventListener('keydown',ev=>{
     showControls();
     if([19,415,413,412,417,10252,32].includes(k)){
       ev.preventDefault();
-      if(k===19||k===415){watch.pausedStart=false;send(k===19?'pause':'play')}
+      if(k===19||k===415){watch.pausedStart=false;watch.userPaused=k===19;send(k===19?'pause':'play')}
       else action(({413:'stop',412:'rewind',417:'skipAhead'})[k]||'toggle');
       return;
     }
@@ -982,6 +1031,8 @@ document.addEventListener('keydown',ev=>{
     }
     if(k===13){
       ev.preventDefault();if(ev.repeat)return;
+      // With Up next on screen, OK plays the next episode (it paused this one before 2.6.3).
+      if(upNextShown()&&(hidden||ev.target.matches('.track')))return action('nextEpisode');
       if(hidden)return action('toggle');
       if(ev.target.matches('.track'))return action(Number.isFinite(watch.previewTime)?'timeline':'toggle');
       document.activeElement.click();return;

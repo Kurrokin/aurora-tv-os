@@ -1,6 +1,7 @@
 'use strict';
-// The hosted player requires a top-level document. Never give it the launcher
-// document, local API key, arbitrary URL parameters or an injected script.
+// The hosted player requires a top-level document. Never give it the launcher document, the local API key or
+// arbitrary URL parameters. Since 2.6.3 aurorad installs one guard script of its own (tv/tvplayer-page.js) in the
+// watched.cx page over the TV's DevTools port: false ends after a seek, and BACK; it gets no key and no launcher API.
 function leave() {
   document.getElementById('status').textContent = 'Returning to Aurora…';
   window.close();

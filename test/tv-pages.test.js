@@ -48,3 +48,18 @@ test('anime is mapped to site links without an external lookup',()=>{
   const a=parse({kind:'anime'},html).rows[0].items[0];
   assert.deepEqual([a.key,a.season,a.firstEp],['tv-47',2,5]);
 });
+test('title pages carry episode stills, cast cards and the first air date (2.6.3)',()=>{
+  const html=page({item:{id:9,type:'tv',title:'Series',firstAirDate:'2021-08-31',releaseDate:'2021-08-31',
+    cast:[{name:'Actor One',role:'Lead',profile:'/one.jpg'},{name:'',role:'skipped'},{name:'Actor Two',character:'Friend'}],
+    seasons:[{number:1,episodeCount:2,episodes:[
+      {number:1,name:'Pilot',runtime:39.4,airDate:'2021-08-31',overview:'First.',still:'https://m.media-amazon.com/images/M/MV5Babc@._V1_.jpg'},
+      {number:2,name:'Two',still:'/still.jpg'},{number:3,name:'Bad',still:'javascript:alert(1)'}]}]},activeSeason:1});
+  const d=parse({kind:'detail',id:'tv-9'},html);
+  assert.equal(d.episodes[0].still,'https://m.media-amazon.com/images/M/MV5Babc@._V1_QL80_UX544_.jpg');
+  assert.equal(d.episodes[0].runtime,39);
+  assert.equal(d.episodes[1].still,'https://image.tmdb.org/t/p/w300/still.jpg');
+  assert.equal(d.episodes[2].still,'');
+  assert.deepEqual(d.title.people,[{name:'Actor One',role:'Lead',photo:'https://image.tmdb.org/t/p/w185/one.jpg'},{name:'Actor Two',role:'Friend',photo:''}]);
+  assert.deepEqual(d.title.cast,['Actor One','Actor Two']);
+  assert.equal(d.title.released,'2021-08-31');
+});

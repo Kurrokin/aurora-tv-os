@@ -82,7 +82,7 @@ function log() {
    also kept in BASE/logs/aurorad.log (2.5.4), which survives a restart: two files of 256 KB at most (aurorad.log and
    aurorad.log.1), written in the background, at most a few lines a minute. */
 const KEEP_LOG = path.join(BASE, 'logs', 'aurorad.log');
-const KEEP_LINES = /^(?:network:|LAN:|launcher start|power:|SSH|Homebrew SSH|Restarting unresponsive|Restored the configured|listening on|paused |no screensaver|idle \d|screensaver|closing LG screensaver|PC player|memory low|front:|nothing in front|Aurora opened|TV power-off|sleep timer|picture mode)/;
+const KEEP_LINES = /^(?:network:|LAN:|launcher start|power:|SSH|Homebrew SSH|Restarting unresponsive|Restored the configured|listening on|paused |no screensaver|idle \d|screensaver|closing LG screensaver|PC player|TV player|memory low|front:|nothing in front|Aurora opened|TV power-off|sleep timer|picture mode)/;
 let keepQueue = [], keepWriting = false, keepWritten = 0;
 function keepLine(text, line) {
   if (!KEEP_LINES.test(text) || keepQueue.length > 200) return;
@@ -149,6 +149,64 @@ async function closeApp(id, why) {
 async function runningApps() {
   const r = await luna('luna://com.webos.applicationManager/running', {}, 3000);
   return Array.isArray(r?.running) ? r.running.map(app => app.id).filter(Boolean) : [];
+}
+/* Aurora TV Player (2.6.3, tv/tvplayer-guard.js): while it is in front, its watched.cx page gets tv/tvplayer-page.js over
+   the local DevTools port. It stops the media pipeline's false ends (the jump to the next episode after a seek), asks
+   "Leave this episode?" on BACK and reports the episode and position. Back to episodes returns to the TV catalog, which
+   stays open in Aurora under the player, on the episode last played (GET /tvplayer/last). */
+// A missing file (an older recovery copy) must not stop aurorad: the player then works as in 2.6.2.
+let tvGuardLib;
+try { tvGuardLib = require('./tvplayer-guard'); } catch (err) {
+  log('TV player guard unavailable:', err.message);
+  tvGuardLib = { createGuard: () => ({ attached: () => false, start() {}, stop() {}, back: async () => null }), parsePath: () => null };
+}
+// The stream relay (2.6.3, tv/stream-relay.js): progressive streams for both TV players, so seeks keep playing.
+let streamRelay = null;
+try { streamRelay = require('./stream-relay'); } catch (err) { log('stream relay unavailable:', err.message); }
+let tvPlayback = null;                  // { path, key, season, n, time, duration, at } of the hosted player's episode
+let tvLeaving = false;
+function noteTvPlayback(data) {
+  const where = tvGuardLib.parsePath(data.path);
+  if (!where) return;
+  const same = tvPlayback && tvPlayback.path === where.path;
+  const time = Number.isFinite(data.time) && data.time >= 0 ? Math.round(data.time) : same ? tvPlayback.time : 0;
+  const duration = Number.isFinite(data.duration) && data.duration > 0 ? Math.round(data.duration) : same ? tvPlayback.duration : 0;
+  tvPlayback = Object.assign(where, { time, duration, at: Date.now() });
+}
+const tvGuard = tvGuardLib.createGuard({
+  inFront: () => actualForeground === TV_PLAYER,
+  relayBase: streamRelay ? 'http://127.0.0.1:' + cfg.port + '/relay/' + streamRelay.TOKEN + '/' : '',
+  log,
+  onMessage(data) {
+    if (data.type === 'rescue') {
+      const n = v => (Number.isFinite(+v) ? Math.round(+v) : '?');
+      const where = tvGuardLib.parsePath(data.path);
+      log('TV player: false end stopped, reload at ' + n(data.at) + ' of ' + n(data.duration) + ' s (from ' + n(data.from) + ', ' + n(data.count) + ')' + (where ? ' in ' + where.path : ''));
+      return;
+    }
+    if (data.type === 'route' || data.type === 'progress' || data.type === 'leave') noteTvPlayback(data);
+    if (data.type === 'leave') returnFromTvPlayer('back to episodes').catch(err => log('TV player return:', err.message));
+  }
+});
+// Back to the TV catalog's episodes: Aurora comes in front first (no black gap), then the player is closed.
+async function returnFromTvPlayer(why) {
+  if (tvLeaving) return;
+  tvLeaving = true;
+  try {
+    log('TV player:', why, '-> Aurora\'s episodes');
+    const r = await launch(launcherId(), { returnToCatalog: true });
+    if (r.returnValue !== true) log('Aurora did not open from the TV player:', r.errorText || '?');
+    tvGuard.stop();
+    await closeApp(TV_PLAYER, why);
+  } finally { tvLeaving = false; }
+}
+// A short BACK in the TV player: the page's question ("Leave this episode?") when the guard is attached, else straight
+// back to the episodes (2.6.2 sent BACK to the site, which went to its own title page and replayed on the next BACK).
+async function tvPlayerBack() {
+  const answer = await tvGuard.back();
+  if (answer === 'leave') return returnFromTvPlayer('back to episodes');   // the binding message may not come
+  if (answer) return;
+  await returnFromTvPlayer('BACK');
 }
 async function openSiteTrip(params) {
   const running = await runningApps(), front = actualForeground;
@@ -936,6 +994,7 @@ function backRelease() {
     // on to the app below (a paused PC film left the film behind the black overlay).
     if (fwApp) stopScreensaver().catch(err => log('screensaver dismiss:', err.message));
     else if (actualForeground === PC_PLAYER && pcReturn?.arrived) returnFromPcTitle().catch(err => log('PC return:', err.message));
+    else if (actualForeground === TV_PLAYER) tvPlayerBack().catch(err => log('TV player BACK:', err.message));
     else sendBack();
   }
   if (holdOpened && holdLost) {
@@ -1084,6 +1143,7 @@ function updateForeground(m) {
   // Every change of the app in front, for the crash audit (a black screen, a jump to Home): what came in front, when.
   log('front:', (previousWindow || '-') + ' -> ' + (actualForeground || '-'));
   siteTripForeground(previousWindow, actualForeground);
+  if (actualForeground === TV_PLAYER) tvGuard.start();
   /* 2.5.3: the PC player quits by itself when a film Aurora started ends (native/pc-return.patch). webOS then shows
      the card below it, usually Aurora; if it shows anything else (an input, LG's own screen), Aurora's PC submenu
      is opened, as the BACK path does. Only for a film Aurora started (pcReturn arrived), and only when the player has
@@ -1161,13 +1221,16 @@ function watchEmptyFront(previousWindow) {
   clearTimeout(emptyFrontTimer);
   if (actualForeground || !previousWindow || tvPower !== 'Active') return;
   const fromPcFilm = previousWindow === PC_PLAYER && !!pcReturn?.arrived;
+  const fromTvPlayer = previousWindow === TV_PLAYER;
   emptyFrontTimer = setTimeout(async () => {
     if (actualForeground || tvPower !== 'Active' || poweringOff) return;
     const [power, front] = await Promise.all([luna(POWER_URI, {}, 3000), readForeground().catch(() => null)]);
     if (front !== '' || !power || power.state !== 'Active' || power.processing || tvPower !== 'Active') return;
-    log('nothing in front after ' + previousWindow + ' -> Aurora' + (fromPcFilm ? '\'s PC submenu' : ''));
+    log('nothing in front after ' + previousWindow + ' -> Aurora' + (fromPcFilm ? '\'s PC submenu' : fromTvPlayer ? '\'s episodes' : ''));
     if (fromPcFilm) pcReturn = null;
-    const result = await launch(launcherId(), fromPcFilm ? { view: 'plex', resumePc: true } : { home: true });
+    // The TV catalog stays open under the player: back to its episode list, not Home (2.6.3).
+    const result = await launch(launcherId(), fromPcFilm ? { view: 'plex', resumePc: true } :
+      fromTvPlayer ? { returnToCatalog: true } : { home: true });
     if (result.returnValue !== true) log('Aurora did not open over the empty screen:', result.errorText || '?');
   }, 1200);
 }
@@ -1841,6 +1904,10 @@ function sendFile(res, file) {
 }
 
 const server = http.createServer(async function (req, res) {
+  // The stream relay answers the player page's media requests (a website origin, with its own per-start token).
+  if (streamRelay && String(req.url).startsWith('/relay/')) {
+    try { if (streamRelay.handle(req, res, new URL(req.url, 'http://localhost'), log)) return; } catch (err) { return send(res, 400, { error: 'bad request' }); }
+  }
   if (fromWebsite(req)) return send(res, 403, { error: 'forbidden' });
   if (req.method === 'OPTIONS') return send(res, 204, '');
   try {
@@ -1872,8 +1939,17 @@ const server = http.createServer(async function (req, res) {
       if (!query || typeof query.kind !== 'string') return send(res, 400, { error: 'Missing catalog request' });
       try {
         const result = await require('./catalog-worker').read(u.pathname.slice(9), query);
+        // Progressive streams for Aurora's own player go through the relay (see tv/stream-relay.js).
+        if (query.kind === 'play' && streamRelay && Array.isArray(result?.sources)) {
+          for (const s of result.sources) if (/^https:\/\//.test(s.url) && (s.kind === 'mp4' || (!s.kind && !/\.(m3u8|mpd)(\?|#|$)/i.test(s.url)))) s.relay = streamRelay.address(cfg.port, s.url);
+        }
         return send(res, 200, { result });
       } catch (err) { return send(res, 200, { error: err.message }); }
+    }
+    // The hosted TV player's last episode and position, for the TV catalog's episode list and Continue watching (2.6.3).
+    if (u.pathname === '/tvplayer/last' && req.method === 'GET') {
+      const fresh = tvPlayback && Date.now() - tvPlayback.at < 12 * 3600e3 ? tvPlayback : null;
+      return send(res, 200, { last: fresh });
     }
     if (u.pathname === '/launch' && req.method === 'POST') {
       const b = await readBody(req);
@@ -1887,10 +1963,12 @@ const server = http.createServer(async function (req, res) {
         // A suspended hosted page cannot process fresh local launch parameters.
         // Close just that window on a new selection. Keep its webOS storage intact.
         if ((await runningApps()).includes(TV_PLAYER)) {
+          tvGuard.stop();
           await closeApp(TV_PLAYER, 'new TV title');
           await new Promise(resolve => setTimeout(resolve, 500));
           if (!isLauncher(await readForeground())) return send(res, 409, { error: 'Catalog is no longer active' });
         }
+        noteTvPlayback({ path: title, time: 0 });
         return send(res, 200, await launch(TV_PLAYER, { path: title }));
       }
       if (b.id === PC_PLAYER) {

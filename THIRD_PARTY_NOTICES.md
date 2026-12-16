@@ -1,6 +1,6 @@
 # Third-party notices
 
-Aurora’s integrated menus adapt the owner-supplied [ReWatched 1.0.2](https://github.com/Kurrokin/rewatched/tree/v1.0.2) and [ReAnime 1.0.8](https://github.com/Kurrokin/reanime-webos/tree/v1.0.8) source trees. Outfit is distributed with its [license](app/catalog/Outfit-LICENSE.txt). The YouTube artwork was supplied by the owner. YouTube is a trademark of Google LLC.
+Aurora’s integrated menus adapt the owner-supplied [ReWatched 1.0.2](https://github.com/Kurrokin/rewatched/tree/v1.0.2) and [ReAnime 1.0.8](https://github.com/Kurrokin/reanime-webos/tree/v1.0.8) source trees. Outfit is distributed with its [license](app/catalog/Outfit-LICENSE.txt). DM Sans (the Latin subset of the variable font, from Google Fonts / [googlefonts/dm-fonts](https://github.com/googlefonts/dm-fonts), SIL Open Font License 1.1) is distributed with its [license](app/catalog/DMSans-LICENSE.txt). The YouTube artwork was supplied by the owner. YouTube is a trademark of Google LLC.
 
 The Watched webOS tile uses the Watched logo from the owner-supplied Watched Android TV app.
 
