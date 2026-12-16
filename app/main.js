@@ -2566,6 +2566,19 @@
     if (p.view === 'plex' || p.open === 'openPlex') { paramsAt = Date.now(); closeOverlays(true); return openPlex(p.resumePc === true); }
     if (p.view && VIEW_IDS[p.view]) { paramsAt = Date.now(); closeOverlays(); showView(p.view); return; }
     if (p.open && HOOKS[p.open]) { paramsAt = Date.now(); closeOverlays(); hook(p.open); return; }   // from the overlay
+    // Back from Aurora TV Player (2.6.3): the TV catalog stayed open under the player; it shows the episode list again
+    // (its own visibility handler picks the last episode up). Without a catalog (Aurora restarted), the TV tab opens.
+    if (p.returnToCatalog && !OVERLAY) {
+      paramsAt = Date.now();
+      if (S.cc) closeCC();
+      closeMenu();
+      var catalogLayer = S.layers.filter(function (L) { return L.catalog && L.kind === 'tv'; })[0];
+      if (catalogLayer) {
+        while (topLayer() && topLayer() !== catalogLayer) popLayer(topLayer());
+        if (catalogLayer.onFocus) catalogLayer.onFocus();
+      } else { closeOverlays(); openCatalog('tv'); }
+      return;
+    }
     if (OVERLAY) { openCC(); return; }
     // the Home button, and anything else that opens Aurora: its Home tab (not webOS's own long-BACK relaunch, see above)
     // aurorad closed the web browser just before the TV ran out of memory (tv/aurorad.js memoryGuard, 2.5.2)

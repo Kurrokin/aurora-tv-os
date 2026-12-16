@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Aurora TV catalog preview</title>
+<!-- Desktop preview of the integrated TV catalog (app/catalog/tv.js) with recorded watched.cx data: no TV, no aurorad.
+     Serve the repository root (for example: python -m http.server 8766) and open /tools/catalog-preview.html?title=tv-107113.
+     The page is 1920x1080 as on the TV; set the browser's viewport to that size. -->
+<style>html,body{margin:0;height:100%;background:#000;overflow:hidden}iframe{border:0;width:100%;height:100%;display:block}</style>
+</head>
+<body>
+<script>
+'use strict';
+// Recorded 2026-12-16 from watched.cx/browse/tv/107113?s=5 (Only Murders in the Building), the parser of tv/catalog-tv.js.
+const IMDB = id => 'https://m.media-amazon.com/images/M/' + id + '._V1_QL80_UX544_.jpg';
+const TMDB = (size, path) => 'https://image.tmdb.org/t/p/' + size + path;
+const omitb = {
+  key: 'tv-107113', title: { english: 'Only Murders in the Building', original: 'Only Murders in the Building' }, format: 'Series',
+  cover: TMDB('w342', '/tvdmO28R440JQVdThrNPrOl5vBm.jpg'), banner: TMDB('w1280', '/5GLTnUnyGVA2jGFFG9VcWRQGlM8.jpg'),
+  logo: TMDB('w500', '/bVS4hS5NZpunwBMzDBKNpMtdooS.png'), season_year: '2021', released: '2021-08-31',
+  description: 'Three strangers share an obsession with true crime and suddenly find themselves wrapped up in one.',
+  average_score: 84, genres: ['Comedy', 'Mystery', 'Crime'], language: 'en', can_watch: true, episodeCount: 60,
+  cast: ['Steve Martin', 'Martin Short', 'Selena Gomez'],
+  people: [
+    { name: 'Steve Martin', role: 'Charles-Haden Savage', photo: TMDB('w185', '/d0KthX8hVWU9BxTCG1QUO8FURRm.jpg') },
+    { name: 'Martin Short', role: 'Oliver Putnam', photo: TMDB('w185', '/vWoZIOk7K8TSKu1IN90akswsWjZ.jpg') },
+    { name: 'Selena Gomez', role: 'Mabel Mora', photo: TMDB('w185', '/fLjGtchxniZtAxnZsFzDn2lsWmY.jpg') }],
+  relations: [['tv-106454', 'The Afterparty', '/9iAxAxeX5RjB39ckhxPMDCJPpG9.jpg'], ['tv-120998', 'Poker Face', '/8Xm5dyMQC9whMJKnGdFugUAW73C.jpg'],
+    ['tv-242054', 'The Residence', '/cJZbg425I9LF3SlJVQDOg4nJEvq.jpg'], ['tv-73552', 'Heathers', '/pbK7GvYCrkqUevhGLcNuyja3ngm.jpg'],
+    ['tv-69470', 'Santa Clarita Diet', '/5rBjNm2sRubaXKBnU904NInFi7P.jpg'], ['tv-202224', 'Grimsburg', '/j5UcgY1u00HTizz0Rf2WpVojK7N.jpg'],
+    ['tv-111838', 'The Woman in the House Across the Street from the Girl in the Window', '/riSoMsWYkwqed4ul5PgHOnbIVFp.jpg'],
+    ['tv-155594', 'Murderville', '/q55FVqMOG5C091tGENGixgRggcx.jpg'], ['tv-225780', 'Deadloch', '/7rI7T4AfSzOx0Rqw73AusyIpeXf.jpg'],
+    ['tv-194728', 'The Resort', '/6pHkt81gCdR3bw41xHyzsoQccrj.jpg']]
+    .map(([key, name, poster]) => ({ key, title: { english: name }, format: 'Series', cover: TMDB('w342', poster), season_year: '2022', genres: [] }))
+};
+const seasons = [1, 2, 3, 4, 5].map(n => ({ n, name: 'Season ' + n, count: 10 })).concat([{ n: 6, name: 'Only Murders in London', count: 10 }]);
+const s5 = [[1, 'Nail in the Coffin', 39, '2025-09-09', 'MV5BYjA5MmQ3OTktMDEzNi00NGEwLThjMjMtYWQ5MDRhOTgyNTRlXkEyXkFqcGc@'],
+  [2, 'After You', 32, '2025-09-09', 'MV5BYTg4NDNkMDktNzliMC00YWQ3LWEzM2QtMGZmMzNjY2UwNTU0XkEyXkFqcGc@'],
+  [3, 'Rigor', 37, '2025-09-09', 'MV5BMGUxZTM1YjUtZDlmZC00ZTZkLWE4YmYtMzc1OTc3ZGZhOGQyXkEyXkFqcGc@'],
+  [4, 'Dirty Birds', 37, '2025-09-16', 'MV5BNmM2ZWVlYWItZTc3OS00ZTk2LWIzYWQtMTdjMDA5MGUwOGFjXkEyXkFqcGc@'],
+  [5, 'Tongue Tied', 36, '2025-09-23', 'MV5BZDk1YWFlZDMtMWJmYS00MDA2LWJmOWMtMTY5ZTkzNjIzMjliXkEyXkFqcGc@'],
+  [6, 'Flatbush', 38, '2025-09-30', 'MV5BZGY1YzVjOTUtYmZlZC00NGU5LTllODEtZDg5ZmJjOTJiNmI1XkEyXkFqcGc@'],
+  [7, 'Silver Alert', 37, '2025-10-07', 'MV5BZWFjMWY5MTQtODE3Yy00OGQ2LWFmNzktMDBmZTA5ZjRmMmM2XkEyXkFqcGc@'],
+  [8, 'Cuckoo Chicks', 40, '2025-10-14', 'MV5BMjJlOWE1Y2EtNTQ3My00NjY0LWJiNjAtOGExZTU5NDlhMjgxXkEyXkFqcGc@'],
+  [9, 'LESTR', 35, '2025-10-21', 'MV5BYjI3MWQzOWItNzc0Ny00ZmY4LWIwNDItYThlNGU2ZTJiODc4XkEyXkFqcGc@'],
+  [10, 'The House Always...', 40, '2025-10-28', 'MV5BNDAyOTZkZTItNTBjYy00MTJkLTg4NWMtNDg3YzhkOTgyMGI0XkEyXkFqcGc@']]
+  .map(([n, t, runtime, date, still]) => ({ n, t, runtime, date, still: IMDB(still), play: true }));
+function detail(season) {
+  const eps = season === 5 ? s5 : s5.map(e => Object.assign({}, e, { t: 'Episode ' + e.n, still: e.n % 3 ? e.still : '', date: '' }));
+  return { title: Object.assign({}, omitb, { season }), seasons, episodes: eps };
+}
+const home = { trending: [omitb], rows: [{ title: 'Top shows of the week', items: [omitb].concat(omitb.relations) }], providers: [] };
+let last = null;
+const box = document.createElement('div');
+box.style.height = '100%';
+const frame = document.createElement('iframe');
+frame.catalog = {
+  async read(q) {
+    await new Promise(r => setTimeout(r, q.kind === 'detail' ? 260 : 60));
+    if (q.kind === 'home') return home;
+    if (q.kind === 'detail' && q.id === 'tv-107113') return detail(q.season == null ? 5 : +q.season);
+    if (q.kind === 'counts') return { episodeCount: 60 };
+    if (q.kind === 'play') return { sources: [], tracks: [] };
+    throw Error('Not in the recorded data');
+  },
+  browser() { return Promise.resolve(false); },
+  playTitle(path) { console.log('playTitle', path); last = null; return Promise.resolve(true); },
+  lastPlayback() { return Promise.resolve(last); },
+  close() { console.log('close'); },
+  ready(api) { window.catalogApi = api; }
+};
+window.setLast = value => { last = value; };
+frame.srcdoc = '<!doctype html><html lang="en"><head><meta charset="utf-8"><link rel="stylesheet" href="../app/catalog/tv.css">' +
+  '<link rel="stylesheet" href="../app/catalog/glass.css"></head><body class="glass aurora"><div id="app"></div><div id="overlay"></div>' +
+  '<div id="player"></div><div id="notice" role="status"></div><script src="../app/catalog/tv.js"><\/script></body></html>';
+box.appendChild(frame);
+document.body.appendChild(box);
+frame.addEventListener('load', () => {
+  const title = new URLSearchParams(location.search).get('title');
+  if (title) setTimeout(() => frame.contentWindow.eval('navigate("Detail",{id:' + JSON.stringify(title) + '})'), 300);
+  frame.focus();
+});
+</script>
+</body>
+</html>

@@ -1,3 +1,16 @@
+# Aurora 2.6.3
+
+**TV episodes no longer jump to the next one on their own.** The cause, found on the C4: when you jump forward, the video server answers with only a few megabytes, and the TV took that for the end of the episode; watched.cx then opened the next one. Aurora now streams these videos through a small relay on the TV that keeps asking the server for the rest, so jumps keep playing; a guard in Aurora TV Player catches anything that still looks like a false end. See [the checks](verification/2.6.3.md).
+
+**Watched API (TV menu → Settings → Connection).** On (default): the TV menu reads watched.cx's app API, which is faster, and plays direct streams in Aurora's own player when the API gives one. Off: the menu reads the website's pages and plays in Aurora TV Player as before. Either way the other one is the fallback.
+
+**Same way out as Anime.** BACK in a TV episode asks **Leave this episode?** (Stay / Back to episodes). Back to episodes returns to the title's episode list in Aurora with that episode selected; BACK again goes to the TV menu's Home, then to the launcher. Continue watching now keeps the position from Aurora TV Player.
+
+**New title page.** TV titles open on a page after watched.cx: logo, facts, Play/Resume, My list, your rating and Mark as watched, the facts panel, the season's episodes as picture cards, Cast and More like this. The page glides with the remote in one smooth movement. Seasons drop down from the Season button. Hold OK on an episode to rate it. TV menu → Settings → Appearance → Episode layout keeps Classic, List and Grid; **Font** chooses DM Sans (as on watched.cx), Outfit or the launcher's font.
+
+**Anime: next episode.** OK on the Up next card plays the next episode (it used to pause the current one, so the next never started). A pause at the very end also moves on, and a failed lookup is retried once. The Up next card is new: picture, episode, Play now / Cancel and a filling bar; the TV player has the same card. Both players ask **Leave this episode?** with the same card.
+
+**Launcher settings.** Switches no longer print "On" / "Off" under the knob.
 # Aurora 2.6.2
 
 Integrated ReWatched keeps direct video in its existing controls. Hosted movie and episode playback now uses Aurora TV Player, a hidden component bundled with Aurora. It opens the provider’s own player at watched.cx without launching LG Browser. Website shortcuts and Live TV still use the browser.

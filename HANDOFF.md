@@ -1,12 +1,22 @@
 # Handoff: Aurora TV OS
 
-_Updated 2026-12-14 · 2.6.2 · Integrated ReWatched playback_
+_Updated 2026-12-16 · 2.6.3 · TV episode skip fixed, watched.cx title page, anime next episode_
 
 This file tells whoever picks this up next (a person or an AI session) where things stand.
 **Read [RULES.md](RULES.md) first.** For current status, see [TASKS.md](TASKS.md). For how the parts
 fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [README.md](README.md).
 
 ## Start here (next session)
+
+**2.6.3 · 2026-12-16 (this session).** Local `main` was fast-forwarded to GitHub's 2.6.2 (`edad409`) first; the older local `aurora-2.4` commits (2.5.6 YouTube/Anime-tab items) stay on that branch and are superseded by 2.6.x. What changed and why: [release notes](docs/release-notes.md), [architecture](docs/ARCHITECTURE.md) (2.6.3), evidence in [docs/verification/2.6.3.md](docs/verification/2.6.3.md).
+- TV episode skip: root cause found on the C4: the CDN answers a seek's open range with a 2.35 MB piece, the TV's media pipeline takes it for the end of the file and reports `ended`, and watched.cx then opens the next episode. Fixed with a stream relay in aurorad (`tv/stream-relay.js`, verified on the TV: a seek to 20:00 keeps playing) plus the Aurora TV Player guard as a safety net (aurorad attaches to the player page over the TV's DevTools port and installs `tv/tvplayer-page.js`). This lifts 2.6.2's "no script in the hosted page" rule for this one guard (no key, no launcher API, binding accepted only from the page's own main frame).
+- TV exit route like Anime; new watched.cx-style title page (default episode layout, Font setting); anime next-episode fix and new Up next / Leave cards; settings switch text fix.
+- Reviews: Codec (code) and Layoutc (layout and motion) are project agents in `.claude/agents/` (not in Git: `.claude` is ignored globally). Their findings were applied before deploying; both asked for checks on the TV that are listed under Not verified in the evidence file.
+- Watched API setting (TV menu Settings → Connection, default on), from the owner's OpenAPI file of the Watched Fire TV app: catalog from the app API, direct streams in Aurora's own player; the website pages and Aurora TV Player are the fallback. Its stream lookup (`/server`) is rate limited ("Too many streams", 429) after many plays in a row.
+- Measurements for the owner's questions (RAM, frame rates) are in docs/verification/2.6.3.md; the answers are in docs/owner-answers-2026-12-16.md.
+- Owner's new tasks (not started): anime episode layout with thumbnails; anime layout like the TV title page (TASKS.md, December 16).
+- Desktop preview of the TV catalog without the TV: serve the repository root (`.claude/launch.json` "aurora-catalog-preview") and open `/tools/catalog-preview.html?title=tv-107113`.
+- The owner allows Claude to take over the TV for Aurora tests without asking (2026-12-16); put it back on HDMI 3 afterwards.
 
 **2.6.2.** Integrated ReWatched keeps direct video in its existing controls. Hosted movie and episode playback now uses Aurora TV Player, a hidden component bundled with Aurora. It opens the provider’s own player at watched.cx without launching LG Browser. Website shortcuts and Live TV still use the browser. The player has its own webOS storage. Phone approval from a different browser or app may not carry over. Sign in once in the new player when prompted. Watched controls session expiry and can require another confirmation. Aurora does not copy credentials or change that expiry.
 
