@@ -4,6 +4,15 @@ Status: ✅ done and verified on the TV · 🟡 done in code, not deployed or no
 
 ## Open tasks — consolidated 2026-12-07 (updated 2026-12-12; new items 2026-12-12 and 2026-12-11)
 
+### December 17 (2.6.6)
+
+- ✅ Updated from GitHub 2.6.5, installed 2.6.6 on the C4 and checked the five version records. Configured and used the read-only Astra 6.3 critic at extra-high effort.
+- ✅ Screen glass stays at the original picker reference of 30% by default. The owner's request resolves the picker choice below. The setting takes effect on relaunch and Off skips capture. Both menus avoided recapture on close. The picker stayed ready after dismissal.
+- ✅ [HDMI 3 renderer measurements](docs/verification/2.6.6.md) include the opening and following interval. The final run used the fallback glass. A matched run with a stable, nonblack HDMI image is still desirable.
+- 🟡 TV and Anime D-pad improvements, lazy episode stills, failed-season recovery, wallpaper release, switch semantics and Glasshouse optimizations shipped. All 149 automated checks passed on the TV. No hands-on catalog or settings tests this round.
+- 🟡 Reviewed [#2](https://github.com/Kurrokin/aurora-tv-os/issues/2) and [#3](https://github.com/Kurrokin/aurora-tv-os/issues/3). The latest retained kernel fault is still December 12. Keep both reports for follow-up.
+- ⬜ Longer memory comparison, physical playback and remote checks, and TV Player relay recovery through a restart during playback remain open. No new tracking or service policy was selected.
+
 ### December 17 (2.6.5)
 
 - ✅ **Anime title page** (episode layout "Title page", the default) like the TV menu's, with Kitsu / AniList episode stills; **Thumbnails** layout (the classic page with stills). Closes the two anime tasks of December 16.
@@ -14,8 +23,8 @@ Status: ✅ done and verified on the TV · 🟡 done in code, not deployed or no
 - ✅ **Screen glass** (Appearance): Off / 10 % / 30 % (default, the picker's look until now) / 50 % / 100 %; Quick Settings and the picker over HDMI show a blurred picture of the screen. Checked on the TV at every level. The capture takes about 0.25 s, so Quick Settings opens that much later with it on.
 - ✅ **Speed and memory** (Codec and Layoutc reviews): Quick Settings 51–58 fps and the picker 56 fps over HDMI in their first second, aurorad 37 MB RSS. [Evidence](docs/verification/2.6.5.md).
 - ✅ **Launcher settings Sidebar** (Layoutc): column focus, Power pane, wheel, switch, type scale, scrolling, fade.
-- ⬜ **Measure first (Codec)**: settingsservice / EIM subscriptions instead of the 2 s and 1.5 s polls, `--max-semi-space-size`, shared localStorage, releasing the old wallpaper image, `v8ExtraFlags` on the overlay.
-- ⬜ **Owner's call (Layoutc B2)**: keep the input picker's captured-screen glass over HDMI (now baked after the first frames) or use the plain glass like Quick Settings.
+- 🟡 **Measure first (Codec)**. The old wallpaper is released in 2.6.6. See the 2.6.6 checks for the settings and EIM probes. Runtime flags and shared storage remain experiments pending longer measurements.
+- ✅ **Owner's call (Layoutc B2)**. Keep captured glass with 30% as the reference and Off as an option.
 - 🟡 **Aurora TV Player after an aurorad restart** moves a relayed stream to the new relay: covered by a test, not run on the TV.
 
 ### December 17 (2.6.4)

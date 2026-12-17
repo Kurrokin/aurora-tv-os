@@ -262,7 +262,8 @@
     var box = el('div', 'full settings settingsIndex'), L;
     var card = el('section', 'settingsCard'), list = el('div', 'rows');
     card.appendChild(el('h2', '', 'Aurora settings')); card.appendChild(list); box.appendChild(card);
-    var onOff = function (v) { return v ? 'On' : 'Off'; };
+    // A boolean marks a switch. A choice can also have the text Off.
+    var onOff = Boolean;
     var tmdb = 'Checking…', mediaRow;
     // The installer reads the package manifest. Older installs can ask the local updater.
     var version = window.auroraVersion, versionRow;
@@ -311,7 +312,7 @@
         ['Screen glass', SCREEN_GLASS[cfg.screenGlass] || '30%', function () {
           settingChoices('Screen glass', SCREEN_GLASS, SCREEN_GLASS[cfg.screenGlass] ? cfg.screenGlass : '30', function (id) {
             save({ screenGlass: id }); applyTint(); draw('Screen glass');
-          }, null, 'Over other apps and HDMI, Quick Settings and the input picker show a blurred picture of the screen behind them. The value is how much of it shows through; 30% is the picker\u2019s look before 2.6.5. Off: the plain glass, and no picture is taken.');
+          }, null, 'Quick Settings and the input picker blur a snapshot of the screen behind them. Choose how much shows through. 30% matches the original input picker. Off skips the snapshot.');
         }, function () { resetOption('Screen glass', function () { save({ screenGlass: '30' }); applyTint(); draw('Screen glass'); }); }],
         ['Liquid Glass TV settings', onOff(cfg.glassTvSettings), function () { setGlassSettings(!cfg.glassTvSettings); }],
         ['Settings pages', SETTINGS_DESIGNS[design()], function () {
@@ -421,7 +422,7 @@
         return [['All remote buttons', all, function () { change({ all: remoteState.on < remoteState.total }, 'All remote buttons'); }]]
           .concat(remoteState.buttons.map(function (b) {
             var label = b.button + ': ' + b.does;
-            return [label, b.on ? 'On' : 'Off', function () { change({ code: b.code, on: !b.on }, label); }, undefined, 'rowWrap'];
+            return [label, onOff(b.on), function () { change({ code: b.code, on: !b.on }, label); }, undefined, 'rowWrap'];
           }));
       },
       system: function () { return [
@@ -660,7 +661,8 @@
     }
     function settingRow(item, look, catId, run, scroller) {
       var meta = META[item[0]] || [];
-      var r = row(item[0], item[1], run, item[3]);
+      var toggle = typeof item[1] === 'boolean';
+      var r = row(item[0], toggle ? (item[1] ? 'On' : 'Off') : item[1], run, item[3]);
       if (item[4]) r.classList.add(item[4]);      // 'rowWrap': a label that may take two lines
       if (scroller) r.onFocused = function () { keepInView(scroller, r); };
       if (look === 'classic') return r;
@@ -671,7 +673,16 @@
         var icon = el('span', 'settingsIcon'); icon.innerHTML = A.UI[meta[2]] || A.UI[ico[catId]] || A.UI.sliders;
         r.insertBefore(icon, r.firstChild);
       }
-      if (item[1] === 'On' || item[1] === 'Off') { r.classList.add('isSwitch'); r.classList.toggle('switchOn', item[1] === 'On'); }
+      if (toggle) {
+        var on = item[1];
+        r.classList.add('isSwitch');
+        r.classList.toggle('switchOn', on);
+        r.setAttribute('role', 'switch');
+        r.setAttribute('aria-checked', String(on));
+        r.setAttribute('aria-label', item[0]);
+        // Keep the track empty so layout-specific font sizes cannot reveal a second label.
+        r.querySelector('.rValue').textContent = '';
+      }
       else if (item[1] === '›') r.classList.add('isLink');
       return r;
     }
@@ -683,7 +694,7 @@
         var r = settingRow(item, look, id, function () {
           // A switch slides first, then the page is drawn again with the new value (2.6.5).
           if (r.classList.contains('isSwitch')) {
-            r.classList.toggle('switchOn');
+            r.setAttribute('aria-checked', String(r.classList.toggle('switchOn')));
             item[2]();
             setTimeout(function () {
               if (A.topLayer() !== layerOf()) return;

@@ -57,6 +57,7 @@
     document.body.dataset.hdmiStyle = cfg.hdmiStyle === 'glass' ? 'glass' : 'dark';
     document.documentElement.dataset.glassClear = GLASS_CLEAR[cfg.glassClear] ? cfg.glassClear : '10';
     document.documentElement.dataset.screenGlass = SCREEN_GLASS[cfg.screenGlass] ? cfg.screenGlass : '30';
+    if (cfg.screenGlass === '0' && A.discardScreenGlass) A.discardScreenGlass();
     if (A.placeGlass) A.placeGlass();
   }
   function overallBase() {
@@ -658,7 +659,7 @@
         clearTimeout(refreshTimer); if (after) after();
       },
       onBack: !manage && A.overlay && !S.cc && !A.topLayer() ? function () {
-        A.popLayer(L); A.endOverlay(); return true;
+        A.popLayer(L); A.dismissPicker(); return true;
       } : undefined
     });
     function refresh(first) {

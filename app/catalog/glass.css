@@ -42,6 +42,8 @@ body.aurora .setting,body.aurora .line,body.aurora .btn:not(.primary):not(.selec
   background:var(--liquid-leaf); border:1px solid transparent; box-shadow:none; border-radius:18px; backdrop-filter:none;
 }
 body.aurora .btn.primary,body.aurora .btn.selected { color:white; background:var(--liquid-leaf-on); }
+/* Match adjacent Aurora controls without a live backdrop pass while the hero scrolls. */
+body.aurora .siteHero .duo { background:var(--liquid-plain); backdrop-filter:none; }
 body.aurora .pic { border:1px solid var(--liquid-edge); border-radius:24px; }
 body.aurora .card { border-radius:24px; }
 body.aurora header button:focus,body.aurora .sheet button:focus,body.aurora button.btn:focus,

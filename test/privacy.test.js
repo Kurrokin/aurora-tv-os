@@ -238,6 +238,23 @@ test('app sandboxes: a stale copy is replaced; with the blocker off only our own
   assert.strictEqual(s.fs.files['/var/palm/jail/other.app/etc/hosts'], clean, 'our copy is cleaned');
   assert.strictEqual(s.fs.files['/var/palm/jail/bad id/etc/hosts'], 'x');
 });
+test('unchanged jail copies skip reads and recheck after replacement or a policy change', function () {
+  const s = setup(), path = '/var/palm/jail/other.app/etc/hosts';
+  const fresh = P.buildTable(['x.example.com'], ['127.0.0.1 localhost']);
+  const stat = s.fs.lstatSync, read = s.fs.readFileSync;
+  let ino = 10, reads = 0;
+  s.fs.files[path] = fresh;
+  s.fs.lstatSync = p => Object.assign(stat(p), { dev: 1, ino, size: fresh.length, mtimeMs: 1, ctimeMs: 1 });
+  s.fs.readFileSync = p => { if (p === path) reads++; return read(p); };
+  s.p.syncJails(fresh, true);
+  s.p.syncJails(fresh, true);
+  assert.strictEqual(reads, 1);
+  ino++;
+  s.fs.files[path] = fresh.replace('x.example', 'y.example');
+  assert.strictEqual(s.p.syncJails(fresh, true).updated, 1);
+  s.p.syncJails(fresh, true);
+  assert.strictEqual(s.p.syncJails('127.0.0.1 localhost\n', false).updated, 1);
+});
 test('setConsent: switches the flag off together with the ones sharing its agreement', async function () {
   const s = setup();
   const r = await s.p.setConsent('acrAllowed', false);

@@ -334,6 +334,24 @@ function titleDetails(){
 }
 // Fills in the stills of the episodes on screen, a few at a time as they arrive.
 let stillsAsked='';
+let stillObserver;
+function queueStill(holder,url){
+  function show(node){
+    if(!node.isConnected)return;
+    const im=new Image();im.alt='';im.decoding='async';im.className='fresh';
+    im.onload=()=>{if(node.isConnected)node.replaceWith(im)};
+    im.src=node.dataset.still;
+  }
+  holder.dataset.still=url;
+  if(typeof IntersectionObserver!=='function')return show(holder);
+  if(!stillObserver)stillObserver=new IntersectionObserver((entries,observer)=>{
+    for(const entry of entries)if(entry.isIntersecting){
+      observer.unobserve(entry.target);
+      show(entry.target);
+    }
+  },{rootMargin:'60% 0px'});
+  stillObserver.observe(holder);
+}
 async function loadStills(){
   const d=state.data,a=d?.anime;
   if(!a||state.page!=='Detail'||!['Title page','Thumbnails'].includes(cfg.episodeLayout))return;
@@ -352,32 +370,12 @@ async function loadStills(){
     if(current()?.anime_id!==a.anime_id)return;
     for(const e of missing){
       const u=map[e.n],holder=u&&app.querySelector('[data-action="episode:'+e.n+'"] .wdNoStill');
-      if(!holder)continue;
-      const im=new Image();im.alt='';im.decoding='async';im.className='fresh';
-      im.addEventListener('load',()=>{if(holder.isConnected)holder.replaceWith(im)},{once:true});
-      im.src=u;
+      if(holder)queueStill(holder,u);
     }
   }catch{}finally{if(stillsAsked===ask)stillsAsked=''}
 }
 // The page's colour wash: the backdrop painted small and blurred once into a 64x36 canvas, then stretched over the
 // screen (a live CSS blur this size would cost the TV's GPU on every frame of a move).
-const washes=new Map();
-function paintWash(){
-  const box=app.querySelector('.wdWash'),canvas=box?.querySelector('canvas'),url=box?.dataset.src;
-  if(!canvas||!/^https:\/\//.test(url||''))return;
-  const draw=image=>{
-    if(!canvas.isConnected)return;
-    const ctx=canvas.getContext('2d');if(!ctx)return;
-    ctx.filter='blur(4px) saturate(.96) contrast(1.04) brightness(.72)';
-    ctx.drawImage(image,-10,-8,84,52);
-    canvas.classList.add('on');
-  };
-  const known=washes.get(url);
-  if(known?.complete&&known.naturalWidth)return draw(known);
-  const image=known||new Image();
-  if(!known){image.decoding='async';image.src=url;washes.set(url,image);if(washes.size>6)washes.delete(washes.keys().next().value)}
-  image.addEventListener('load',()=>draw(image),{once:true});
-}
 function wdTrack(){return app.querySelector('.wdTrack')}
 function wdMove(y,instant){
   const track=wdTrack();if(!track)return;
@@ -446,30 +444,6 @@ function content(){
   }
   return header()+'<main class="wrap">'+body+'</main>';
 }
-// Focus moves glide (2.6.5): the page or shelf eases to where the focus needs it in about a fifth of a second. A held
-// arrow retargets the running glide from where it is, so the motion never stops and restarts; the focus math measures
-// from where a glide is heading (aim), not from the frame it is on.
-const glides=new WeakMap();
-let instantGlide=false;   // a page drawn anew appears where its focus is
-const scrollProp=axis=>axis==='x'?'scrollLeft':'scrollTop';
-const aim=(el,axis)=>glides.get(el)?.[axis]?.to??el[scrollProp(axis)];
-function glide(el,axis,to){
-  const prop=scrollProp(axis),max=axis==='x'?el.scrollWidth-el.clientWidth:el.scrollHeight-el.clientHeight;
-  to=Math.round(Math.max(0,Math.min(max,to)));
-  const runs=glides.get(el)||{},old=runs[axis];
-  if(old&&old.to===to)return;
-  if(old)cancelAnimationFrame(old.raf);
-  const from=el[prop];
-  if(instantGlide||Math.abs(to-from)<1||typeof requestAnimationFrame!=='function'){delete runs[axis];el[prop]=to;return}
-  const run={to,from,start:performance.now(),dur:Math.min(240,140+Math.abs(to-from)*.1)};
-  const step=now=>{
-    const t=Math.min(1,(now-run.start)/run.dur),e=1-Math.pow(1-t,3);
-    el[prop]=run.from+(run.to-run.from)*e;
-    if(t<1&&runs[axis]===run)run.raf=requestAnimationFrame(step);else if(runs[axis]===run)delete runs[axis];
-  };
-  runs[axis]=run;glides.set(el,runs);run.raf=requestAnimationFrame(step);
-}
-function stopGlide(el){const runs=glides.get(el);if(runs){for(const k in runs)cancelAnimationFrame(runs[k].raf);glides.delete(el)}}
 function focusScroll(el){
   const r=el.getBoundingClientRect(),m=el.closest('main'),rail=el.closest('.rail');
   if(rail){
@@ -504,6 +478,7 @@ function focus(el,scroll=true){
   if(scroll)focusScroll(el);
 }
 function render(target){
+  stillObserver?.disconnect();
   titleItems.length=0;
   document.body.className=(cfg.theme==='Aurora Liquid Glass'?'glass aurora':cfg.theme==='Liquid Glass'?'glass':'')+' '+({Netflix:'theater','Prime Video':'prime','Apple TV':'lounge'}[cfg.layout]||'');
   app.innerHTML=content();
@@ -759,7 +734,8 @@ function releaseGreen(ev){
   else if(bar){hideControls();quietPointer={until:Date.now()+1500,x:pointerAt?.x,y:pointerAt?.y}}
 }
 document.addEventListener('keyup',releaseGreen);
-document.addEventListener('keyup',e=>{if(e.keyCode===38||e.keyCode===40)wdTrack()?.classList.remove('held')});
+document.addEventListener('keyup',e=>{if(e.keyCode>=37&&e.keyCode<=40)wdTrack()?.classList.remove('held')});
+window.addEventListener('blur',()=>wdTrack()?.classList.remove('held'));
 window.addEventListener('blur',cancelGreen);
 document.addEventListener('visibilitychange',cancelGreen);
 function remoteColor(ev){
@@ -1194,11 +1170,8 @@ function move(code){
   const el=document.activeElement;
   if(!root.contains(el))return focus(root.querySelector('button'));
   const horizontal=code===37||code===39,sign=code===37||code===38?-1:1;
-  // Moving along a shelf should not measure every poster on the page.
-  if(horizontal&&el.parentElement?.matches('.rail')){
-    const next=sign<0?el.previousElementSibling:el.nextElementSibling;
-    if(next?.matches('button:not([disabled])'))return focus(next);
-  }
+  const near=nearbyCard(el,horizontal,sign);
+  if(near)return focus(near);
   // The title page: columns in the episode grid, the hero straight down to the episode to watch.
   const wdPageOn=root===app&&!!wdTrack();
   if(!horizontal&&wdPageOn&&el.closest('header')){if(sign>0)return focus($('.wdHero .wdPlay')||$('.wdHero button'));return}
@@ -1206,10 +1179,9 @@ function move(code){
   if(!horizontal&&wdPageOn){
     const grid=el.closest('.wdGrid');
     if(grid){
-      const items=Array.from(grid.children),cols=getComputedStyle(grid).gridTemplateColumns.split(' ').length,i=items.indexOf(el),next=i+cols*sign;
-      if(items[next])return focus(items[next]);
+      const next=gridStep(el,sign);
+      if(next)return focus(next);
       if(sign<0)return focus($('.wdEpisodes .wdHead button')||$('.wdHero .wdPlay')||$('.wdHero button'));
-      if(Math.floor(i/cols)<Math.floor((items.length-1)/cols))return focus(items[items.length-1]);
     }else if(sign>0&&el.closest('.wdRateLine')){
       const target=$('.wdGrid .current')||$('.wdGrid button')||$('.wdSection button');
       if(target)return focus(target);
@@ -1218,11 +1190,9 @@ function move(code){
   const r=el.getBoundingClientRect();
   // A pinned range selector can overlap earlier rows. Traverse the actual grid.
   if(!horizontal&&el.closest('.episodes .list')){
-    const grid=el.parentElement,items=Array.from(grid.children);
-    const columns=getComputedStyle(grid).gridTemplateColumns.split(' ').length;
-    const i=items.indexOf(el),next=i+columns*sign;
-    if(items[next])return focus(items[next]);
-    if(next<0)return focus($('.episodes [data-action="ranges"]')||$('.episodes [data-action="audio"]'));
+    const next=gridStep(el,sign);
+    if(next)return focus(next);
+    if(sign<0)return focus($('.episodes [data-action="ranges"]')||$('.episodes [data-action="audio"]'));
     if($('.detail .rail button'))return focus($('.detail .rail button'));
     return;
   }
@@ -1321,7 +1291,7 @@ document.addEventListener('keydown',ev=>{
   }
 
   // A held arrow: the title page follows quickly and evenly instead of restarting its glide on every repeat.
-  if(k===38||k===40){const tr=wdTrack();if(tr)tr.classList.toggle('held',!!ev.repeat&&!overlay.innerHTML)}
+  if(k>=37&&k<=40){const tr=wdTrack();if(tr)tr.classList.toggle('held',!!ev.repeat&&!overlay.innerHTML)}
   if(k>=37&&k<=40){ev.preventDefault();move(k)}
   if(k===13){
     ev.preventDefault();

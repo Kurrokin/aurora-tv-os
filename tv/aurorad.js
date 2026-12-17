@@ -671,6 +671,10 @@ function launch(id, params, timeout) {
     const now = Date.now();
     lastLaunchStamp = lastLaunchStamp > now + 1000 ? now : Math.max(now, lastLaunchStamp + 1);
     params._t = lastLaunchStamp;
+    if (id === CC_APP && (params.inputs || params.controlCenter)) {
+      params.screenGlass = settings.screenGlass || '30';
+      overlayStamp = params._t;
+    }
   }
   const payload = { id, params };
   if (isLauncher(id)) payload.keepAlive = true;
@@ -1259,6 +1263,10 @@ subscribe(FOREGROUND_URI, {}, updateForeground);
 subscribe('luna://com.webos.applicationManager/getAppLifeStatus', {}, function (m) {
   if (m.appId !== CC_APP || typeof m.status !== 'string') return;
   overlayIdle = /^(background|preloaded)$/i.test(m.status);
+  if (overlayIdle || /^(stop|clos|killed)/i.test(m.status)) {
+    overlayVisible = false; overlayStamp = 0; openingPicture = null;
+  }
+  if (!preparingOverlay && /^foreground$/i.test(m.status)) overlayVisible = true;
   if (/^(stop|clos|killed)/i.test(m.status)) preparingOverlay = false;
   if (preparingOverlay && /^foreground$/i.test(m.status)) {
     preparingOverlay = false;
@@ -1854,9 +1862,9 @@ const COMMANDS = {
   'launcher': openHome,
   'recents': function () { return openRecents(false); },
   'inputs': async function () {
-    readInputStatus(0).catch(function () {});
+    if (!overlayVisible || isLauncher(fgApp)) readInputStatus(0).catch(function () {});
     if (isLauncher(fgApp)) return launch(launcherId(), { inputs: true });
-    if (screenGlassOn()) await captureGlass();
+    if (screenGlassOn() && !overlayVisible && !await prepareGlass('inputs')) return { returnValue: true };
     return launch(CC_APP, { inputs: true });
   },
   // Settings button (139): Aurora's control center from anywhere (over HDMI or an app too); BACK goes back there
@@ -1868,8 +1876,15 @@ const COMMANDS = {
     // The overlay can leave HDMI as the foreground app even during a second press.
     // Closing must reach webOS immediately. Opening waits for the screen picture (about 0.25 s on the C4) when Screen glass
     // is on (2.6.5), so the picture is the screen without the drawer on it.
-    if (screenGlassOn() && fgApp !== CC_APP && actualForeground !== CC_APP) await captureGlass();
-    const r = await launch(CC_APP, { controlCenter: true });
+    let snapshot;
+    if (screenGlassOn() && !overlayVisible && fgApp !== CC_APP && actualForeground !== CC_APP) {
+      // Overlap picture service reads with capture. Only the opening request can use this result, once.
+      snapshot = { at: performance.now(), result: getPicture().catch(() => null) };
+      if (!await prepareGlass('control-center')) return { returnValue: true };
+    }
+    const opening = launch(CC_APP, { controlCenter: true });
+    openingPicture = snapshot && { ...snapshot, stamp: overlayStamp };
+    const r = await opening;
     if (r.returnValue !== false) return r;
     log('control center overlay did not open:', r.errorText, '- using the launcher');
     return launch(launcherId(), { controlCenter: true, returnTo: fgApp === cfg.nativeScreensaverId ? '' : fgApp });
@@ -1893,12 +1908,34 @@ const GLASS_SHOT = '/tmp/aurora-glass-shot.jpg';
 // Screen glass (2.6.5, Launcher settings → Appearance): Off, or how much of the blurred screen shows through Quick Settings and
 // the input picker over other apps and HDMI (30 % is the picker's look before 2.6.5). Off: no capture at all.
 const screenGlassOn = () => (settings.screenGlass || '30') !== '0';
-let glassShotAt = 0;
+let glassShotAt = 0, overlayStamp = 0, overlayVisible = false, openingPicture;
+async function drawerPicture(stamp) {
+  const entry = openingPicture;
+  if (entry && entry.stamp === stamp) {
+    openingPicture = null;
+    if (performance.now() - entry.at < 1400) return await entry.result || getPicture();
+  }
+  return getPicture();
+}
 // A capture takes about 0.25 s on the C4 whatever its size (2026-12-17). The overlay opens once it is done: run at the
 // same time, the capture took the GPU away from the overlay's first frames (Quick Settings fell to 25-30 fps). With
 // Screen glass off nothing is captured and Quick Settings opens at once. /glass-shot.jpg waits for a capture still running.
 let glassCapture = null;
+// Two presses during the same capture cancel out. Switching buttons keeps only the last request.
+let pendingGlass;
+async function prepareGlass(button) {
+  if (pendingGlass?.button === button) {
+    pendingGlass = null;
+    return false;
+  }
+  const request = pendingGlass = { button };
+  await captureGlass();
+  if (pendingGlass !== request) return false;
+  pendingGlass = null;
+  return true;
+}
 function captureGlass() {
+  if (glassCapture) return glassCapture;
   glassShotAt = 0;
   const started = performance.now();
   const run = glassCapture = luna('luna://com.webos.service.capture/executeOneShot',
@@ -1914,12 +1951,12 @@ const ICON_ROOTS = ['/usr/palm/', '/media/cryptofs/', '/media/developer/', '/mnt
   path.join(BASE, 'logos') + '/'];
 const MIME = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.webp': 'image/webp', '.svg': 'image/svg+xml' };
 
-function sendHeaders(res, code, type) {
+function sendHeaders(res, code, type, noStore) {
   res.writeHead(code, {
     'Content-Type': type || 'application/json',
     'Access-Control-Allow-Origin': '*',
     'Access-Control-Allow-Headers': 'Content-Type',
-    'Cache-Control': type && type.indexOf('image') === 0 ? 'max-age=86400' : 'no-store'
+    'Cache-Control': !noStore && type && type.indexOf('image') === 0 ? 'max-age=86400' : 'no-store'
   });
 }
 function send(res, code, body, type) {
@@ -1963,7 +2000,7 @@ function sendFile(res, file) {
   res.once('close', () => stream.destroy());
   stream.once('open', () => {
     if (res.destroyed) return stream.destroy();
-    sendHeaders(res, 200, MIME[path.extname(file).toLowerCase()] || 'application/octet-stream');
+    sendHeaders(res, 200, MIME[path.extname(file).toLowerCase()] || 'application/octet-stream', file === GLASS_SHOT);
     stream.pipe(res);
   });
   stream.once('error', () => {
@@ -2075,8 +2112,9 @@ const server = http.createServer(async function (req, res) {
         return send(res, 400, { error: 'Unknown update action' });
       } catch (error) { return send(res, 502, { error: error.message }); }
     }
-    if (u.pathname === '/picture' && req.method === 'GET') return send(res, 200, await getPicture());
+    if (u.pathname === '/picture' && req.method === 'GET') return send(res, 200, await drawerPicture(Number(u.searchParams.get('open'))));
     if (u.pathname === '/picture' && req.method === 'POST') {
+      openingPicture = null;
       const b = await readBody(req) || {};
       if (typeof b.pictureMode === 'string' && /^[a-zA-Z0-9]+$/.test(b.pictureMode)) {
         const changed = await setPictureMode(b.pictureMode, true);
@@ -2209,6 +2247,8 @@ const server = http.createServer(async function (req, res) {
       return send(res, out[0], out[1]);
     }
     if (u.pathname === '/glass-shot.jpg') {
+      if (!screenGlassOn()) return send(res, 404, { error: 'Screen glass off' });
+      if (overlayStamp && Number(u.searchParams.get('t')) === overlayStamp) overlayVisible = true;
       if (glassCapture) await Promise.race([glassCapture, new Promise(r => setTimeout(r, 1200))]);   // still encoding (2.6.5)
       return glassShotAt && Date.now() - glassShotAt < 8000 ? sendFile(res, GLASS_SHOT) : send(res, 404, { error: 'no picture' });
     }

@@ -1,6 +1,8 @@
 # Aurora: launcher and remote tweaks for an LG C4 (webOS, rooted)
 
-**Aurora 2.6.5** includes integrated ReWatched and ReAnime. New since 2.6.2: TV episodes no longer jump ahead after a seek (stream relay), title pages for TV and anime, gliding moves, the Wi-Fi switch, Glass transparency, and faster Quick Settings and input picker ([release notes](docs/release-notes.md)).
+**Aurora 2.6.6** keeps Quick Settings and the input picker ready between presses, skips screen capture on dismissal and updates scrolling in the integrated TV and Anime menus. See the [release notes](docs/release-notes.md) and [C4 measurements](docs/verification/2.6.6.md).
+
+Choose **Launcher settings → Appearance → Screen glass** for a blurred snapshot behind Quick Settings and the picker over HDMI and apps. The available levels are 10%, 30%, 50% and 100%. The original picker look is 30%. Choose Off to skip the snapshot.
 
 Choose **Launcher settings → TV & streaming → TV tab** for ReWatched or **Launcher settings → TV & streaming → Anime tab** for ReAnime. Each tab defaults to **Integrated** unless a choice was already saved. Select the corresponding **app** to use its separate library. TV also offers Browser and Live TV. The C4 blocks LG Live TV. Both tabs can be hidden under Home → Header tabs.
 
