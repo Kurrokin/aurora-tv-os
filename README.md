@@ -1,6 +1,6 @@
 # Aurora: launcher and remote tweaks for an LG C4 (webOS, rooted)
 
-**Aurora 2.6.6** keeps Quick Settings and the input picker ready between presses, skips screen capture on dismissal and updates scrolling in the integrated TV and Anime menus. See the [release notes](docs/release-notes.md) and [C4 measurements](docs/verification/2.6.6.md).
+**Aurora 2.6.7** combines Quick Settings reads, reduces work for Screen glass and checks memory pressure more frequently. On the opted-in C4, turning off Miracast also pauses idle Wi-Fi Direct discovery. Ordinary Wi-Fi stays connected. Turning Miracast back on restores discovery. See the [release notes](docs/release-notes.md) and [C4 checks](docs/verification/2.6.7.md).
 
 Choose **Launcher settings → Appearance → Screen glass** for a blurred snapshot behind Quick Settings and the picker over HDMI and apps. The available levels are 10%, 30%, 50% and 100%. The original picker look is 30%. Choose Off to skip the snapshot.
 

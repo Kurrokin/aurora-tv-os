@@ -40,10 +40,66 @@ function setup() {
       return '';
     }
   };
-  return { create: () => createConnectivity(opts), files, links, calls, active, installed,
+  return { create: () => createConnectivity(opts), files, links, calls, active, installed, opts,
     failReload(fail, inspect = false) { reloadFailed = fail; showStates = inspect; } };
 }
 
+function directSetup() {
+  const s = setup();
+  const p = { state: 'DISCONNECTED', configured: '0', groups: [], socket: 7, result: 'OK', changes: [] };
+  s.files.set('/sys/module/wlan_mt7668_usb', '');
+  s.opts.fs.statSync = () => ({ ino: p.socket, ctimeMs: 40, isSocket: () => true });
+  s.opts.fs.readdirSync = () => p.groups;
+  s.opts.p2p = async args => {
+    if (args[0] === 'get') return p.configured;
+    if (args[0] === 'status') return 'wpa_state=' + p.state;
+    assert.deepEqual(args.slice(0, 2), ['p2p_set', 'disabled']);
+    p.changes.push(args[2]);
+    return p.result;
+  };
+  s.optIn = () => s.files.set('/state/wifi-direct-guard.json', '{"enabled":true}');
+  return { ...s, p };
+}
+test('Wi-Fi Direct uses explicit opt-in and restores only the runtime change it owns', async () => {
+  const s = directSetup();
+  await s.create().status();
+  assert.deepEqual(s.p.changes, []);
+  s.optIn();
+  await s.create().status();
+  const restarted = s.create();
+  await restarted.status();
+  assert.deepEqual(s.p.changes, ['1']);
+  await restarted.set('miracast', true);
+  assert.deepEqual(s.p.changes, ['1','0']);
+  assert.ok(s.active.has('miracast.service'));
+  assert.ok(s.active.has('connman.service'));
+  await restarted.set('miracast', false);
+  s.p.socket++;
+  await restarted.set('miracast', true);
+  assert.deepEqual(s.p.changes, ['1','0','1']);
+});
+test('Wi-Fi Direct leaves an active link, another group or disabled interface alone', async () => {
+  for (const change of [{ state: 'COMPLETED' }, { groups: ['p2p-p2p0-0'] }, { configured: '1' }]) {
+    const s = directSetup();
+    s.optIn(); Object.assign(s.p, change);
+    const c = s.create();
+    await c.status();
+    await c.set('miracast', true);
+    assert.deepEqual(s.p.changes, []);
+  }
+});
+test('a timed-out Wi-Fi Direct change retries and a failed restore retains ownership', async () => {
+  const s = directSetup();
+  s.optIn(); s.p.result = null;
+  await s.create().status();
+  s.p.result = 'OK';
+  await s.create().status();
+  s.p.result = 'FAIL';
+  await s.create().set('miracast', true);
+  s.p.result = 'OK';
+  await s.create().status();
+  assert.deepEqual(s.p.changes, ['1','1','0','0']);
+});
 test('default shortcuts hold down five detected features and leave other services active', async () => {
   const s = setup();
   const controls = s.create();

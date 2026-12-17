@@ -384,7 +384,8 @@
   var glassURL = '', glassBake = 0;
   function clearGlass() {
     ++glassBake;
-    if (glassURL) URL.revokeObjectURL(glassURL);
+    if (!glassURL) return;
+    URL.revokeObjectURL(glassURL);
     glassURL = '';
     document.documentElement.style.removeProperty('--glass-img');
     document.body.classList.remove('bakedGlass');
@@ -392,12 +393,13 @@
   function bakeGlass(img, soft) {
     var request = ++glassBake;
     try {
-      var c = document.createElement('canvas'); c.width = 320; c.height = 180;
-      // soft (2.6.5, the picker over HDMI): a canvas in memory, so encoding it needs no hand-back from the GPU while
-      // the picker's first frames are drawn.
+      // The overlay only needs low frequencies. Half-size on each axis keeps the same
+      // 24 px apparent blur and overscan, with one quarter of the pixels to encode.
+      var c = document.createElement('canvas'), scale = soft ? .5 : 1;
+      c.width = 320 * scale; c.height = 180 * scale;
       var g = c.getContext('2d', soft ? { willReadFrequently: true } : undefined);
-      g.filter = 'blur(4px) saturate(1.35)';         // at 1/6 size: roughly a 24 px blur on screen, then smoothed by the upscale
-      g.drawImage(img, -10, -10, 340, 200);          // overscan so the blurred edges are not see-through
+      g.filter = 'blur(' + (4 * scale) + 'px) saturate(1.35)';
+      g.drawImage(img, -10 * scale, -10 * scale, 340 * scale, 200 * scale);
       // Encode off the UI thread. Discard an old result if the background changed in the meantime.
       c.toBlob(function (blob) {
         afterDrawer(function () {
@@ -405,9 +407,9 @@
           if (!blob) return clearGlass();
           var previous = glassURL;
           glassURL = URL.createObjectURL(blob);
+          placeGlass();
           document.documentElement.style.setProperty('--glass-img', 'url("' + glassURL + '")');
           document.body.classList.add('bakedGlass');
-          placeGlass();
           if (previous) URL.revokeObjectURL(previous);
         });
       }, 'image/jpeg', 0.86);
@@ -427,18 +429,25 @@
     clearGlass();
     var img = new Image(), asked = Date.now();
     img.crossOrigin = 'anonymous';
-    img.onload = function () { idleWork(function () { afterDrawer(function () {
-      if (generation !== glassRequest || (!S.cc && !topLayer()) || Date.now() - asked > 4000) return;
-      try {                                         // a black picture keeps the graphite glass
-        var c = document.createElement('canvas'); c.width = 16; c.height = 9;
-        var g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0, 16, 9);
-        var d = g.getImageData(0, 0, 16, 9).data, sum = 0;
-        for (var i = 0; i < d.length; i += 4) sum += d[i] + d[i + 1] + d[i + 2];
-        if (sum / (d.length / 4) < 6) return;
-      } catch (e) { return; }
-      bakeGlass(img, true);
-    }); }); };
+    img.decoding = 'async';
+    function decoded() {
+      if (generation !== glassRequest) return;
+      idleWork(function () { afterDrawer(function () {
+        if (generation !== glassRequest || (!S.cc && !topLayer()) || Date.now() - asked > 4000) return;
+        try {                                         // a black picture keeps the graphite glass
+          var c = document.createElement('canvas'); c.width = 16; c.height = 9;
+          var g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0, 16, 9);
+          var d = g.getImageData(0, 0, 16, 9).data, sum = 0;
+          for (var i = 0; i < d.length; i += 4) sum += d[i] + d[i + 1] + d[i + 2];
+          if (sum / (d.length / 4) < 6) return;
+        } catch (e) { return; }
+        bakeGlass(img, true);
+      }); });
+    }
+    if (!img.decode) img.onload = decoded;
     img.src = API + '/glass-shot.jpg?t=' + handledT;
+    // Image load alone can leave the whole JPEG decode to the first canvas draw.
+    if (img.decode) img.decode().then(decoded, function () {});
   }
   // Liquid Glass pop-ups that show the blurred wallpaper (themes.css, "one material everywhere").
   var GLASS_SURFACES = '#layers .glassbg, #layers .panel, #layers .dialog, #layers .settingsCard, #layers .recentsCard, #layers .shelf';
@@ -1512,7 +1521,13 @@
   function revealDrawer() {
     if (!document.hidden && drawerWaiting && S.cc) slideDrawer(true);
   }
-  function openCC(requestedAt) {
+  // Share the opening read, never later polls or updates. Older backends and cold
+  // services fall back to the individual routes without blocking the other tiles.
+  function drawerRead(opening, key, path, timeout) {
+    if (!opening || !opening.data) return api(path, null, timeout);
+    return opening.data.then(function (data) { return data[key] || api(path, null, timeout); });
+  }
+  function openCC(requestedAt, relaunch) {
     if (S.cc) return;
     drawerRequestedAt = typeof requestedAt === 'number' ? requestedAt : 0;
     parkDrawer = false;
@@ -1529,13 +1544,22 @@
     // Focus has already laid out the closed drawer. Start now or as soon as webOS reveals the window.
     if (OVERLAY && document.hidden && !reducedMotion()) drawerWaiting = true;
     else slideDrawer(true);
-    afterDrawer(function () {
+    function readTiles() {
       if (!S.cc) return;
-      refreshPicture();
-      refreshStatus();
-      refreshConnectionFeatures();
-      refreshPixelCleaning();
-    });
+      var opening;
+      if (OVERLAY) {
+        var path = '/drawer?open=' + handledT + (pixelButton() ? '&pixel=1' : '');
+        opening = { data: api(path, null, 1200).catch(function () { return {}; }) };
+        if (relaunch) window.Aurora.readSettings(opening.data);
+      }
+      refreshPicture(opening);
+      refreshStatus(opening);
+      refreshConnectionFeatures(opening);
+      refreshPixelCleaning(opening);
+    }
+    // On HDMI the cached reply can travel while the window wakes. Tile painters
+    // already wait for the drawer. Home still defers all reads until its slide ends.
+    if (OVERLAY) readTiles(); else afterDrawer(readTiles);
   }
   /* Your own order for the control center: hold OK on a tile or a round button, pick Move, then the arrows move it within
    * its group and OK (or BACK) puts it down. The order is kept in the backend's settings (ccOrder) by features.js. */
@@ -1635,11 +1659,11 @@
     });
     if (S.cc && S.focus && CC_FEATURES[S.focus.dataset.act]) ccHint(S.focus.dataset.act);
   }
-  function refreshConnectionFeatures() {
+  function refreshConnectionFeatures(opening) {
     if (!document.querySelector('#cc .featureBtn')) return Promise.resolve();
     if (featureRead) return featureRead;
     var version = featureVersion;
-    featureRead = api('/connection-features', null, 25000).then(function (r) {
+    featureRead = drawerRead(opening, 'features', '/connection-features', 25000).then(function (r) {
       if (version === featureVersion) { connectionFeatures = r; featureErrors = {}; }
     }).catch(function () {
       if (version === featureVersion) CC_FEATURE_IDS.forEach(function (id) { featureErrors[id] = true; });
@@ -1832,11 +1856,11 @@
     clearTimeout(pictureTimer);
     if (!document.hidden && (S.cc || HOOKS.pictureUpdated)) pictureTimer = setTimeout(refreshPicture, 2000);
   }
-  function refreshPicture() {
+  function refreshPicture(opening) {
     if (pictureRead) return pictureRead;
     if (brightT || picturePending) { schedulePicture(); return modeRequest; }
     var seq = picSeq;
-    pictureRead = api(OVERLAY && S.cc ? '/picture?open=' + handledT : '/picture').then(function (p) { applyPicture(seq, p); }).catch(function () {})
+    pictureRead = drawerRead(opening, 'picture', OVERLAY && S.cc ? '/picture?open=' + handledT : '/picture').then(function (p) { applyPicture(seq, p); }).catch(function () {})
       .finally(function () { pictureRead = null; schedulePicture(); });
     return pictureRead;
   }
@@ -1904,19 +1928,20 @@
   }
   // Read whenever Quick Settings opens with a Pixel Cleaning button or tile: its hint names the last completed run.
   var pixelRead = null;
-  function refreshPixelCleaning() {
+  function pixelButton() { return document.querySelector('#cc [data-act="pixelCleaningBig"].f, #cc [data-act="pixelCleaning"].f'); }
+  function refreshPixelCleaning(opening) {
     if (pixelRead) return;
-    if (document.querySelector('#cc [data-act="pixelCleaningBig"].f, #cc [data-act="pixelCleaning"].f')) {
-      pixelRead = api('/pixel-cleaning').then(function (history) {
+    if (pixelButton()) {
+      pixelRead = drawerRead(opening, 'pixel', '/pixel-cleaning').then(function (history) {
         afterDrawer(function () { if (S.cc) paintPixelCleaning(history); });
       }).catch(function () {}).finally(function () { pixelRead = null; });
     }
   }
   var statusRead = null;
-  function refreshStatus() {
+  function refreshStatus(opening) {
     if (statusRead) return statusRead;
     var seq = sleepSeq;
-    statusRead = api('/status').then(function (s) { afterDrawer(function () {
+    statusRead = drawerRead(opening, 'status', '/status').then(function (s) { afterDrawer(function () {
       if (!S.cc) return;
       if (s.weather) { weatherCfg = s.weather; updateWeather(); }
       if (s.sleep && seq === sleepSeq) paintSleep(s.sleep.minutesLeft);
@@ -1933,8 +1958,8 @@
     settings: function () { closeCC(); launchFirst(['com.palm.app.settings'], 'Settings'); },
     pictureCycle: function () { hook('picturePanel'); },
     bluetooth: function () { closeCC(); launchFirst(['com.palm.app.settings'], 'Settings'); },
-    eco: function () { picSeq++; cmd('eco').then(refreshPicture); },
-    game: function () { picSeq++; cmd('game').then(refreshPicture); },
+    eco: function () { picSeq++; cmd('eco').then(function () { return refreshPicture(); }); },
+    game: function () { picSeq++; cmd('game').then(function () { return refreshPicture(); }); },
     soundbar: function () {
       return cmd('soundbar').then(function (r) {
         if (r && !r.returnValue) toast(r.errorText || 'Could not send soundbar power');
@@ -2537,7 +2562,8 @@
     p = fresh(p);
     if (!p) return;
     if (OVERLAY && /^(0|10|30|50|100)$/.test(p.screenGlass)) {
-      window.Aurora.cfg.screenGlass = document.documentElement.dataset.screenGlass = p.screenGlass;
+      window.Aurora.cfg.screenGlass = p.screenGlass;
+      if (document.documentElement.dataset.screenGlass !== p.screenGlass) document.documentElement.dataset.screenGlass = p.screenGlass;
     }
     clearTimeout(hideGuard);
     parkDrawer = false;
@@ -2573,8 +2599,7 @@
         var back = ccFrom; dismissDrawer(p._t); if (back) launch(back);
       }
       else if (OVERLAY) {
-        closeOverlays(true); openCC(p._t); ccFrom = p.returnTo || '';
-        if (relaunch) afterDrawer(function () { if (S.cc) window.Aurora.readSettings(); });
+        closeOverlays(true); openCC(p._t, relaunch); ccFrom = p.returnTo || '';
       }
       else {
         // In Aurora: over whatever is on screen (the TV submenu, a playing title, settings), which stays below it.
@@ -2663,6 +2688,7 @@
     tick();
     if (OVERLAY) revealDrawer();
     if (S.cc && !drawerMoving) refreshPicture();
+    else if (S.cc && !pictureRead) schedulePicture();
     if (OVERLAY) return;
     prepareIdleDrawer();
     // The HDMI dots on Home are read at once when Aurora comes back (the TV answers in about 20 ms), not after the

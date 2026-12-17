@@ -1,5 +1,13 @@
 # Architecture
 
+## 2.6.7
+
+**Quick Settings.** The overlay requests `/drawer` as it opens. The response includes settings, cached connection controls, known connected Wi-Fi status, optional panel history and a ready picture result for that launch only. Missing data uses the independent routes. Tile painters wait for the drawer. Home keeps its previous timing. The overlay decodes the capture asynchronously and uses a 160 × 90 canvas with a 2 px blur and scaled overscan. Home still uses 320 × 180.
+
+**Crash protection.** The C4 owner opted in through `wifi-direct-guard.json` in Aurora's device data directory with `{"enabled":true}`. The file is outside the install payload. In `tv/connectivity.js`, the guard requires the matching MediaTek module, an applied Miracast-off policy, an idle p2p0 and no active peer group. It records the control socket identity in the runtime directory before pausing discovery. On Miracast enable it restores the change it owns before starting services. A different socket invalidates ownership. The [supplicant control interface](https://android.googlesource.com/platform/external/wpa_supplicant_8/%2B/8183656c/wpa_supplicant/ctrl_iface.c#7163) uses a runtime flag for this operation. On this C4 the interface configuration read stayed at zero after a successful pause. The guard uses its ownership record for restoration.
+
+The memory guard reads available RAM and free swap together every two seconds, or every 500 ms when the browser is in front or available memory drops below 300 MiB. It stops cleanup after pressure subsides and checks foreground changes between closes. A missing reading cannot trigger the browser fallback. The fault reporter retains the panic line and adds a fixed description for recognized stacks without copying raw stack data into the report.
+
 ## 2.6.6
 
 **Overlay lifecycle.** HDMI can remain the reported foreground while com.aurora.cc is visible. In `tv/aurorad.js`, overlay lifecycle events and the current launch's glass request identify an open surface. Background and stop events invalidate its stamp and opening picture. A repeated press during capture cancels the pending launch. A different button takes over the same capture. Quick Settings starts picture reads alongside the capture and permits one matching GET within 1.4 s. Picture writes invalidate that result. The overlay receives Screen glass with the launch, releases its blob on hide and uses a non-cacheable image response. Ordinary picker dismissal and drawer dismissal share the same hide and close fallback in `app/main.js`.

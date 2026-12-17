@@ -110,18 +110,17 @@ let launcherEvents = 0, lowMemoryLoggedAt = -Infinity;
 function uptimeS() {
   try { return Math.round(parseFloat(fs.readFileSync('/proc/uptime', 'utf8'))); } catch (_) { return -1; }
 }
-function memAvailableMB() {
-  try {
-    const m = /MemAvailable:\s+(\d+)/.exec(fs.readFileSync('/proc/meminfo', 'utf8'));
-    return m ? Math.round(+m[1] / 1024) : -1;
-  } catch (e) { return -1; }
+function memorySample() {
+  let text = '';
+  try { text = fs.readFileSync('/proc/meminfo', 'utf8'); } catch (_) {}
+  const value = match => match ? Math.round(+match[1] / 1024) : -1;
+  const mb = value(/MemAvailable:\s+(\d+)/.exec(text)), swap = value(/SwapFree:\s+(\d+)/.exec(text));
+  const short = mb >= 0 && (mb < 150 || (mb < 250 && swap >= 0 && swap < 64));
+  const critical = mb >= 0 && (mb < 90 || (mb < 180 && swap >= 0 && swap < 32));
+  return { mb, swap, short, critical };
 }
-function swapFreeMB() {
-  try {
-    const m = /SwapFree:\s+(\d+)/.exec(fs.readFileSync('/proc/meminfo', 'utf8'));
-    return m ? Math.round(+m[1] / 1024) : -1;
-  } catch (e) { return -1; }
-}
+function memAvailableMB() { return memorySample().mb; }
+function swapFreeMB() { return memorySample().swap; }
 /* The crash of 2026-12-09 at 07:41 (TV clock; /var/spool/klog-formatter/previous_fault_kernel_logs.tar.gz): two minutes
    after the TV tab had been switched to "Browser", the LG browser on watched.cx held about 950 MB (two chrome processes,
    417 MB of it graphics memory), swap was full, and this kernel has vm.panic_on_oom=1: running out of memory restarts the
@@ -135,7 +134,7 @@ function swapFreeMB() {
    - last resort, only for the browser in front: when memory is about to run out (under 90 MB available, or under 180 MB
      with under 32 MB of swap left) the browser is closed and Aurora opens with a note. Without that the kernel would
      restart the TV a moment later anyway. No other app in front is ever closed.
-   Memory is read every 2 s (/proc/meminfo); each step is logged. */
+   A single /proc/meminfo sample every 2 s, or 0.5 s under pressure or in the browser. */
 const BROWSER = 'com.webos.app.browser';
 const TV_PLAYER = 'com.aurora.tvplayer';
 const HEAVY_BACKGROUND = [BROWSER, 'com.aurora.pcplayer', 'netflix', 'amazon', 'com.disney.disneyplus-prod',
@@ -227,11 +226,8 @@ function siteTripForeground(previous, current) {
   // the viewer is back (in Aurora or another app): the page and its video go, with their memory
   setTimeout(() => { if (actualForeground !== BROWSER) closeApp(BROWSER, 'back from watched.cx').catch(() => {}); }, 3000);
 }
-async function memoryGuard() {
-  const mb = memAvailableMB(), swap = swapFreeMB();
-  if (mb < 0) return;
-  const short = mb < 150 || (mb < 250 && swap >= 0 && swap < 64);
-  const critical = mb < 90 || (mb < 180 && swap >= 0 && swap < 32);
+async function memoryGuard(sample) {
+  const { mb, swap, short, critical } = sample;
   if (short && performance.now() - lowMemoryLoggedAt >= 600000) {
     lowMemoryLoggedAt = performance.now();
     log('memory low:', mb + ' MB available,', swap + ' MB swap free, in front:', actualForeground || '?');
@@ -239,29 +235,40 @@ async function memoryGuard() {
   if (!short || (!critical && performance.now() - memoryGuardAt < 20000)) return;
   memoryGuardAt = performance.now();
   const running = await runningApps();
+  if (!running.length || !memorySample().short) return;
   const front = actualForeground || await readForeground();
-  if (overlayIdle && running.includes(CC_APP) && front !== CC_APP && fwApp !== CC_APP) {
+  if (!front) return;
+  // A menu or video may have come forward during the previous asynchronous close.
+  if (overlayIdle && !overlayVisible && running.includes(CC_APP) && actualForeground !== CC_APP && fwApp !== CC_APP) {
     await closeApp(CC_APP, 'release hidden drawer under memory pressure');
-    if (memAvailableMB() >= 250 && swapFreeMB() >= 64) return;
+    if (!memorySample().short) return;
   }
   for (const id of HEAVY_BACKGROUND) {
-    if (!running.includes(id) || id === front || id === fgApp) continue;
+    if (!running.includes(id) || id === front || id === actualForeground || id === fgApp) continue;
+    if (!actualForeground) return;
     await closeApp(id, 'memory short: ' + mb + ' MB available, ' + swap + ' MB swap free');
-    if (memAvailableMB() >= 250 && swapFreeMB() >= 64) return;
+    if (!memorySample().short) return;
   }
-  if (critical && front === BROWSER && running.includes(BROWSER)) {
-    const now = memAvailableMB(), left = swapFreeMB();
-    if (now >= 90 && !(now < 180 && left >= 0 && left < 32)) return;
-    siteTrip = null;
-    await closeApp(BROWSER, 'the TV was about to run out of memory: ' + now + ' MB available, ' + left + ' MB swap free');
+  if (front !== BROWSER || !running.includes(BROWSER) || !memorySample().critical) return;
+  if (await readForeground() !== BROWSER) return;
+  const now = memorySample();
+  if (!now.critical) return;
+  siteTrip = null;
+  const closed = await closeApp(BROWSER, 'the TV was about to run out of memory: ' + now.mb +
+    ' MB available, ' + now.swap + ' MB swap free');
+  if (closed && (!actualForeground || actualForeground === BROWSER))
     await launch(launcherId(), { home: true, memoryNote: true });
-  }
 }
-setInterval(() => {
-  if (memoryBusy) return;
+function checkMemory() {
+  const sample = memorySample();
+  // Sample faster near the cliff or in the browser. Never overlap cleanup passes.
+  const watch = actualForeground === BROWSER || (sample.mb >= 0 && sample.mb < 300);
+  setTimeout(checkMemory, watch ? 500 : 2000).unref();
+  if (memoryBusy || !sample.short) return;
   memoryBusy = true;
-  memoryGuard().catch(e => log('memory guard:', e.message)).finally(() => { memoryBusy = false; });
-}, 2000);
+  memoryGuard(sample).catch(e => log('memory guard:', e.message)).finally(() => { memoryBusy = false; });
+}
+setTimeout(checkMemory, 2000).unref();
 const pixelCleaning = require('./pixel-cleaning')({ base: BASE, luna, log });
 
 /* ------------------------------------------------------------------ luna */
@@ -1743,6 +1750,10 @@ try {
 } catch (e) { log('privacy module failed to start:', e && e.message); }
 const connections = require('./connectivity')({
   base: BASE, log,
+  p2p: args => new Promise(resolve => {
+    cp.execFile('/usr/sbin/wpa_cli', ['-i', 'p2p0', ...args], { timeout: 1500 },
+      (err, stdout) => resolve(err ? null : stdout.trim()));
+  }),
   optional: (services?.catalog || []).map(item => item.unit).filter(Boolean),
   run: args => new Promise(resolve => {
     const command = args[0], timeout = command === 'daemon-reload' ? 12000 : 4500;
@@ -1880,10 +1891,12 @@ const COMMANDS = {
     if (screenGlassOn() && !overlayVisible && fgApp !== CC_APP && actualForeground !== CC_APP) {
       // Overlap picture service reads with capture. Only the opening request can use this result, once.
       snapshot = { at: performance.now(), result: getPicture().catch(() => null) };
+      snapshot.result.then(value => { snapshot.ready = value; });
       if (!await prepareGlass('control-center')) return { returnValue: true };
     }
     const opening = launch(CC_APP, { controlCenter: true });
-    openingPicture = snapshot && { ...snapshot, stamp: overlayStamp };
+    if (snapshot) snapshot.stamp = overlayStamp;
+    openingPicture = snapshot;
     const r = await opening;
     if (r.returnValue !== false) return r;
     log('control center overlay did not open:', r.errorText, '- using the launcher');
@@ -2009,6 +2022,14 @@ function sendFile(res, file) {
   });
 }
 
+function connectionStatus(w, radio) {
+  const wifi = w && w.wifi ? { on: w.wifi.state === 'connected', ssid: (w.wifi.ssid || '') } : { on: false, ssid: '' };
+  wifi.enabled = wifi.on || !(radio && radio.returnValue !== false && radio.status === 'serviceDisabled');
+  const wired = !!(w && w.wired && w.wired.state === 'connected');
+  return { wifi, wired, screensaverSeconds: idleSecs(), sleep: sleepInfo(),
+    weather: validWeather(settings.weather) || cfg.weather };
+}
+
 const server = http.createServer(async function (req, res) {
   // The stream relay answers the player page's media requests (a website origin, with its own per-start token).
   if (streamRelay && String(req.url).startsWith('/relay/')) {
@@ -2128,16 +2149,24 @@ const server = http.createServer(async function (req, res) {
       }
       return send(res, 200, picture);
     }
+    if (u.pathname === '/drawer' && req.method === 'GET') {
+      // Send only data already available. Slow or unavailable services use their independent routes.
+      const stamp = Number(u.searchParams.get('open'));
+      const data = { settings: settingsResponse(), features: connections.cachedStatus() };
+      if (lastConn?.wifi?.state === 'connected') data.status = connectionStatus(lastConn);
+      if (u.searchParams.has('pixel')) data.pixel = pixelCleaning.status();
+      if (openingPicture?.ready && openingPicture.stamp === stamp && performance.now() - openingPicture.at < 1400) {
+        data.picture = openingPicture.ready;
+        openingPicture = null;
+      }
+      return send(res, 200, data);
+    }
     if (u.pathname === '/status') {
       // 2.6.5: the connection from the running subscription, and the radio only when Wi-Fi is not connected: opening
       // Quick Settings starts no luna-send processes for this in the usual case.
       const w = lastConn || await luna('luna://com.webos.service.connectionmanager/getStatus', {}, 3000);
       const radio = w && w.wifi && w.wifi.state === 'connected' ? null : await luna('luna://com.webos.service.wifi/getstatus', {}, 3000);
-      const wifi = w && w.wifi ? { on: w.wifi.state === 'connected', ssid: (w.wifi.ssid || '') } : { on: false, ssid: '' };
-      wifi.enabled = wifi.on || !(radio && radio.returnValue !== false && radio.status === 'serviceDisabled');
-      const wired = !!(w && w.wired && w.wired.state === 'connected');
-      return send(res, 200, { wifi: wifi, wired: wired, screensaverSeconds: idleSecs(), sleep: sleepInfo(),
-        weather: validWeather(settings.weather) || cfg.weather });
+      return send(res, 200, connectionStatus(w, radio));
     }
     if (u.pathname === '/pixel-cleaning') {
       if (req.method === 'GET') return send(res, 200, pixelCleaning.status());

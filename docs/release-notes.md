@@ -1,3 +1,11 @@
+# Aurora 2.6.7
+
+Quick Settings reads available tile data together while the overlay opens. Screen glass uses one quarter as many canvas pixels for the same nominal blur radius. The memory guard responds faster under pressure and rechecks the foreground app during cleanup.
+
+On the opted-in C4, Aurora pauses idle Wi-Fi Direct discovery while Miracast is off. Enabling Miracast restores discovery. This addresses a recurring activity seen in the last kernel fault. Ordinary Wi-Fi remains available.
+
+See the [C4 crash investigation and frame measurements](verification/2.6.7.md).
+
 # Aurora 2.6.6
 
 **Quick Settings and inputs.** Closing either menu over HDMI skips the screen capture. Dismissing the picker now keeps its window ready for the next press. Two presses during a capture cancel each other. In Launcher settings → Appearance → Screen glass, choose Off, 10%, 30%, 50% or 100%. The original picker look is 30%.

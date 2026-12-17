@@ -4,6 +4,13 @@ Status: ✅ done and verified on the TV · 🟡 done in code, not deployed or no
 
 ## Open tasks — consolidated 2026-12-07 (updated 2026-12-12; new items 2026-12-12 and 2026-12-11)
 
+### December 17 (2.6.7)
+
+- ✅ Installed 2.6.7 on the C4. All 158 automated checks passed. The installed launcher, overlay and backend changes matched the staged files.
+- 🟡 [Crash reports and follow-up](docs/verification/2.6.7.md). The owner approved pausing idle Wi-Fi Direct discovery with Miracast off. The recurring channel messages stopped, ordinary Wi-Fi stayed connected and the fault archive has not changed. Automatic restoration passed tests. A live Miracast session and long-term recurrence are unverified.
+- ✅ Faster memory-pressure checks, foreground protection and fault summaries that distinguish post-restart state from the original panic.
+- 🟡 Quick Settings batches reads, overlaps them with opening and reduces glass processing. Measurements of intermediate builds are recorded. Playback takes priority. Leave on-screen testing paused until separately authorized. A matched final comparison needs stable, nonblack HDMI content.
+
 ### December 17 (2.6.6)
 
 - ✅ Updated from GitHub 2.6.5, installed 2.6.6 on the C4 and checked the five version records. Configured and used the read-only Astra 6.3 critic at extra-high effort.

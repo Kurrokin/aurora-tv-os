@@ -32,6 +32,22 @@ function clean(text) {
     .replace(/"[^"\n:,{}\[\]]*\s[^"\n:,{}\[\]]*"/g, '"<text>"');
 }
 
+// Include only a fixed description of the relevant stack. Never publish the raw
+// kernel stack, register contents, nearby network names or peer identifiers.
+function describeFault(text) {
+  const lines = text.split('\n');
+  const panic = lines.filter(line => /Kernel panic/.test(line)).pop() || '';
+  const selected = lines.filter(line => /Kernel panic|Out of memory|oom-killer|Free swap|OOM notifier|Unable to handle|BUG:|watchdog/.test(line));
+  const description = [];
+  if (/Out of memory/i.test(panic)) description.push('System memory exhausted before restart.');
+  if (/alignment exception/i.test(panic) && text.includes('cfg80211_remain_on_channel_expired') &&
+      /p2pDevFsmRunEventTimeout.*\[wlan_mt7668_usb\]/.test(text)) {
+    description.push('Wi-Fi Direct channel expiry on the wlan_mt7668_usb driver stack.');
+  }
+  // A long OOM process list previously crowded the actual panic out of the report.
+  return description.concat(selected.slice(-40)).join('\n').trim();
+}
+
 module.exports = function reports({ base, log, version, foreground, memory, run = defaultRun, request = defaultRequest }) {
   const dir = path.join(base, 'reports');
   const tokenFile = path.join(base, 'github-report-token');
@@ -53,8 +69,8 @@ module.exports = function reports({ base, log, version, foreground, memory, run 
   }
   async function faultSummary() {
     if (!fs.existsSync(FAULT_LOG)) return '';
-    const out = await run('sh', ['-c', 'tar -xzOf "' + FAULT_LOG + '" 2>/dev/null | grep -E "Kernel panic|Out of memory|oom-killer|Free swap|OOM notifier|Unable to handle|BUG:|watchdog" | head -40']);
-    return out.trim();
+    const out = await run('sh', ['-c', 'tar -xzOf "' + FAULT_LOG + '" 2>/dev/null | grep -E "Kernel panic|Out of memory|oom-killer|Free swap|OOM notifier|Unable to handle|BUG:|watchdog|cfg80211_remain_on_channel_expired|p2pDevFsmRunEventTimeout" | tail -100']);
+    return describeFault(out);
   }
   async function build(kind, note) {
     const mem = memory();
@@ -63,6 +79,7 @@ module.exports = function reports({ base, log, version, foreground, memory, run 
       '**TV uptime:** ' + Math.round(require('os').uptime() / 60) + ' min', '**In front:** ' + (foreground() || '?'),
       '**Memory:** ' + mem.available + ' MB available, ' + mem.swapFree + ' MB swap free'
     ];
+    if (kind === 'kernel-fault') lines.push('', 'The app, uptime and free memory above were read after the restart.');
     if (note) lines.push('', '**From the owner:** ' + clean(note).slice(0, 500));
     const fault = kind === 'kernel-fault' || fs.existsSync(FAULT_LOG) ? await faultSummary() : '';
     if (fault) {
@@ -105,9 +122,11 @@ module.exports = function reports({ base, log, version, foreground, memory, run 
     if (!fs.existsSync(FAULT_LOG)) return null;
     const mtime = fs.statSync(FAULT_LOG).mtimeMs, state = readState();
     if (state.fault && state.fault >= mtime) return null;
-    state.fault = mtime; writeState(state);
     log('kernel fault log from', new Date(mtime).toISOString(), 'found: making a report');
-    return send({ kind: 'kernel-fault' });
+    const result = await send({ kind: 'kernel-fault' });
+    // Mark an archive handled only after its report was sent or safely kept.
+    writeState({ ...readState(), fault: mtime });
+    return result;
   }
   return { status, send, checkFault, build };
 };
@@ -135,3 +154,4 @@ function defaultRequest(token, issue) {
   });
 }
 module.exports.clean = clean;
+module.exports.describeFault = describeFault;
