@@ -22,7 +22,7 @@
   /* ------------------------------------------------------------ settings */
   var DEFAULTS = { theme: 'glass', intro: false, notifications: true, dnd: false, profiles: null, activeProfile: 'p1', fwSpeed: 'slow',
     profilesOff: false, pcAppearance: 'native', tvTab: 'integrated', animeTab: 'integrated',
-    overallTheme: 'aurora', inputPickerTheme: 'overall', inputPickerSize: 'medium', settingsDesign: 'split' };
+    overallTheme: 'aurora', inputPickerTheme: 'overall', inputPickerSize: 'medium', settingsDesign: 'split', glassClear: '10' };
   // Profiles off: no profile circle next to the clock, no profile button in the control center
   function applyProfiles() { document.body.classList.toggle('noProfiles', !!cfg.profilesOff); }
   var cfg = Object.assign({}, DEFAULTS, A.load('settings', {}));
@@ -46,10 +46,13 @@
   var GLASS_TINTS = { none: 'None', classic: 'Classic', blue: 'Blue', purple: 'Purple', pink: 'Pink', red: 'Red', orange: 'Orange', gold: 'Gold',
     green: 'Green', teal: 'Teal' };
   var TINT_STRENGTHS = { light: 'Light', medium: 'Medium', strong: 'Strong' };
+  // Glass transparency (2.6.5): how much of the glass surfaces' tint is taken away (themes.css --glass-keep).
+  var GLASS_CLEAR = { '0': 'Off', '10': '10%', '30': '30%', '50': '50%', '100': '100%' };
   function applyTint() {
     document.body.dataset.glassTint = GLASS_TINTS[cfg.glassTint] ? cfg.glassTint : 'none';
     document.body.dataset.glassStrength = TINT_STRENGTHS[cfg.glassTintStrength] ? cfg.glassTintStrength : 'medium';
     document.body.dataset.hdmiStyle = cfg.hdmiStyle === 'glass' ? 'glass' : 'dark';
+    document.documentElement.dataset.glassClear = GLASS_CLEAR[cfg.glassClear] ? cfg.glassClear : '10';
     if (A.placeGlass) A.placeGlass();
   }
   function overallBase() {
@@ -283,21 +286,73 @@
     return r;
   }
 
+  /* Wi-Fi (2.6.4: a switch across from the title turns Wi-Fi on and off; once on, the TV joins its saved network). */
   hooks.wifi = function () {
-    var p = listPanel('Wi-Fi'), L;
+    var p = listPanel('Wi-Fi', 'wifiPanel'), L, enabled = null, busy = false, scanId = 0, poll = 0;
+    var head = el('div', 'panelHead');
+    p.box.insertBefore(head, p.box.firstChild);
+    head.appendChild(p.box.querySelector('h3'));
+    var sw = button('wifiSwitch', undefined, function () { toggle(); });
+    sw.setAttribute('role', 'switch');
+    sw.setAttribute('aria-label', 'Wi-Fi');
+    sw.appendChild(el('span', 'knob'));
+    head.appendChild(sw);
     var openSettings = row('Wi-Fi settings', '›', function () { A.closeCC(); A.closeLayers(); A.launchFirst(['com.palm.app.settings'], 'Settings'); });
     p.list.appendChild(openSettings);
-    var note = el('p', 'help', 'Looking for networks…'); p.box.appendChild(note);
-    L = A.pushLayer({ el: p.box });
-    Promise.all([A.api('/wifi'), A.api('/status')]).then(function (r) {
-      var current = (r[1].wifi || {}).ssid;
-      (r[0].networks || []).forEach(function (n) {
-        p.list.insertBefore(row(n.ssid, n.ssid === current ? 'Connected ✓' : n.secure ? 'Secured' : 'Open',
-          function () { openSettings.run(); }), openSettings);
+    var note = el('p', 'help', ''); p.box.appendChild(note);
+    function paint() {
+      sw.classList.toggle('on', enabled === true);
+      sw.classList.toggle('busy', busy || enabled === null);   // until the state is known, or while it switches
+      sw.setAttribute('aria-checked', enabled ? 'true' : 'false');
+    }
+    function clearNetworks() { while (p.list.firstElementChild !== openSettings) p.list.removeChild(p.list.firstElementChild); }
+    function scan() {
+      var id = ++scanId;
+      clearNetworks();
+      note.textContent = 'Looking for networks…';
+      Promise.all([A.api('/wifi'), A.api('/status')]).then(function (r) {
+        if (id !== scanId || !enabled || !L.el.isConnected) return;
+        var current = (r[1].wifi || {}).ssid;
+        (r[0].networks || []).forEach(function (n) {
+          p.list.insertBefore(row(n.ssid, n.ssid === current ? 'Connected ✓' : n.secure ? 'Secured' : 'Open',
+            function () { openSettings.run(); }), openSettings);
+        });
+        note.textContent = r[0].networks && r[0].networks.length ? 'To connect, open Wi-Fi settings' : 'No network list from the TV';
+        if (S.focus === openSettings) A.setFocus(p.list.firstElementChild);
+      }).catch(function () { if (id === scanId) note.textContent = 'The network list needs the Aurora backend'; });
+    }
+    // s: the TV's Wi-Fi as aurorad reads it. switching: a switch started earlier (this panel was closed) is still running.
+    function show(s) {
+      clearTimeout(poll);
+      enabled = !!s.enabled; busy = !!s.switching; paint();
+      if (!L.el.isConnected) return;
+      if (busy) {
+        scanId++; clearNetworks(); note.textContent = 'Switching Wi-Fi…';
+        poll = setTimeout(function () { if (L.el.isConnected) A.api('/wifi/state').then(show, failed); }, 1500);
+      } else if (enabled) scan();
+      else { scanId++; clearNetworks(); note.textContent = 'Wi-Fi is off'; }
+    }
+    function failed() { busy = false; paint(); if (L.el.isConnected) note.textContent = 'Wi-Fi needs the Aurora backend'; }
+    function toggle() {
+      if (busy || enabled === null) return;
+      var want = !enabled;
+      busy = true; enabled = want; scanId++; clearNetworks(); paint();
+      note.textContent = want ? 'Turning Wi-Fi on…' : 'Turning Wi-Fi off…';
+      // Turning on can take half a minute (the radio, then joining the saved network).
+      A.api('/wifi/power', { on: want, localKey: window.auroraLocalKey }, 100000).then(function (s) {
+        show(s);
+        if (!!s.enabled !== want) A.toast(want ? 'Wi-Fi did not turn on' : 'Wi-Fi did not turn off');
+        else if (want) A.toast(s.connected ? 'Wi-Fi on · connected to ' + s.ssid : 'Wi-Fi on · not connected yet');
+        A.refreshStatus();
+      }).catch(function () {
+        A.toast('Wi-Fi could not be switched');
+        A.api('/wifi/state').then(show, failed);     // busy stays until the TV's real state is known
       });
-      note.textContent = r[0].networks && r[0].networks.length ? 'To connect, open Wi-Fi settings' : 'No network list from the TV';
-      if (S.focus === openSettings && L.el.isConnected) A.setFocus(p.list.firstElementChild);
-    }).catch(function () { note.textContent = 'The network list needs the Aurora backend'; });
+    }
+    paint();
+    // Focus starts on the list (Up reaches the switch): one stray OK must not cut the TV's only connection.
+    L = A.pushLayer({ el: p.box, first: '.row' });
+    A.api('/wifi/state').then(show).catch(failed);
   };
 
   /* Picture mode (2.5.4): your presets for the picture on screen; "Show all presets" lists every preset, also those for
@@ -594,7 +649,8 @@
     }
     draw();
     L = A.pushLayer({
-      el: p.box, inputPicker: !manage, onClose: function () {
+      // Over HDMI the picker is on the first frame the window shows (2.6.5), as Quick Settings is; in Aurora it slides.
+      el: p.box, inputPicker: !manage, instant: !!A.overlay, onClose: function () {
         clearTimeout(refreshTimer); if (after) after();
       },
       onBack: !manage && A.overlay && !S.cc && !A.topLayer() ? function () {
@@ -945,7 +1001,7 @@
       done();
     }).catch(function () { A.toast('Could not restore Default'); });
   }
-  A.settingsTools = { DEFAULTS, THEMES, GLASS_TINTS, TINT_STRENGTHS, save, applyTheme, applyTint, setTheme, overallBase,
+  A.settingsTools = { DEFAULTS, THEMES, GLASS_TINTS, TINT_STRENGTHS, GLASS_CLEAR, save, applyTheme, applyTint, setTheme, overallBase,
     chooseRudy, rememberInProfile, setGlassSettings, setDnd, applyProfiles, activeProfile, profilePanel,
     visibleCcGrid, visibleCcButtons, saveCcVisibility, applyCc, inputMenu, hiddenAppsPanel, restartTv,
     ssLabel, ssSeconds, ssTimePanel, pausedLabel, pausedSeconds, pausedTimePanel,
@@ -1023,7 +1079,7 @@
     A.store('settings', cfg);
     A.applyDrawerSettings(function () {
       if (changed.theme || changed.overallTheme || changed.rudyBase || changed.glassTvSettings ||
-          changed.hdmiStyle || changed.glassTint || changed.glassTintStrength) applyTheme(cfg.theme);
+          changed.hdmiStyle || changed.glassTint || changed.glassTintStrength || changed.glassClear) applyTheme(cfg.theme);
       if (changed.profiles || changed.activeProfile) paintAvatars();
       if (changed.profilesOff) { applyProfiles(); A.invalidateDrawer(); }
       if (changed.dnd || changed.glassTvSettings) paintDnd();

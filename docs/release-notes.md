@@ -1,3 +1,31 @@
+# Aurora 2.6.5
+
+**Anime: a title page like the TV menu's.** Anime titles open on the same kind of page as TV titles: the series' backdrop and logo, facts (type, status, first aired, episodes, genres, studio, audio), your rating and Mark as watched, episode cards with each episode's picture, and related titles. Episode pictures come from Kitsu and AniList and appear as they load (One Piece: 53 of the first 60). Hold OK on an episode to rate it. TV menu → Anime → Settings → Episode layout: **Title page** (now the default), **Thumbnails** (the classic page with episode pictures), Classic, List or Grid.
+
+**Moving between titles glides.** In both menus the arrow keys move the page or shelf to the next title with a short eased glide (about a fifth of a second) instead of a jump; a held arrow keeps one continuous motion. The poster in focus lifts slightly.
+
+**Wheel.** The Magic Remote wheel scrolls the anime menu (and the TV menu) up and down also with the pointer over a shelf; shelves move sideways with a sideways wheel.
+
+**Aurora TV Player after an aurorad restart.** A stream playing through the relay moves to the restarted relay instead of losing it.
+
+**Player bar (TV and Anime).** The time sits at the far left, previous / play / next in the middle of the screen, and sound, server and settings at the right.
+
+**Green on the player.** A short press that hides the player's controls keeps them hidden: the small twitch of the Magic Remote's pointer when the button is pressed no longer brings them straight back. They return when the pointer really moves, or with any key.
+
+**Glass transparency (Launcher settings → Appearance).** Off, 10% (the default), 30%, 50% or 100%: how much of the glass surfaces' tint is taken away, so more of the frosted wallpaper shows through the dock, tabs, Quick Settings, panels and settings. Off is the look before 2.6.5. Over HDMI (where nothing frosted lies behind) at least 60% of the tint stays, for contrast.
+
+**Faster and smoother on the TV.** Quick Settings over HDMI now draws at 51–58 fps in its first second (was 25–33) and shows its last values on the first frame; the input picker appears at once over HDMI at 56 fps (was 8 fps after a 650 ms wait); in the launcher Quick Settings slides and fades in 0.24 s. aurorad uses less memory (37 MB instead of 52 MB) with two glibc memory pools, and the catalogs save their title index at most every 3 s, drop blurs that had nothing to blur and scroll their pages and shelves as GPU layers. Measurements: [verification/2.6.5.md](verification/2.6.5.md).
+
+**Launcher settings (Sidebar).** ▲ ▼ stay in their column, ▶ enters the first setting of a category, Power has its own pane, the wheel moves the focus, switches slide, the type is larger, the focused row's shadow is no longer cut and the pane fades on a category change.
+
+# Aurora 2.6.4
+
+**Wi-Fi switch in Quick Settings.** Quick Settings → Wi-Fi now has a switch across from the title that turns Wi-Fi on and off. On, the TV rejoins its saved network by itself (about 2 s on the C4); if it has not after 15 s, Aurora asks it to join the network it was on. Focus opens on the network list (Up reaches the switch), so one stray OK cannot cut the TV's only connection. The tile says **Wi-Fi off** while it is off.
+
+**Anime player: Server 1, Server 2.** The provider's HD-1 / HD-2 are shown as Server 1 / Server 2 in the control bar, player settings and messages.
+
+**No −10 / +10 / +30 buttons.** Both players' control bars lost the jump buttons. Left and right on the timeline and the remote's rewind / forward keys still jump.
+
 # Aurora 2.6.3
 
 **TV episodes no longer jump to the next one on their own.** The cause, found on the C4: when you jump forward, the video server answers with only a few megabytes, and the TV took that for the end of the episode; watched.cx then opened the next one. Aurora now streams these videos through a small relay on the TV that keeps asking the server for the rest, so jumps keep playing; a guard in Aurora TV Player catches anything that still looks like a false end. See [the checks](verification/2.6.3.md).

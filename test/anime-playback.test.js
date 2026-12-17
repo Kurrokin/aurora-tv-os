@@ -59,8 +59,8 @@ test('one TV toolbar has one timeline and one settings control',()=>{
   const toolbar=run("watch.a={title:{english:'Series'}};watch.n=1;controls()");
   assert.equal(toolbar.match(/data-action="timeline"/g).length,1);
   assert.equal(toolbar.match(/data-action="playerSettings"/g).length,1);
-  const skips=Array.from(toolbar.matchAll(/data-action="(rewind|forward|skipAhead)"[^>]*>([^<]+)</g),m=>[m[1],m[2]]);
-  assert.deepEqual(skips,[['rewind','−10s'],['forward','+10s'],['skipAhead','+30s']]);
+  // 2.6.4: no −10 s / +10 s / +30 s buttons (the remote's left and right on the timeline and its rewind / forward keys stay).
+  assert.doesNotMatch(toolbar,/data-action="(rewind|forward|skipAhead)"|−10s|\+10s|\+30s/);
   assert.doesNotMatch(toolbar,/quality|captions|\+85s|playerBrowser|provider|returnTV|screenshot|picture.in.picture|fullscreen/i);
 });
 test('provider settings open without a second dialog or browser control',()=>{
@@ -72,7 +72,7 @@ test('provider settings open without a second dialog or browser control',()=>{
   assert.equal(run('typeof enterSettings'),'function');
 });
 
-test('only the forward skip button changes the timeline by 30 seconds',()=>{
+test('the remote\'s forward key jumps 30 seconds and the timeline arrows 10',()=>{
   const {run,commands}=harness();
   run("action('skipAhead');action('forward');action('rewind')");
   assert.deepEqual(commands.map(x=>x[1]),[80,90,80]);
@@ -80,14 +80,16 @@ test('only the forward skip button changes the timeline by 30 seconds',()=>{
 test('server selector returns whenever an alternate exists, including after upgrades',()=>{
   const {run}=harness();
   run("watch.a={title:{english:'Test'}};watch.lang='sub';watch.source={name:'HD-1'};cfg.bar='Hide both'");
-  assert.match(run('watch.alternate=true;controls()'),/data-action="server".*HD-1/);
+  assert.match(run('watch.alternate=true;controls()'),/data-action="server"[^>]*>Server 1</);
   assert.doesNotMatch(run('controls()'),/playerLang|playerBrowser/);
   assert.doesNotMatch(run('watch.alternate=false;controls()'),/data-action="server"/);
 });
 test('episode layouts share audio preference, availability fallback and four-digit numbers',()=>{
   const {run}=harness();
-  assert.equal(run('cfg.episodeLayout'),'Classic');
-  assert.equal(run('choices.episodeLayout.join()'),'Classic,List,Grid');
+  // 2.6.5: the title page (with episode stills) is the layout, and Thumbnails adds stills to the classic page.
+  assert.equal(run('cfg.episodeLayout'),'Title page');
+  assert.equal(run('choices.episodeLayout.join()'),'Title page,Thumbnails,Classic,List,Grid');
+  assert.equal(run('chunkSize()'),60);
   run("const ep={n:1164,t:'A & B',s:true,d:true,play:true}");
   assert.match(run('episodeButton(ep)'),/<b>1164<\/b><span>A &amp; B<\/span><small>Dub<\/small>/);
   assert.match(run("cfg.lang='sub';episodeButton(ep)"),/<small>Sub<\/small>/);
@@ -175,4 +177,24 @@ test('held green toggles player settings exactly once per press',()=>{
   run("let fire,toggles=0;setTimeout=fn=>{fire=fn};clearTimeout=()=>{};player.querySelector=s=>s==='.controls'?{}:null;togglePlayerMenu=()=>toggles++");
   run("for(let i=0;i<2;i++){const e={keyCode:404,preventDefault(){}};remoteColor(e);remoteColor({...e,repeat:true});fire();releaseGreen(e)}");
   assert.equal(run('toggles'),2);
+});
+
+test('the anime title page lays out the series with stills, facts and ratings (2.6.5)',()=>{
+  const {run}=harness();
+  run("state={page:'Detail',ready:true,start:0,data:{anime:{anime_id:'show-1',title:{english:'Show & Co'},format:'TV',status:'Releasing',season_year:2024,genres:['Action','Drama'],"+
+    "average_score:84,dubbed:3,subbed:12,duration:24,description:'<b>Plot</b>',studios:[{name:'Studio A',is_main:true}],"+
+    "artworks:[{image_type:'background',source:'thetvdb',url:'https://art.example/bg.jpg'},{image_type:'clearart',source:'tmdb',url:'https://image.tmdb.org/t/p/w500/logo.png'}]},"+
+    "episodes:[{n:1,t:'First',s:true,d:true,play:true,date:'2024-01-05'},{n:2,t:'Second',s:true,play:true,filler:true}]}}");
+  run("stillCache.set('show-1',{1:'https://media.kitsu.app/episodes/thumbnails/1/original.jpg',2:''})");
+  const page=run('titleDetails()');
+  assert.match(page,/class="detail wdPage"/);
+  assert.match(page,/wdLogo[^>]*src="https:\/\/image\.tmdb\.org\/t\/p\/w500\/logo\.png"/);
+  assert.match(page,/<h1 class="wdTitle">Show &amp; Co<\/h1>/);
+  assert.match(page,/<dt>Studio<\/dt><dd>Studio A<\/dd>/);
+  assert.match(page,/data-action="episode:1"[^>]*>.*?media\.kitsu\.app/);
+  assert.match(page,/data-action="episode:2".*?wdNoStill">2<.*?Filler/);
+  assert.match(page,/Episode 1 · Jan 5, 2024 · Dub/);
+  assert.doesNotMatch(page,/<b>Plot<\/b>/);
+  run("rate=rate;ratings={};save=()=>{};notify=()=>{}");
+  assert.match(run("cfg.episodeLayout='Thumbnails';details()"),/class="list episodeThumbnails".*?epStill/);
 });

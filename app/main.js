@@ -389,11 +389,13 @@
     document.documentElement.style.removeProperty('--glass-img');
     document.body.classList.remove('bakedGlass');
   }
-  function bakeGlass(img) {
+  function bakeGlass(img, soft) {
     var request = ++glassBake;
     try {
       var c = document.createElement('canvas'); c.width = 320; c.height = 180;
-      var g = c.getContext('2d');
+      // soft (2.6.5, the picker over HDMI): a canvas in memory, so encoding it needs no hand-back from the GPU while
+      // the picker's first frames are drawn.
+      var g = c.getContext('2d', soft ? { willReadFrequently: true } : undefined);
       g.filter = 'blur(4px) saturate(1.35)';         // at 1/6 size: roughly a 24 px blur on screen, then smoothed by the upscale
       g.drawImage(img, -10, -10, 340, 200);          // overscan so the blurred edges are not see-through
       // Encode off the UI thread. Discard an old result if the background changed in the meantime.
@@ -418,7 +420,7 @@
     clearGlass();
     var img = new Image(), asked = Date.now();
     img.crossOrigin = 'anonymous';
-    img.onload = function () { afterDrawer(function () {
+    img.onload = function () { idleWork(function () { afterDrawer(function () {
       if (generation !== glassRequest || (!S.cc && !topLayer()) || Date.now() - asked > 4000) return;
       try {                                         // a black picture keeps the graphite glass
         var c = document.createElement('canvas'); c.width = 16; c.height = 9;
@@ -427,8 +429,8 @@
         for (var i = 0; i < d.length; i += 4) sum += d[i] + d[i + 1] + d[i + 2];
         if (sum / (d.length / 4) < 6) return;
       } catch (e) { return; }
-      bakeGlass(img);
-    }); };
+      bakeGlass(img, true);
+    }); }); };
     img.src = API + '/glass-shot.jpg?t=' + asked;
   }
   // Liquid Glass pop-ups that show the blurred wallpaper (themes.css, "one material everywhere").
@@ -1368,7 +1370,7 @@
 
   /* ------------------------------------------------------------ control center */
   var CC_HINTS = {
-    cinema: 'Dim the TV and get help picking something', wifi: 'Wi-Fi networks', dnd: 'Silence notifications',
+    cinema: 'Dim the TV and get help picking something', wifi: 'Wi-Fi on and off, networks', dnd: 'Silence notifications',
     bluetooth: 'Open the TV settings', sleep: 'Choose when the TV turns off', brightness: '◀ ▶ changes the brightness',
     wallpaper: 'Random wallpaper · hold for the gallery or to move', screenOff: 'Screen off', profile: 'Profiles',
     wallpaperCycle: 'OK to adjust the wallpaper',
@@ -1441,10 +1443,23 @@
     run();
     if (ccOnTop() && S.mode === 'nav') setFocus(firstDrawerControl());
   }
+  /* The drawer's last values (2.6.5, Layoutc): painted back before its first open in a fresh page, so the first frame
+     shows what Quick Settings will show instead of placeholders that change during the TV's slow first second. */
+  var CC_TEXT = ['ccPictureMode', 'ccNet', 'ccSleep', 'ccDashboardState', 'ccPixelActivated', 'ccPixelFinished', 'ccTemp', 'ccBrightVal'];
+  function saveCcText() {
+    var o = {}; CC_TEXT.forEach(function (id) { var n = $(id); if (n) o[id] = n.textContent; }); store('ccText', o);
+  }
+  function restoreCcText() {
+    var o = load('ccText', null); if (!o) return;
+    CC_TEXT.forEach(function (id) { var n = $(id); if (n && typeof o[id] === 'string' && o[id]) setText(n, o[id]); });
+    var b = parseInt(($('ccBrightVal') || {}).textContent, 10);
+    if (!isNaN(b) && $('ccBrightFill')) $('ccBrightFill').style.transform = 'scaleX(' + b / 100 + ')';
+  }
   function finishDrawer() {
     if (!drawerMoving || drawerWaiting) return;
     clearTimeout(drawerTimer);
     drawerMoving = false;
+    if (!S.cc) saveCcText();
     syncCcStack();
     var writes = drawerWrites; drawerWrites = [];
     // Never let a late status update strand a transparent window over the app underneath.
@@ -1476,7 +1491,7 @@
     drawer.classList.toggle('hidden', !open);
     // webOS may suspend the window or skip the transition on a very quick second press.
     if (document.hidden || (instant && !open) || reducedMotion()) finishDrawer();
-    else drawerTimer = setTimeout(finishDrawer, instant ? 100 : open ? 190 : 150);
+    else drawerTimer = setTimeout(finishDrawer, instant ? 100 : open ? 290 : 210);
   }
   function revealDrawer() {
     if (!document.hidden && drawerWaiting && S.cc) slideDrawer(true);
@@ -1487,6 +1502,7 @@
     parkDrawer = false;
     clearTimeout(hideGuard);
     if (OVERLAY && glassRequest) { ++glassRequest; clearGlass(); }
+    if (!$('cc').classList.contains('prepared')) restoreCcText();
     hook('prepareCC');
     if (!$('hint').classList.contains('hidden')) hint('');
     clearTimeout(drawerTimer);
@@ -1889,7 +1905,7 @@
       if (s.weather) { weatherCfg = s.weather; updateWeather(); }
       if (s.sleep && seq === sleepSeq) paintSleep(s.sleep.minutesLeft);
       var on = s.wired || (s.wifi && s.wifi.on);
-      setText($('ccNet'), s.wired ? 'Wired' : s.wifi && s.wifi.on ? (s.wifi.ssid || 'Wi-Fi') : 'Offline');
+      setText($('ccNet'), s.wired ? 'Wired' : s.wifi && s.wifi.on ? (s.wifi.ssid || 'Wi-Fi') : s.wifi && s.wifi.enabled === false ? 'Wi-Fi off' : 'Offline');
       document.querySelector('#cc [data-act="wifi"]').classList.toggle('on', !!on);
     }); }).catch(function () {
       afterDrawer(function () { if (S.cc) setText($('ccNet'), 'Unknown'); });
@@ -2368,10 +2384,19 @@
     }
     activate(el);
   });
+  var wheelAt = 0;
   document.addEventListener('wheel', function (e) {
     poke();
     if (S.mode === 'fireworks') return dismissFireworks();
-    if (S.mode !== 'nav' || S.cc || topLayer()) return;
+    // 2.6.5: the Magic Remote wheel moves the focus up and down in settings and every other screen over Home.
+    var L = topLayer();
+    if (S.mode === 'nav' && !S.cc && L && !L.catalog && Math.abs(e.deltaY) >= 1) {
+      var now = Date.now(); if (now - wheelAt < 120) return; wheelAt = now;
+      var dir = e.deltaY > 0 ? 'down' : 'up';
+      if (!(L.onKey && L.onKey(dir))) navigate(dir);
+      return;
+    }
+    if (S.mode !== 'nav' || S.cc || L) return;
     if (S.view === 'home') {
       if ($('dock').contains(S.focus) || $('hdmiRow').contains(S.focus)) navigate(e.deltaY > 0 ? 'right' : 'left'); else focusDock();
     } else { var gw = viewEl().querySelector('.gridWrap'); if (gw) gw.scrollTop += e.deltaY; }
@@ -2642,7 +2667,11 @@
   function prepareIdleDrawer() {
     if (S.cc || document.hidden) return;
     requestAnimationFrame(function () {
-      idleWork(function () { if (!document.hidden && !S.cc) hook('prepareCC'); });
+      idleWork(function () {
+        if (document.hidden || S.cc) return;
+        if (!$('cc').classList.contains('prepared')) restoreCcText();
+        hook('prepareCC');
+      });
     });
   }
   function startHome() {
@@ -2711,7 +2740,7 @@
     applyDrawerSettings: applyDrawerSettings, afterDrawer: afterDrawer, lazyHook: lazyHook, api: api, store: store, load: load, loadAsset: loadAsset, toast: toast, hint: hint, iconURL: iconURL, makeTile: makeTile, titleOf: titleOf,
     setFocus: setFocus, focusDock: focusDock, activeTab: activeTab, pushLayer: pushLayer, popLayer: popLayer, closeLayers: closeLayers, topLayer: topLayer,
     showMenu: showMenu, showView: showView, openCC: openCC, closeCC: closeCC, tryLaunch: tryLaunch, launch: launch, launchFirst: launchFirst,
-    renderDock: renderDock, saveDock: saveDock, setMode: setMode, refreshPicture: refreshPicture, setSleep: setSleep,
+    renderDock: renderDock, saveDock: saveDock, setMode: setMode, refreshPicture: refreshPicture, setSleep: setSleep, refreshStatus: refreshStatus,
     invalidateDrawer: function () { drawerLayout = null; }, paintPicture: paintPicture,
     paintPixelCleaning: paintPixelCleaning, needBackend: needBackend,
     inputById: inputById, inputName: inputName, inputIcon: inputIcon, inputState: inputState, INPUT_STATES: INPUT_STATES,

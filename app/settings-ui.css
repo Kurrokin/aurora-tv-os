@@ -132,3 +132,38 @@
 .settings .row.isSwitch .rValue, .settingsCategory .row.isSwitch .rValue { font-size: 0; line-height: 0; color: transparent;
   text-indent: -999px; overflow: hidden; padding: 0; }
 .settings .row.isSwitch .rValue::after, .settingsCategory .row.isSwitch .rValue::after { text-indent: 0; }
+
+/* ============================================================ 2.6.5 review (Layoutc): one type scale, one switch, room for
+   the focus shadow, smooth scrolling, and the Sidebar pane's fade. Title 44 > setting 24 > category 22 > value 20 >
+   description 18. */
+.rText { gap: 4px; }
+.rDesc { font-size: 18px; font-weight: 400; line-height: 1.3; opacity: .72; }
+.row.focus .rDesc { opacity: .74; }
+.settingsCategory.settingsDesign-split .row,
+.settingsCategory.settingsDesign-sidebar .settingsSideMain .row { min-height: 86px; padding: 12px 28px; border-radius: 20px; font-size: 24px; font-weight: 500; }
+.settingsCategory.settingsDesign-split .rValue,
+.settingsCategory.settingsDesign-sidebar .settingsSideMain .rValue { font-size: 20px; font-weight: 400; }
+.settingsCategory .row.isLink .rValue { font-size: 32px; line-height: 1; font-weight: 300; opacity: .55; }
+.groupRows, .settingsCategory.settingsDesign-sidebar .settingsCard .rows { gap: 10px; }
+.settingsCategory.settingsDesign-tiles .row .rLabel { font-size: 24px; }
+.settingsCategory.settingsDesign-tiles .row .rDesc { font-size: 17px; }
+.settingsCategory.settingsDesign-tiles .row { transition: transform .18s cubic-bezier(.2,.8,.2,1); }
+.settingsCategory.settingsDesign-sidebar.full { padding: 54px 96px; gap: 32px; }
+.settingsCategory.settingsDesign-sidebar .settingsSidebar { padding: 30px 16px 24px; gap: 4px; }
+.settings .settingsSidebar .row.settingsSideItem { min-height: 58px; font-size: 22px; font-weight: 500; }
+.settingsSideTitle { margin: 6px 18px 14px; font-size: 17px; font-weight: 600; letter-spacing: .14em; text-transform: uppercase; opacity: .58; }
+.settingsCategory.settingsDesign-sidebar .settingsSideMain { padding: 36px 46px 24px; }
+.settings .settingsSideMain h2 { font-size: 44px; font-weight: 500; line-height: 1.15; letter-spacing: -.01em; }
+.settingsSideMain .settingsSummary { font-size: 21px; margin-top: 6px; }
+.settingsSideBody { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+/* The switch: the same size and motion as Quick Settings' Wi-Fi switch; Off stays visible on a focused (white) row. */
+.row.isSwitch .rValue { width: 68px; height: 40px; border-radius: 20px; transition: background-color .18s linear; }
+.row.isSwitch .rValue::after { top: 4px; left: 4px; width: 32px; height: 32px; transition: transform .2s cubic-bezier(.2,.8,.25,1); }
+.row.isSwitch.switchOn .rValue::after { transform: translateX(28px); }
+.row.isSwitch.focus .rValue { background: rgba(0, 0, 0, .40); }
+.row.isSwitch.focus.switchOn .rValue { background: #2fb14f; }
+/* Scrolling: the focused row's shadow is no longer cut at the edges, and the list glides on a ready layer. */
+.settingsSideMain .settingsScroll { margin: 10px -24px -24px; padding: 14px 24px 30px; scroll-behavior: smooth; }
+.settingsSplitMain .settingsScroll { inset: 20px 16px 4px; padding: 14px 24px 30px; scroll-behavior: smooth; }
+.settingsScroll > .rows { will-change: transform; }
+@media (prefers-reduced-motion: reduce) { .settingsScroll { scroll-behavior: auto; } }

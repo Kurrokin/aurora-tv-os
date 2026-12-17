@@ -296,7 +296,7 @@ const SETTING_TYPES = { theme: 'string', intro: 'boolean', notifications: 'boole
   ccFeatureButtonsManaged: 'boolean', ccPixelButtonsManaged: 'boolean', picturePresets: 'object',
   clockZone: 'string', clockTemp: 'boolean', ccClockZone: 'string', ccTemp: 'boolean', glassTvSettings: 'boolean',
   ccGlassButtonManaged: 'boolean', startOnLauncher: 'boolean', glassTint: 'string', glassTintStrength: 'string',
-  hdmiStyle: 'string', pictureShowAll: 'boolean', pictureHidden: 'object' };
+  hdmiStyle: 'string', pictureShowAll: 'boolean', pictureHidden: 'object', glassClear: 'string' };
 // A second clock's time zone: an IANA name such as America/New_York, or '' for none.
 const TIME_ZONE = /^(?:|UTC|[A-Z][A-Za-z_]+(?:\/[A-Z][A-Za-z_+-]+){1,2})$/;
 const PC_THEMES = ['aurora', 'classic', 'native', 'cinema', 'fusion', 'showcase'];
@@ -337,6 +337,7 @@ function saveSettings(change) {
   if (!Object.hasOwn(require('./tv-settings-glass').TINTS, settings.glassTint)) delete settings.glassTint;
   if (!['light', 'medium', 'strong'].includes(settings.glassTintStrength)) delete settings.glassTintStrength;
   if (!['dark', 'glass'].includes(settings.hdmiStyle)) delete settings.hdmiStyle;
+  if (!['0', '10', '30', '50', '100'].includes(settings.glassClear)) delete settings.glassClear;
   ['clockZone', 'ccClockZone'].forEach(function (key) {
     if (typeof settings[key] === 'string' && (settings[key].length > 40 || !TIME_ZONE.test(settings[key]))) delete settings[key];
   });
@@ -388,6 +389,59 @@ async function listNetworks() {
     .filter(function (n) { if (!n.ssid || seen[n.ssid]) return false; seen[n.ssid] = 1; return true; })
     .map(function (n) { return { ssid: n.ssid, bars: n.signalBars || 0, secure: !!(n.availableSecurityTypes || []).filter(function (t) { return t !== 'none'; }).length }; })
     .slice(0, 6);
+}
+/* Wi-Fi on and off (2.6.4, Quick Settings → Wi-Fi). LG's connection manager switches the radio. Once on, the TV joins
+   its saved network by itself; if it has not after 15 s, Aurora asks it to join the network it was on (or the saved one
+   the TV knows), first through LG's Wi-Fi service, then through connman. */
+// The network the TV was on when Wi-Fi was switched off is kept in state.json (state.wifiJoined): Aurora rejoins it.
+let wifiBusy = null;
+async function wifiState() {
+  const [w, c] = await Promise.all([luna('luna://com.webos.service.wifi/getstatus', {}, 3000),
+    luna('luna://com.webos.service.connectionmanager/getStatus', {}, 3000)]);
+  const wifi = (c && c.wifi) || {};
+  const connected = wifi.state === 'connected';
+  const enabled = connected || !(w && w.returnValue !== false && w.status === 'serviceDisabled');
+  return { enabled, connected, ssid: connected ? String(wifi.ssid || '').slice(0, 64) : '' };
+}
+function connman(args) {
+  return new Promise(resolve => cp.execFile('connmanctl', args, { timeout: 8000 }, (err, out) => resolve(err ? null : String(out || ''))));
+}
+// Asks again every second until done(state) or the time is up; returns the last state.
+async function waitForWifi(ms, done) {
+  const end = Date.now() + ms;
+  let s = await wifiState();
+  while (!done(s) && Date.now() < end) { await new Promise(r => setTimeout(r, 1000)); s = await wifiState(); }
+  return s;
+}
+// The saved network (connman's favourites, marked "*" with or without AutoConnect): the one the TV was on, or the first.
+async function joinSavedWifi() {
+  const saved = String(await connman(['services']) || '').split('\n')
+    .map(line => /^\*.. (.*?) +(wifi_[0-9a-f]+_[0-9a-f]+_managed_[a-z0-9]+)\s*$/.exec(line)).filter(Boolean);
+  const pick = saved.find(m => m[1] === state.wifiJoined) || saved[0];
+  if (!pick) return false;
+  await connman(['config', pick[2], '--autoconnect', 'yes']);      // the next "on" rejoins by itself
+  const r = await luna('luna://com.webos.service.wifi/connect', { ssid: pick[1] }, 8000);
+  if (!r || r.returnValue === false) await connman(['connect', pick[2]]);
+  return true;                                                      // a join can finish after the answer: wait for it
+}
+async function setWifi(on) {
+  const before = await wifiState();
+  if (!on && before.ssid && state.wifiJoined !== before.ssid) { state.wifiJoined = before.ssid; saveState(); }
+  if (before.enabled === on && (!on || before.connected)) return before;
+  const radio = s => s.enabled === on;
+  const r = await luna('luna://com.webos.service.connectionmanager/setstate', { wifi: on ? 'enabled' : 'disabled' }, 6000);
+  let s = await waitForWifi(3000, radio);
+  if (!radio(s)) {    // refused, or answered without switching the radio
+    log('Wi-Fi: the connection manager ' + (r && r.returnValue !== false ? 'did not switch' : 'refused') + ', trying connman');
+    await connman([on ? 'enable' : 'disable', 'wifi']);
+    s = await waitForWifi(4000, radio);
+  }
+  log('Wi-Fi', on ? 'on' : 'off', 'from Quick Settings' + (radio(s) ? '' : ': the radio did not switch'));
+  if (!on || !s.enabled) return s;
+  s = await waitForWifi(15000, x => x.connected);
+  if (!s.connected && await joinSavedWifi()) s = await waitForWifi(12000, x => x.connected);
+  log('Wi-Fi after switching on:', s.connected ? 'connected to ' + s.ssid : 'not connected');
+  return s;
 }
 
 /* ------------------------------------------------------------ picture */
@@ -1237,9 +1291,10 @@ function watchEmptyFront(previousWindow) {
 /* For the SSH reachability task (2.5.2, open): every change of the TV's connection (Wi-Fi state, address, channel,
    internet) is logged, so a time when SSH did not answer can be matched with what the TV's network did. The C4's Wi-Fi
    was on channel 60 (5300 MHz, a DFS channel the router must leave when it detects radar) on 2026-12-09. */
-let networkState = '', networkAddress = '';
+let networkState = '', networkAddress = '', lastConn = null;   // lastConn: the latest answer, for /status (2.6.5)
 subscribe('luna://com.webos.service.connectionmanager/getStatus', {}, function (m) {
   if (!m || m.returnValue === false || !m.wifi) return;
+  lastConn = m;
   const wifi = m.wifi, wired = m.wired || {};
   networkAddress = (wired.state === 'connected' && wired.ipAddress) || (wifi.state === 'connected' && wifi.ipAddress) || '';
   const state = 'wifi ' + (wifi.state || '?') + (wifi.ipAddress ? ' ' + wifi.ipAddress : '') +
@@ -1835,9 +1890,12 @@ const GLASS_SHOT = '/tmp/aurora-glass-shot.jpg';
 let glassShotAt = 0;
 async function captureGlass() {
   glassShotAt = 0;
+  const started = performance.now();
   const r = await luna('luna://com.webos.service.capture/executeOneShot',
     { path: GLASS_SHOT, method: 'DISPLAY', width: 480, height: 270, format: 'JPEG' }, 600);
   if (r && r.returnValue === true) glassShotAt = Date.now();
+  // 2.6.5: how long the Input button waits for this shot before the picker opens (to decide whether to cap it).
+  log('glass capture', Math.round(performance.now() - started) + 'ms', r && r.returnValue === true ? 'ok' : 'failed');
 }
 
 /* ---------------------------------------------------------- http */
@@ -2022,8 +2080,12 @@ const server = http.createServer(async function (req, res) {
       return send(res, 200, picture);
     }
     if (u.pathname === '/status') {
-      const w = await luna('luna://com.webos.service.connectionmanager/getStatus', {}, 3000);
+      // 2.6.5: the connection from the running subscription, and the radio only when Wi-Fi is not connected: opening
+      // Quick Settings starts no luna-send processes for this in the usual case.
+      const w = lastConn || await luna('luna://com.webos.service.connectionmanager/getStatus', {}, 3000);
+      const radio = w && w.wifi && w.wifi.state === 'connected' ? null : await luna('luna://com.webos.service.wifi/getstatus', {}, 3000);
       const wifi = w && w.wifi ? { on: w.wifi.state === 'connected', ssid: (w.wifi.ssid || '') } : { on: false, ssid: '' };
+      wifi.enabled = wifi.on || !(radio && radio.returnValue !== false && radio.status === 'serviceDisabled');
       const wired = !!(w && w.wired && w.wired.state === 'connected');
       return send(res, 200, { wifi: wifi, wired: wired, screensaverSeconds: idleSecs(), sleep: sleepInfo(),
         weather: validWeather(settings.weather) || cfg.weather });
@@ -2122,6 +2184,15 @@ const server = http.createServer(async function (req, res) {
     }
     if (u.pathname === '/volume') return send(res, 200, await getVolume());
     if (u.pathname === '/wifi') return send(res, 200, { networks: await listNetworks() });
+    if (u.pathname === '/wifi/state') return send(res, 200, Object.assign(await wifiState(), { switching: !!wifiBusy }));
+    if (u.pathname === '/wifi/power' && req.method === 'POST') {
+      const b = await readBody(req) || {};
+      if (!authorizedApp(b)) return send(res, 403, { error: 'Launcher authorization required' });
+      if (typeof b.on !== 'boolean') return send(res, 400, { error: 'expected {on}' });
+      if (wifiBusy) return send(res, 409, { error: 'Wi-Fi is already switching' });
+      try { wifiBusy = setWifi(b.on); return send(res, 200, await wifiBusy); }
+      finally { wifiBusy = null; }
+    }
     if (u.pathname.indexOf('/media/') === 0) {
       const out = await media(u.pathname, Object.fromEntries(u.searchParams));
       return send(res, out[0], out[1]);

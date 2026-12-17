@@ -81,7 +81,9 @@ if [ "$1" = --supervise ]; then
   ARG=$2
   while true; do
     if restore_backend; then
-      UV_THREADPOOL_SIZE=48 node "$BASE/aurorad.js" "$ARG"
+      # 2.6.5 (Codec): two glibc memory pools instead of one per thread. aurorad runs 48 pool threads and a worker,
+      # and memory freed in those threads otherwise often stays with the process.
+      UV_THREADPOOL_SIZE=48 MALLOC_ARENA_MAX=2 node "$BASE/aurorad.js" "$ARG"
       ARG=--recover
     else
       echo "Aurora backend is incomplete and its recovery copy is unavailable."

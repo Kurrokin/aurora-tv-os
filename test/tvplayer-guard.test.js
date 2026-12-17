@@ -194,3 +194,17 @@ test('when the relay fails the site\'s own address plays from where the video wa
   assert.equal(p.real(), MP4);
   assert.equal(p.fire('error').stopped, false);
 });
+
+test('after aurorad restarts, a relayed stream that fails moves to the new relay before playing directly', () => {
+  const p = relayPage();
+  p.video.src = MP4;
+  p.api.setRelay('http://127.0.0.1:7777/relay/def456/');      // the guard after the restart
+  p.fire('seeking', { currentTime: 900 });
+  const first = p.fire('error');
+  assert.equal(first.stopped, true);
+  assert.equal(p.real(), relayOf('http://127.0.0.1:7777/relay/def456/', MP4));
+  assert.equal(p.video.src, MP4);
+  const second = p.fire('error');                              // the new relay fails too: the site's own address
+  assert.equal(second.stopped, true);
+  assert.equal(p.real(), MP4);
+});

@@ -99,11 +99,12 @@
     ctx.globalAlpha = 1;
   }
 
+  var release = 0;   // 2.6.5: a stopped canvas gives back its full-screen buffer (about 8 MB) once it has faded out
   window.Fireworks = {
     SPEEDS: SPEEDS,
     start: function (name) {
       speed = SPEEDS[name] || SPEEDS.slow;
-      clearTimeout(sleep); cancelAnimationFrame(raf);
+      clearTimeout(sleep); cancelAnimationFrame(raf); clearTimeout(release);
       canvas = canvas || document.getElementById('fw');
       ctx = ctx || canvas.getContext('2d');
       if (canvas.width !== W) canvas.width = W;
@@ -116,7 +117,9 @@
     },
     stop: function () {
       running = false; clearTimeout(sleep); cancelAnimationFrame(raf);
-      if (canvas) canvas.classList.add('hidden');
+      if (!canvas) return;
+      canvas.classList.add('hidden'); clearTimeout(release);
+      release = setTimeout(function () { if (!running) { canvas.width = 1; canvas.height = 1; } }, 450);
     },
     get running() { return running; }
   };

@@ -159,10 +159,12 @@ body[data-view="walls"] #notes { top: auto; bottom: 38px; }
   max-height: 1024px; overflow-y: auto; overflow-x: hidden;
   position: absolute; top: 28px; right: 28px; width: 440px; padding: 22px; border-radius: 34px; z-index: 15;
   background: rgba(24, 24, 24, .66); transform: translate3d(0, 0, 0);
-  will-change: transform; contain: layout style; backface-visibility: hidden;
-  transition: transform .15s cubic-bezier(.24,.48,.34,1);
+  will-change: transform, opacity; contain: layout style; backface-visibility: hidden;
+  /* 2.6.5 (Layoutc): a short slide with a fade instead of 500 px in 150 ms (55 px a frame, where one late frame was a
+     110 px jump); the frosted picture inside stays almost in line with the wallpaper behind. Transform and opacity only. */
+  transition: transform .24s cubic-bezier(.2,.8,.2,1), opacity .16s cubic-bezier(0,0,.2,1);
 }
-#cc.hidden { transform: translate3d(500px, 0, 0); pointer-events: none; transition: transform .10s cubic-bezier(.32,.08,.76,.62); }
+#cc.hidden { transform: translate3d(40px, 0, 0); opacity: 0; pointer-events: none; transition: transform .16s cubic-bezier(.4,0,1,1), opacity .14s linear; }
 #cc.instantDrawer { transition: none; }
 /* Keep the shell's width for glass alignment. Lay out the controls only once their settings are ready. */
 #cc:not(.prepared) > * { display: none !important; }

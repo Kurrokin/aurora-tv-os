@@ -75,15 +75,17 @@
       var value = getAttr.apply(this, arguments);
       return this.tagName === 'VIDEO' && typeof value === 'string' && String(name).toLowerCase() === 'src' ? shown(this, value) : value;
     };
-    // The relay could not serve the address (a redirect, a host it refuses, aurorad restarting): play the site's own
-    // address directly from where the video was, once; a second failure reaches the site as before.
+    // The relay could not serve the address. After an aurorad restart (the guard handed over a new relay address) the
+    // stream goes through the new relay once; otherwise (a redirect, a host it refuses) the site's own address plays
+    // directly from where the video was, once. A further failure reaches the site as before.
     window.addEventListener('error', function (e) {
-      var v = media(e), url = v && originals.get(v);
-      if (!url || !relayed(srcProp.get.call(v))) return;
+      var v = media(e), url = v && originals.get(v), real = v && srcProp.get.call(v);
+      if (!url || !relayed(real)) return;
       e.stopImmediatePropagation();
+      var s = state(v), at = s.target !== null ? s.target : s.last;
+      if (real.indexOf(RELAY) !== 0 && !s.relayAgain) { s.relayAgain = true; return reloadAt(v, at, null, true); }
       failed.add(url); originals.delete(v);
-      var s = state(v);
-      reloadAt(v, s.target !== null ? s.target : s.last, url);
+      reloadAt(v, at, url);
     }, true);
   } else relayOn = false;
   var play = function (v) { var p = v.play(); if (p && p.catch) p.catch(function () { /* the site's controls take over */ }); };
@@ -145,7 +147,7 @@
       if (s.pending) { s.pending = false; if (v.isConnected && falseEnd(v)) { s.blockedAt = Date.now(); rescue(v); } }
     }, 1500);
   }
-  function reloadAt(v, at, direct) {
+  function reloadAt(v, at, direct, again) {
     var s = state(v), src = direct || v.currentSrc || v.src, done = false;
     s.reloading = true; s.blockedAt = Date.now();
     if (!src || /^(blob|mediasource):/i.test(src)) {   // a stream the site feeds itself: a seek is all there is
@@ -166,7 +168,7 @@
     // Not on the relay yet (an address set before this script came in): move it there, which is the actual remedy.
     // Otherwise the same source again, a fresh request from the pipeline. direct: the site's own address, off the relay.
     if (direct) srcProp.set.call(v, direct);
-    else if (relayable(src) && originals.get(v) !== src) setRelayed(v, src);
+    else if (again || (relayable(src) && originals.get(v) !== src)) setRelayed(v, src);
     else v.load();
   }
   function rescue(v) {
