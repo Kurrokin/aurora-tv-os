@@ -1,6 +1,6 @@
 # Aurora: launcher and remote tweaks for an LG C4 (webOS, rooted)
 
-**Aurora 2.6.5** includes integrated ReWatched and ReAnime.
+**Aurora 2.6.5** includes integrated ReWatched and ReAnime. New since 2.6.2: TV episodes no longer jump ahead after a seek (stream relay), title pages for TV and anime, gliding moves, the Wi-Fi switch, Glass transparency, and faster Quick Settings and input picker ([release notes](docs/release-notes.md)).
 
 Choose **Launcher settings → TV & streaming → TV tab** for ReWatched or **Launcher settings → TV & streaming → Anime tab** for ReAnime. Each tab defaults to **Integrated** unless a choice was already saved. Select the corresponding **app** to use its separate library. TV also offers Browser and Live TV. The C4 blocks LG Live TV. Both tabs can be hidden under Home → Header tabs.
 
@@ -174,6 +174,7 @@ Hold OK on **Aurora** or **Liquid Glass** in **Overall theme** to restore that t
 Home layout and the input picker’s theme and size. Hold OK on one of those setting rows to reset it individually.
 On the TV with the saved **Default** preset, choose **Default** to recall its Home and PC appearance, shortcut layout, and
 wallpaper. Hold OK on **Default** to copy the Aurora or Liquid Glass style into the preset.
+**Appearance → Glass transparency** (2.6.5): Off, 10 % (the default), 30 %, 50 % or 100 %, how much of the glass surfaces' tint is taken away so the frosted wallpaper shows through.
 
 ### Basics
 * **OK** opens an app. **BACK** goes back. **Hold BACK** shows Recently opened over the current app or HDMI input.
@@ -192,7 +193,7 @@ wallpaper. Hold OK on **Default** to copy the Aurora or Liquid Glass style into 
 
 ### Control center
 Opened by the remote's Settings button (over any app, as an overlay) or the time pill. The header shows the time, date and current
-temperature for the configured weather location. Tiles include Wi-Fi list (view only),
+temperature for the configured weather location. Tiles include Wi-Fi (the networks, and a switch across from the title that turns Wi-Fi off and on; on, the TV rejoins its saved network),
 Bluetooth (opens TV settings), sleep time picker, brightness. Round buttons by default: Picture mode, Sound, Inputs, TV settings,
 Fireworks, Wallpaper (OK picks a random wallpaper), Eco, Launcher settings, Game Optimizer, Sync PC. Choose the buttons and add app shortcuts in
 **Aurora settings → Quick Settings → Quick settings buttons**, including the optional **Do Not Disturb** shortcut. Hold OK on a button to Move or Remove it.
@@ -287,7 +288,7 @@ never leaves the film.
 
 ### TV and Anime
 
-Both menus run inside Aurora without installing either app. Aurora Liquid Glass uses the launcher’s font, glass tint and wallpaper when available. Use Back to leave a title or return to the launcher. The More shortcuts moved into Settings → Browse. Press Green briefly for controls or hold for 650 ms to toggle player settings. Hold OK on a title and choose **Remove from Continue watching/Recently watched** to clear both lists and its resume point. My list stays intact.
+Both menus run inside Aurora without installing either app. Titles open on a title page after watched.cx (TV) and the same kind of page for anime, with each episode's picture (anime pictures from Kitsu and AniList; Settings → Episode layout also offers Thumbnails, Classic, List and Grid). Arrow moves glide between titles and the wheel scrolls the page. In the players the time sits at the left and previous / play / next in the middle; a short press of Green hides or shows the controls. TV menu → Settings → Connection → Watched API reads watched.cx's app API (on by default) or its pages. Aurora Liquid Glass uses the launcher’s font, glass tint and wallpaper when available. Use Back to leave a title or return to the launcher. The More shortcuts moved into Settings → Browse. Press Green briefly for controls or hold for 650 ms to toggle player settings. Hold OK on a title and choose **Remove from Continue watching/Recently watched** to clear both lists and its resume point. My list stays intact.
 
 Integrated ReWatched keeps direct video in its existing controls. Hosted movie and episode playback now uses Aurora TV Player, a hidden component bundled with Aurora. It opens the provider’s own player at watched.cx without launching LG Browser. Website shortcuts and Live TV still use the browser.
 

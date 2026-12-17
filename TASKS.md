@@ -32,8 +32,8 @@ Status: ✅ done and verified on the TV · 🟡 done in code, not deployed or no
 - ✅ **2.6.3 · New TV title page after watched.cx/browse/tv/100001** (logo, facts panel, rating, Mark as watched, episode cards with stills, Cast, More like this, season drop-down, smooth glide). Font setting: DM Sans, Outfit or the launcher's font. Checked on the TV (glide 46–53 fps) and in desktop Chromium; reviewed by Codec and Layoutc (findings applied).
 - ✅ **2.6.3 · Anime next episode sometimes did not start** (checked on the TV: Up next → OK → next episode). OK on the Up next prompt paused the episode instead; now it plays the next one, the end advances also on Paused, one lookup retry. New Up next card (Anime and TV) and the same Leave card in both players.
 - ✅ **2.6.3 · Launcher settings switches** printed On/Off under the knob; fixed (checked on the TV, 2026-12-17).
-- ⬜ **Anime submenu: an episode layout with each episode's thumbnail** (owner, 2026-12-16).
-- ⬜ **Anime submenu: an episode layout like the new TV title page** (owner, 2026-12-16).
+- ✅ **Anime submenu: an episode layout with each episode's thumbnail** (2.6.5: Thumbnails and Title page) (owner, 2026-12-16).
+- ✅ **Anime submenu: an episode layout like the new TV title page** (2.6.5: Title page, the default) (owner, 2026-12-16).
 
 ### December 14
 
