@@ -93,6 +93,17 @@ test('the owner\'s remote (2.5.5, codes from the button check): Apps 1038 and AD
   assert.equal(JSON.parse(fs.readFileSync(file, 'utf8'))[1038], undefined);
 });
 
+test('kernel summaries keep the panic and identify the Wi-Fi Direct stack without disclosing it', () => {
+  const fault = ['cfg80211_remain_on_channel_expired+0x58', 'p2pDevFsmRunEventTimeout+0x12 [wlan_mt7668_usb]',
+    'Kernel panic - not syncing: SP/PC alignment exception: Fatal exception'];
+  assert.match(reports.describeFault(fault.join('\n')), /Wi-Fi Direct channel expiry/);
+  assert.doesNotMatch(reports.describeFault(fault.join('\n')), /0x58|0x12/);
+  assert.doesNotMatch(reports.describeFault(fault[2]), /Wi-Fi Direct/);
+  const oom = reports.describeFault('OOM notifier\n'.repeat(75) + 'Kernel panic - not syncing: Out of memory');
+  assert.match(oom, /System memory exhausted/);
+  assert.match(oom, /Kernel panic/);
+});
+
 test('a report is cleaned for the public repository, kept without a token and sent with one', async t => {
   const base = tmp(t);
   const cleaned = reports.clean('front: 10.0.0.6 -> https://watched.cx/tv/324502?s=1&e=10 token ghp_abcdefghijklmnopqrstuvwxyz0123 "Boy Kills World" 14:7f:67:d3:37:82');

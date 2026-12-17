@@ -19,6 +19,8 @@ module.exports = function createConnectivity(options) {
   const individualMasks = options.individualMasks || '/run/systemd/transient';
   const preferences = path.join(options.base, 'connectivity.json');
   const registry = path.join(runtime, 'masks.json');
+  const directPolicy = path.join(options.base, 'wifi-direct-guard.json');
+  const directState = path.join(runtime, 'wifi-direct.json');
   const optional = new Set(options.optional || []);
   function read(file) {
     try {
@@ -44,7 +46,43 @@ module.exports = function createConnectivity(options) {
   }
   const unitName = /^[a-zA-Z0-9_.-]+\.(?:service|socket)$/;
   function supports(id) { return typeof id === 'string' && Object.hasOwn(DEFAULTS, id); }
+  // Opt-in workaround for the C4's Wi-Fi Direct channel-expiry panic. Miracast's
+  // systemd mask alone leaves discovery running in the Wi-Fi supplicant.
+  async function syncDirect(pause) {
+    if (!options.p2p) return;
+    const previous = read(directState);
+    const requested = pause && read(directPolicy).enabled === true;
+    if (!requested && !previous.socket) return;
+    try {
+      if (!fs.existsSync('/sys/module/wlan_mt7668_usb')) return;
+      const socket = fs.statSync('/var/run/wpa_supplicant/p2p0');
+      if (!socket.isSocket()) return;
+      const identity = socket.ino + ':' + socket.ctimeMs;
+      const owned = previous.socket === identity;
+      // GET p2p_disabled is the interface configuration. It remains 0 on this C4
+      // even after the runtime P2P_SET succeeds. Restore by ownership, not GET.
+      if (requested ? owned && !previous.pending : !owned) return;
+      if (requested) {
+        if (await options.p2p(['get', 'p2p_disabled']) !== '0') return;
+        const state = await options.p2p(['status']);
+        if (!/^wpa_state=DISCONNECTED$/m.test(state || '') ||
+            fs.readdirSync('/sys/class/net').some(name => /^p2p-/.test(name))) return;
+        write(directState, { socket: identity, pending: true });
+      }
+      const result = await options.p2p(['p2p_set', 'disabled', requested ? '1' : '0']);
+      if (result !== 'OK') {
+        if (requested && result === 'FAIL') write(directState, {});
+        log('Wi-Fi Direct guard: change not confirmed');
+        return;
+      }
+      log('Wi-Fi Direct guard:', requested ? 'paused discovery' : 'restored discovery');
+      write(directState, requested ? { socket: identity } : {});
+    } catch (error) {
+      if (error.code !== 'ENOENT') log('Wi-Fi Direct guard:', error.message);
+    }
+  }
   async function apply() {
+    if (desired.miracast) await syncDirect(false);
     const [detected, running] = await Promise.all([
       run(['list-unit-files', '--type=service,socket', '--no-legend', '--no-pager']),
       run(['list-units', '--type=service,socket', '--state=active,activating', '--no-legend', '--no-pager'])
@@ -119,10 +157,12 @@ module.exports = function createConnectivity(options) {
         return state.LoadState === 'loaded' || (id === 'webos' && state.LoadState === 'masked');
       })
     }]));
+    if (!desired.miracast && status.miracast.applied) await syncDirect(true);
     return status;
   }
   return {
     supports,
+    cachedStatus() { return status; },
     status() {
       if (status) return Promise.resolve(status);
       if (!initialRead) initialRead = serialize(apply).finally(() => { initialRead = null; });

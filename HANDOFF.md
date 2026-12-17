@@ -1,6 +1,6 @@
 # Handoff: Aurora TV OS
 
-_Updated 2026-12-17 · 2.6.6 · HDMI overlays, catalog navigation, memory and privacy_
+_Updated 2026-12-17 · 2.6.7 · Wi-Fi Direct mitigation, memory guard and overlay timing_
 
 This file tells whoever picks this up next (a person or an AI session) where things stand.
 **Read [RULES.md](RULES.md) first.** For current status, see [TASKS.md](TASKS.md). For how the parts
@@ -8,7 +8,7 @@ fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [R
 
 ## Start here (next session)
 
-**State on 2026-12-17.** GitHub main and the C4 run 2.6.6, based on 2.6.5 (`144c814`). HDMI 3 remained selected. See [the latest checks](docs/verification/2.6.6.md). Next, with separate on-screen permission, check physical TV and Anime navigation and TV Player relay recovery during playback. For a matched glass comparison use stable HDMI content that produces a nonblack capture. Leave the kernel and the owner's privacy choices alone.
+**State on 2026-12-17.** The C4 and main are on 2.6.7. The owner is watching a movie and requested uninterrupted playback. Do not open menus, switch inputs, relaunch apps, deploy or restart services during viewing. The Wi-Fi Direct guard is enabled locally with permission. Miracast is off. See [the crash investigation and measurements](docs/verification/2.6.7.md). Future on-screen testing needs separate permission.
 
 **2.6.5 · 2026-12-17.** Anime title page (default episode layout "Title page", stills from Kitsu / AniList through `tv/catalog-anime.js` kind `stills`) and "Thumbnails" layout; arrow moves glide in both catalogs (`glide()` / `focusScroll()` in `app/catalog/tv.js` and `anime.js`; new pages are drawn without a glide); wheel scrolls pages over shelves; player bar re-laid out (time left, transport centred); green on the timeline ignores a pointer twitch (`quietPointer`); Glass transparency (`glassClear`, `--glass-keep` in `app/themes.css`); Screen glass (`screenGlass`: Quick Settings and the picker over HDMI on a blurred screen picture, 30 % = the picker's old look; aurorad captures before opening, about 0.25 s); Codec and Layoutc reviews applied (instant picker over HDMI, Quick Settings first-frame values and slide-and-fade, `/status` from the subscription, deferred picker glass bake, `MALLOC_ARENA_MAX=2` in `tv/init.d/aurora`, batched catalog index saves, fireworks buffer release, catalog scrolling layers, settings Sidebar focus / Power pane / wheel / type / switch). Numbers in [docs/verification/2.6.5.md](docs/verification/2.6.5.md); open "measure first" items in TASKS.md (December 17, 2.6.5). 144 tests pass on the TV.
 
@@ -163,6 +163,8 @@ Deployed 2.5.0 hashes (first 12, for the record): `watched-player.js` 4ed34754d5
   test only (gitignored; remove it before `build.sh`, which packages `app/`).
 
 ## Where things stand (latest first)
+
+* **2026-12-17 · 2.6.7 installed.** The repeated Wi-Fi Direct channel events stopped after a runtime pause. No newer fault archive surfaced over the next four hours. The memory guard and reporting were updated. All 158 tests passed. The last overlay timing change has no post-install FPS measurement. See [evidence](docs/verification/2.6.7.md).
 
 * **2026-12-17 · 2.6.6 installed.** Both overlay closes skip capture. The input picker now parks on dismissal. Catalog motion and small background caches are shared. Glasshouse retains privacy and service controls. The C4 passed 149 tests. [HDMI 3 results](docs/verification/2.6.6.md) include fallback-glass limitations. The read-only critic is in `.codex/agents/critic.toml`.
 

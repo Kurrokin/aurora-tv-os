@@ -1097,11 +1097,13 @@
     });
   }
   var settingsRead = null, settingsRetry = 0;
-  function reloadSettings() {
+  function reloadSettings(opening) {
     if (settingsRead) return settingsRead;
     clearTimeout(settingsRetry);
     var startedAt = revision, wall = A.wallpaperRevision(), recent = recentIds;
+    var useOpening = A.overlay && opening && !Object.keys(dirty).length;
     settingsRead = settingWrites.then(function () {
+      if (useOpening) return opening.then(function (data) { return data.settings || A.api('/settings', undefined, 2500); });
       return A.api(A.overlay ? '/settings' : '/settings?home=1', undefined, 2500);
     }).then(function (data) {
       if (startedAt === revision) applyRemoteSettings(data.settings || data);

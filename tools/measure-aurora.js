@@ -75,7 +75,14 @@ async function key(cdp, code) {
         if (front() !== 'com.webos.app.hdmi3' || !await evaluate(c, 'document.hidden && !Aurora.S.cc && !Aurora.S.layers.length'))
           throw Error('Need HDMI 3 and an idle overlay');
         await evaluate(c, `(()=>{
-          const s=window.__auroraFPS={frames:[]};
+          const s=window.__auroraFPS={frames:[],tasks:[]};
+          if(PerformanceObserver.supportedEntryTypes.includes('longtask')){
+            const obs=new PerformanceObserver(list=>{
+              for(const t of list.getEntries())s.tasks.push([Math.round(t.startTime),Math.round(t.duration)]);
+            });
+            obs.observe({type:'longtask'});
+            s.stop=()=>obs.disconnect();
+          }
           function frame(t){
             if(window.__auroraFPS!==s)return;
             if(!document.hidden){
@@ -91,14 +98,15 @@ async function key(cdp, code) {
         const start=Date.now();
         requested = true;
         await cmd(name); await sleep(2700);
-        const {frames:t,first,level,glass,menu}=await evaluate(c, `({...window.__auroraFPS,glass:document.body.classList.contains('bakedGlass'),level:document.documentElement.dataset.screenGlass,menu:Aurora.S.cc?'control-center':Aurora.S.layers.some(l=>l.inputPicker)?'inputs':''})`);
+        const {frames:t,first,level,glass,menu,tasks}=await evaluate(c, `({...window.__auroraFPS,glass:document.body.classList.contains('bakedGlass'),level:document.documentElement.dataset.screenGlass,menu:Aurora.S.cc?'control-center':Aurora.S.layers.some(l=>l.inputPicker)?'inputs':''})`);
         if(menu!==name)throw Error('Menu changed during measurement');
         const i=t.findIndex(v=>v-t[0]>=1000), end=t.length-1;
         if(i<1 || end<=i || t[end]-t[0]<2000)throw Error('Incomplete sample');
-        console.log(JSON.stringify({name,firstMs:first-start,level,glass,opening:[i,t[i]-t[0]],steady:[end-i,t[end]-t[i]]}));
+        const gaps=t.slice(1).map((v,j)=>[Math.round(t[j]-t[0]),Math.round(v-t[j])]).filter(g=>g[1]>40);
+        console.log(JSON.stringify({name,firstMs:first-start,level,glass,opening:[i,t[i]-t[0]],steady:[end-i,t[end]-t[i]],gaps,tasks:tasks.map(([t0,d])=>[Math.round(t0-t[0]),d])}));
       } finally {
         try {
-          const own=requested && await evaluate(c,`(delete window.__auroraFPS,!document.hidden && (Aurora.S.cc?'control-center':Aurora.S.layers.some(l=>l.inputPicker)?'inputs':''))`);
+          const own=requested && await evaluate(c,`(window.__auroraFPS?.stop?.(),delete window.__auroraFPS,!document.hidden && (Aurora.S.cc?'control-center':Aurora.S.layers.some(l=>l.inputPicker)?'inputs':''))`);
           if(own===name && ['com.webos.app.hdmi3','com.aurora.cc'].includes(front()))await cmd(name);
         } finally { c.close(); }
       }
