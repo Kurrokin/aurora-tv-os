@@ -542,3 +542,12 @@ html[data-glass-clear="30"] { --glass-keep: .7; }
 html[data-glass-clear="50"] { --glass-keep: .5; }
 html[data-glass-clear="100"] { --glass-keep: 0; }
 html.overlay[data-glass-clear="50"], html.overlay[data-glass-clear="100"] { --glass-keep: .6; }
+
+/* ============================================================ screen glass (2.6.5, Appearance → Screen glass)
+   Over other apps and HDMI (the overlay app) Quick Settings, the input picker and the panels opened from them show a blurred
+   picture of the screen behind them (main.js inputGlass, aurorad captureGlass). The value is how much of that picture shows
+   through the glass tint; 30 % is the picker's look before 2.6.5 (the tint at 0.9). Off takes no picture (main.js). */
+html.overlay body.bakedGlass { --glass-keep: .9; }
+html.overlay[data-screen-glass="10"] body.bakedGlass { --glass-keep: 1.4; }
+html.overlay[data-screen-glass="50"] body.bakedGlass { --glass-keep: .55; }
+html.overlay[data-screen-glass="100"] body.bakedGlass { --glass-keep: 0; }

@@ -61,3 +61,4 @@ Each request from the owner in this session, what was done and how it was checke
 | Glass transparency 10 % (30 / 50 / 100 % / Off) for the theme | ✅ | Launcher settings → Appearance → Glass transparency, default 10 % |
 | Faster, more efficient, smoother on the TV's web engine | ✅ | See the measurements in [verification/2.6.5.md](verification/2.6.5.md) |
 | Deploy and upload to GitHub when all is done | ✅ | Deployed; pushed as 2.6.5 (`9ecb104`) |
+| Themes: the blurred screen picture as glass (10 / 30 / 50 / 100 %), the picker's look as 30 % | ✅ | Appearance → Screen glass, default 30 %; Quick Settings and the picker over HDMI; checked at every level on the TV |

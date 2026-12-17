@@ -10,6 +10,8 @@
 
 **Glass transparency (`glassClear` setting, `html[data-glass-clear]`, `--glass-keep` in `app/themes.css`).** Every glass tint (`--glass-tint`, `--liquid-plain`, `--liquid-scrim`, the plain glass gradients) multiplies its alpha by `--glass-keep` (Off 1, 10 % 0.9, 30 % 0.7, 50 % 0.5, 100 % 0); in the overlay app at least 0.6.
 
+**Screen glass (`screenGlass` setting, `html[data-screen-glass]`).** Off / 10 / 30 (default) / 50 / 100. When on, aurorad captures the screen (`captureGlass`, about 0.25 s) before it opens the overlay for Quick Settings (`control-center`, opening only) and the picker (`inputs`); the overlay page bakes the picture (`inputGlass`) for both and `html.overlay[data-screen-glass] body.bakedGlass` sets `--glass-keep` (1.4 / 0.9 / 0.55 / 0). `/glass-shot.jpg` waits for a capture still running. Off: no capture and the plain glass.
+
 **Quick Settings and the picker.** The picker is `instant` in the overlay; its captured glass is baked in idle time on a `willReadFrequently` canvas. Quick Settings paints its saved values (`ccText`) before its first open in a fresh page; in the launcher the drawer slides 40 px and fades (0.24 s open, 0.16 s close). aurorad answers `/status` from the running connectionmanager subscription (`lastConn`) and reads the Wi-Fi radio only when not connected; it logs the glass capture time; it runs with `MALLOC_ARENA_MAX=2` (`tv/init.d/aurora`). Measurements: [verification/2.6.5.md](verification/2.6.5.md).
 
 ## 2.6.3

@@ -175,6 +175,7 @@ Home layout and the input picker’s theme and size. Hold OK on one of those set
 On the TV with the saved **Rudy** preset, choose **Rudy** to recall its Home and PC appearance, shortcut layout, and
 wallpaper. Hold OK on **Rudy** to copy the Aurora or Liquid Glass style into the preset.
 **Appearance → Glass transparency** (2.6.5): Off, 10 % (the default), 30 %, 50 % or 100 %, how much of the glass surfaces' tint is taken away so the frosted wallpaper shows through.
+**Appearance → Screen glass** (2.6.5): Off, 10 %, 30 % (the default), 50 % or 100 %: over HDMI and other apps, Quick Settings and the input picker show a blurred picture of the screen behind them (Off opens Quick Settings fastest).
 
 ### Basics
 * **OK** opens an app. **BACK** goes back. **Hold BACK** shows Recently opened over the current app or HDMI input.

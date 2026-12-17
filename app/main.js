@@ -413,7 +413,9 @@
       }, 'image/jpeg', 0.86);
     } catch (e) { clearGlass(); }   // a wallpaper without CORS keeps the fallback material
   }
-  // Only the input picker requests captured glass. Quick Settings uses the theme's plain tint over HDMI.
+  // Screen glass (2.6.5, Launcher settings → Appearance): over other apps and HDMI, Quick Settings and the input picker
+  // show a blurred picture of the screen (aurorad captures it just before the overlay opens). Off: the plain glass.
+  function screenGlassOn() { var c = window.Aurora && window.Aurora.cfg; return String((c && c.screenGlass) || '30') !== '0'; }
   var glassRequest = 0;
   function inputGlass() {
     var generation = ++glassRequest;
@@ -1501,7 +1503,7 @@
     drawerRequestedAt = typeof requestedAt === 'number' ? requestedAt : 0;
     parkDrawer = false;
     clearTimeout(hideGuard);
-    if (OVERLAY && glassRequest) { ++glassRequest; clearGlass(); }
+    if (OVERLAY) { if (screenGlassOn()) inputGlass(); else if (glassRequest) { ++glassRequest; clearGlass(); } }
     if (!$('cc').classList.contains('prepared')) restoreCcText();
     hook('prepareCC');
     if (!$('hint').classList.contains('hidden')) hint('');
@@ -2575,7 +2577,7 @@
         if (OVERLAY && !S.layers.length && !S.cc) endOverlay();
         return;
       }
-      if (OVERLAY) { closeOverlays(true); inputGlass(); }
+      if (OVERLAY) { closeOverlays(true); if (screenGlassOn()) inputGlass(); else { ++glassRequest; clearGlass(); } }
       else { cancelHold(); if (S.mode === 'move') endMove(); closeMenu(); if (S.cc) closeCC(); }
       hook('inputMenu');
       return;
