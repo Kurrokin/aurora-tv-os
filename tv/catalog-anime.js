@@ -109,11 +109,69 @@ function parse(kind,text){
       if(data.anime)return {subbed:data.anime.subbed,dubbed:data.anime.dubbed,status:data.anime.status};
       break;
     case 'detail':
-      if(data.anime)return {anime:data.anime,episodes:(data.episodes||[]).map(e=>({n:e.episode_number,t:e.title,d:e.dubbed,s:e.subbed,play:e.playable,filler:e.is_filler}))};
+      if(data.anime)return {anime:data.anime,episodes:(data.episodes||[]).map(e=>({n:e.episode_number,t:e.title,d:e.dubbed,s:e.subbed,play:e.playable,filler:e.is_filler,date:typeof e.aired==='string'?e.aired.slice(0,10):''}))};
   }
   throw Error('Page format changed');
 }
+/* Episode stills for the anime title page (2.6.5): Kitsu's episode thumbnails (most episodes of most series) and, for
+ * the episodes Kitsu has none, AniList's streaming-episode thumbnails. Public read-only APIs: no account, nothing sent
+ * but the series' Kitsu / AniList number and the episode numbers on screen. */
+const STILL_HOSTS = ['kitsu.io', 'graphql.anilist.co'];
+function fetchJSON(host, path, body) {
+  if (!STILL_HOSTS.includes(host)) throw Error('Unknown image service');
+  return new Promise((resolve, reject) => {
+    const data = body ? Buffer.from(JSON.stringify(body)) : null;
+    const req = https.request({ host, path, method: data ? 'POST' : 'GET', family: 4, headers: Object.assign(
+      { 'User-Agent': 'Aurora/2.6.5 (webOS TV)', 'Accept': host === 'kitsu.io' ? 'application/vnd.api+json' : 'application/json' },
+      data ? { 'Content-Type': 'application/json', 'Content-Length': data.length } : {}) }, res => {
+      let text = '';
+      res.setEncoding('utf8');
+      res.on('data', s => { text += s; if (text.length > 2e6) req.destroy(Error('Answer too large')); });
+      res.on('end', () => {
+        if (res.statusCode !== 200) return reject(Error('HTTP ' + res.statusCode));
+        try { resolve(JSON.parse(text)); } catch (_) { reject(Error('Not JSON')); }
+      });
+      res.on('error', reject);
+    });
+    const timer = setTimeout(() => req.destroy(Error('Connection timed out')), 8500);
+    req.on('close', () => clearTimeout(timer));
+    req.on('error', reject);
+    if (data) req.write(data);
+    req.end();
+  });
+}
+const stillURL = u => typeof u === 'string' && /^https:\/\/[\w.-]+\/[^\s"'<>]+$/.test(u) ? u : '';
+async function stills(q) {
+  const from = Math.max(1, Math.floor(+q.from) || 1), to = Math.min(from + 99, Math.max(from, Math.floor(+q.to) || from));
+  const out = {};
+  if (/^\d{1,9}$/.test(String(q.kitsu || ''))) {
+    const asks = [];
+    for (let n = from; n <= to; n += 20) {
+      const numbers = Array.from({ length: Math.min(20, to - n + 1) }, (_, i) => n + i).join(',');
+      asks.push(fetchJSON('kitsu.io', '/api/edge/episodes?filter%5BmediaId%5D=' + q.kitsu + '&filter%5BmediaType%5D=Anime&filter%5Bnumber%5D=' +
+        numbers + '&page%5Blimit%5D=20&fields%5Bepisodes%5D=number,thumbnail').then(d => {
+        for (const e of Array.isArray(d && d.data) ? d.data : []) {
+          const a = (e && e.attributes) || {}, u = stillURL(a.thumbnail && a.thumbnail.original);
+          if (Number.isInteger(a.number) && a.number >= from && a.number <= to && u && !out[a.number]) out[a.number] = u;
+        }
+      }, () => {}));
+    }
+    await Promise.all(asks);
+  }
+  if (Object.keys(out).length < to - from + 1 && /^\d{1,9}$/.test(String(q.anilist || ''))) {
+    try {
+      const d = await fetchJSON('graphql.anilist.co', '/', { query: 'query($id:Int){Media(id:$id){streamingEpisodes{title thumbnail}}}', variables: { id: +q.anilist } });
+      for (const e of (d && d.data && d.data.Media && d.data.Media.streamingEpisodes) || []) {
+        const m = /^Episode (\d+)\b/i.exec((e && e.title) || ''), n = m ? +m[1] : 0, u = stillURL(e && e.thumbnail);
+        if (n >= from && n <= to && u && !out[n]) out[n] = u;
+      }
+    } catch (_) { /* Kitsu's stills only */ }
+  }
+  return { stills: out };
+}
+
 async function read(q,request=fetchText){
+  if(q.kind==='stills')return stills(q);
   const path=route(q);
   const order=[...new Set([q.host,...domains].filter(h=>domains.includes(h)))];
   let error;
@@ -125,4 +183,4 @@ async function read(q,request=fetchText){
   }
   throw error;
 }
-module.exports={read,page,parse,route,literal,domains};
+module.exports={read,page,parse,route,literal,domains,stills};

@@ -59,8 +59,8 @@ test('one TV toolbar has one timeline and one settings control',()=>{
   const toolbar=run("watch.a={title:{english:'Series'}};watch.n=1;controls()");
   assert.equal(toolbar.match(/data-action="timeline"/g).length,1);
   assert.equal(toolbar.match(/data-action="playerSettings"/g).length,1);
-  const skips=Array.from(toolbar.matchAll(/data-action="(rewind|forward|skipAhead)"[^>]*>([^<]+)</g),m=>[m[1],m[2]]);
-  assert.deepEqual(skips,[['rewind','−10s'],['forward','+10s'],['skipAhead','+30s']]);
+  // 2.6.4: no −10 s / +10 s / +30 s buttons (the remote's left and right on the timeline and its rewind / forward keys stay).
+  assert.doesNotMatch(toolbar,/data-action="(rewind|forward|skipAhead)"|−10s|\+10s|\+30s/);
   assert.doesNotMatch(toolbar,/quality|captions|\+85s|playerBrowser|provider|returnTV|screenshot|picture.in.picture|fullscreen/i);
 });
 test('browser action stays out of playback settings with fallback enabled',()=>{
@@ -76,7 +76,7 @@ test('browser action stays out of playback settings with fallback enabled',()=>{
   }
 });
 
-test('only the forward skip button changes the timeline by 30 seconds',()=>{
+test('the remote\'s forward key jumps 30 seconds and the timeline arrows 10',()=>{
   const {run,commands}=harness();
   run("action('skipAhead');action('forward');action('rewind')");
   assert.deepEqual(commands.map(x=>x[1]),[80,90,80]);

@@ -2,7 +2,7 @@
 (function (A) {
   'use strict';
   var S = A.S, cfg = A.cfg, hooks = A.hooks, el = A.el, button = A.button;
-  var { DEFAULTS, THEMES, GLASS_TINTS, TINT_STRENGTHS, save, applyTheme, applyTint, setTheme, overallBase,
+  var { DEFAULTS, THEMES, GLASS_TINTS, TINT_STRENGTHS, GLASS_CLEAR, save, applyTheme, applyTint, setTheme, overallBase,
     chooseMyLook, rememberInProfile, setGlassSettings, setDnd, applyProfiles, activeProfile, profilePanel,
     visibleCcGrid, visibleCcButtons, saveCcVisibility, applyCc, inputMenu, hiddenAppsPanel, restartTv,
     ssLabel, ssSeconds, ssTimePanel, pausedLabel, pausedSeconds, pausedTimePanel,
@@ -303,6 +303,11 @@
             save({ glassTintStrength: id }); applyTint(); draw('Tint strength');
           });
         }] : null,
+        ['Glass transparency', GLASS_CLEAR[cfg.glassClear] || '10%', function () {
+          settingChoices('Glass transparency', GLASS_CLEAR, GLASS_CLEAR[cfg.glassClear] ? cfg.glassClear : '10', function (id) {
+            save({ glassClear: id }); applyTint(); draw('Glass transparency');
+          }, null, 'How much of the glass surfaces\u2019 tint is taken away: more of the frosted wallpaper (or the picture, over HDMI) shows through. Off is the look before 2.6.5.');
+        }, function () { resetOption('Glass transparency', function () { save({ glassClear: '10' }); applyTint(); draw('Glass transparency'); }); }],
         ['Liquid Glass TV settings', onOff(cfg.glassTvSettings), function () { setGlassSettings(!cfg.glassTvSettings); }],
         ['Settings pages', SETTINGS_DESIGNS[design()], function () {
           settingChoices('Settings pages', SETTINGS_DESIGNS, design(), function (id) {
@@ -582,6 +587,7 @@
       'Settings pages': ['Look', 'How these settings pages look.', 'sliders'],
       'Restore default appearance': ['Look', 'Puts the theme\'s own look back.', 'sync'],
       'Liquid Glass tint': ['Liquid Glass', 'A colour over every glass surface.', 'leaf'],
+      'Glass transparency': ['Liquid Glass', 'How much the glass surfaces let through.', 'leaf'],
       'Tint strength': ['Liquid Glass', 'How strong the tint is.', 'sun'],
       'Liquid Glass TV settings': ['Liquid Glass', 'LG\'s own settings app drawn as glass.', 'glassSettings'],
       'Weather location': ['Weather', 'The place the weather and temperature are for.', 'sun'],
@@ -617,7 +623,10 @@
       'TV settings': ['TV', 'LG\'s own settings app.', 'settings'],
       'Update launcher': ['Updates', 'Looks for a newer Aurora on GitHub.', 'sync'],
       'Send a report to GitHub': ['Updates', 'Files a bug report with the logs.', 'spark'],
-      'Aurora version': ['Updates', 'The version that runs now.', 'aurora']
+      'Aurora version': ['Updates', 'The version that runs now.', 'aurora'],
+      'Open the picture of the remote': ['Remote', 'Point at a button to see and change what it does.', 'remote'],
+      'Restart the TV': ['Power', 'Starts the TV again.', 'sync'],
+      'Turn off the TV': ['Power', 'Closes the open apps, then turns the TV off.', 'screenOff']
     };
     var openPage = null;                  // the category page on screen: { layer, id } (Settings pages reopens it)
     var rootLayer = null, switching = false;   // the settings screen's own layer: the index, or the root sidebar
@@ -639,8 +648,9 @@
     function keepInView(box, node) {
       if (!box || !box.contains(node)) return;
       var b = box.getBoundingClientRect(), r = node.getBoundingClientRect();
-      if (r.top - 18 < b.top) box.scrollTop -= b.top - r.top + 18;
-      else if (r.bottom + 18 > b.bottom) box.scrollTop += r.bottom - b.bottom + 18;
+      // Room above and below for the focused row's shadow (2.6.5); the box scrolls smoothly (settings-ui.css).
+      var top = r.top - b.top - 14, bottom = r.bottom - b.bottom + 30;
+      if (top < 0) box.scrollTop += top; else if (bottom > 0) box.scrollTop += bottom;
     }
     function settingRow(item, look, catId, run, scroller) {
       var meta = META[item[0]] || [];
@@ -664,7 +674,20 @@
       holder.textContent = '';
       var groups = {}, focused = null;
       pages[id](redraw).filter(Boolean).forEach(function (item) {
-        var r = settingRow(item, look, id, function () { item[2](); if (A.topLayer() === layerOf()) redraw(item[0]); }, scroller);
+        var r = settingRow(item, look, id, function () {
+          // A switch slides first, then the page is drawn again with the new value (2.6.5).
+          if (r.classList.contains('isSwitch')) {
+            r.classList.toggle('switchOn');
+            item[2]();
+            setTimeout(function () {
+              if (A.topLayer() !== layerOf()) return;
+              var at = S.focus && holder.contains(S.focus) ? S.focus.querySelector('.rLabel') : null;
+              redraw(at ? at.textContent : null);
+            }, 220);
+            return;
+          }
+          item[2](); if (A.topLayer() === layerOf()) redraw(item[0]);
+        }, scroller);
         if (item[0] === 'Search & Cinema Mode') mediaRow = r.querySelector('.rValue');
         if (item[0] === 'Aurora version') versionRow = r.querySelector('.rValue');
         var target = holder;
@@ -725,7 +748,9 @@
       var title = el('h2', '', ''), summary = el('p', 'settingsSummary', ''), scroller = el('div', 'settingsScroll');
       var rows = el('div', 'rows'), credits = el('p', 'settingsCredits', CREDITS), items = {}, powerItem;
       var moving = null, movingFrom = null;
-      scroller.appendChild(rows); main.appendChild(title); main.appendChild(summary); main.appendChild(scroller); main.appendChild(credits);
+      // The pane's content fades in on a category change (2.6.5).
+      var paneBody = el('div', 'settingsSideBody');
+      scroller.appendChild(rows); [title, summary, scroller, credits].forEach(function (n) { paneBody.appendChild(n); }); main.appendChild(paneBody);
       side.appendChild(el('h3', 'settingsSideTitle', 'Aurora settings'));
       page.appendChild(side); page.appendChild(main);
       function sideItem(cid, name, iconHtml, run, hold) {
@@ -734,7 +759,7 @@
         item.appendChild(icon); item.appendChild(el('span', 'rLabel', name));
         item.onFocused = function () {
           clearTimeout(timer);
-          if (cid && cid !== current && !moving) timer = setTimeout(function () { if (A.topLayer() === layer) show(cid); }, 160);
+          if (cid && cid !== current && !moving) timer = setTimeout(function () { if (A.topLayer() === layer && side.contains(S.focus)) show(cid, true); }, 160);
         };
         side.appendChild(item);
         return item;
@@ -769,14 +794,27 @@
           if (moving) return putDown();
           clearTimeout(timer);
           if (cid === 'remote') return remotePage();
-          if (cid !== current) show(cid);
+          if (cid !== current) show(cid, true);
           var first = rows.querySelector('.f'); if (first) A.setFocus(first);
         }, function () { pickUp(item); });
         item.dataset.category = cid;
       });
-      powerItem = sideItem('', 'Power', A.UI.screenOff, function () { if (moving) return putDown(); powerPanel(); });
+      // Power has its own pane too (2.6.5): Restart and Turn off on the right, like every category.
+      powerItem = sideItem('power', 'Power', A.UI.screenOff, function () {
+        if (moving) return putDown();
+        clearTimeout(timer);
+        if (current !== 'power') show('power', true);
+        var first = rows.querySelector('.f'); if (first) A.setFocus(first);
+      });
       function draw(label) {
         if (layer && A.topLayer() !== layer) return;
+        if (current === 'power') {
+          rows.textContent = '';
+          [['Restart the TV', '›', restartTv], ['Turn off the TV', '›', turnOffTv]].forEach(function (item) {
+            rows.appendChild(settingRow(item, 'sidebar', 'power', item[2], scroller));
+          });
+          return;
+        }
         if (current === 'remote') {
           rows.textContent = '';
           rows.appendChild(settingRow(['Open the picture of the remote', '›', remotePage], 'sidebar', 'remote', remotePage, scroller));
@@ -784,13 +822,17 @@
         }
         fillRows(current, rows, 'sidebar', draw, label, function () { return layer; }, scroller);
       }
-      function show(cid) {
+      function show(cid, animate) {
         current = cid;
         Object.keys(items).forEach(function (k) { items[k].classList.toggle('on', k === cid); });
-        title.textContent = labels[cid]; summary.textContent = SUMMARY[cid] || '';
+        if (powerItem) powerItem.classList.toggle('on', cid === 'power');
+        title.textContent = cid === 'power' ? 'Power' : labels[cid];
+        summary.textContent = cid === 'power' ? 'Turn off closes the open apps first, so nothing is left running in standby.' : SUMMARY[cid] || '';
         credits.style.display = cid === 'streaming' ? '' : 'none';
-        scroller.scrollTop = 0;
+        if (scroller.scrollTo) scroller.scrollTo({ top: 0, behavior: 'instant' }); else scroller.scrollTop = 0;
         draw();
+        if (animate && paneBody.animate && !A.overlay) paneBody.animate([{ opacity: 0, transform: 'translate3d(0,10px,0)' }, { opacity: 1, transform: 'none' }],
+          { duration: 180, easing: 'cubic-bezier(.2,.8,.2,1)' });
       }
       show(id);
       layer = A.pushLayer({ el: page, instant: A.overlay, first: root && !focus ? '.settingsSideItem.on' : '.settingsSideMain .f',
@@ -799,8 +841,28 @@
             if (direction === 'up' || direction === 'down') moveBy(direction === 'up' ? -1 : 1);
             return true;
           }
-          if (direction !== 'left' || !main.contains(S.focus) || !items[current]) return false;
-          A.setFocus(items[current]);
+          // 2.6.5: each column is a straight list; ▲ ▼ never cross to the other column, ▶ from a category enters its
+          // first setting (showing that category first if the pause had not shown it yet), ◀ goes back to the category.
+          var inSide = side.contains(S.focus);
+          if (direction === 'up' || direction === 'down') {
+            var list = Array.prototype.filter.call((inSide ? side : main).querySelectorAll('.f'), function (n) { return n.offsetParent; });
+            var next = list[list.indexOf(S.focus) + (direction === 'up' ? -1 : 1)];
+            if (next) A.setFocus(next);
+            return true;
+          }
+          if (direction === 'right' && inSide) {
+            var cid = S.focus.dataset.category || (S.focus === powerItem ? 'power' : '');
+            if (!cid || cid === 'remote' && !rows.querySelector('.f')) return true;
+            clearTimeout(timer);
+            if (cid !== current) show(cid, true);
+            var first = rows.querySelector('.f'); if (first) A.setFocus(first);
+            return true;
+          }
+          if (direction === 'left' && !inSide) {
+            var back = current === 'power' ? powerItem : items[current];
+            if (back) A.setFocus(back);
+            return true;
+          }
           return true;
         },
         onBack: function () { return putDown(true); },

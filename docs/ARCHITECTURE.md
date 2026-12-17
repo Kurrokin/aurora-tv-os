@@ -1,5 +1,17 @@
 # Architecture
 
+## 2.6.5
+
+**Catalog glides (`app/catalog/tv.js`, `anime.js`: `glide()`, `aim()`, `focusScroll()`).** Arrow moves scroll `main` and `.rail` with a requestAnimationFrame ease-out (140–240 ms); a held arrow retargets the running glide, and the focus math measures from where a glide is heading. A page drawn anew (`render`) sets `instantGlide`, so it appears in place. `main` and `.rail` are GPU scroll layers (`will-change: scroll-position`) with `overflow-anchor: none`. The wheel moves the page also over shelves; a sideways wheel moves a shelf.
+
+**Anime title page (`titleDetails`, `wdEpisode`, `loadStills` in `app/catalog/anime.js`; `.wd*` styles copied from `tv.css`).** The same track model as the TV title page (`.wdTrack`, `wdMove`, `wdFocus`). Backdrop and logo come from the series' `artworks` (TVDB background, TMDB clearart). Episode stills: `tv/catalog-anime.js` kind `stills` asks Kitsu (`/api/edge/episodes` with an episode-number list, 20 a request) and fills gaps from AniList `streamingEpisodes`; the page patches cards as they arrive and caches them per series (12 series). Episode layouts: Title page (default, one-time migration `pageVersion: 2`), Thumbnails, Classic, List, Grid; 60 episodes a page on the title page, 24 elsewhere.
+
+**Player bar and green.** The bar is a three-column grid (`.barSide`, `.transport`, `.barSide.end`). After a green press hides the controls, a pointer move within 60 px and 1.5 s (`quietPointer`) does not bring them back.
+
+**Glass transparency (`glassClear` setting, `html[data-glass-clear]`, `--glass-keep` in `app/themes.css`).** Every glass tint (`--glass-tint`, `--liquid-plain`, `--liquid-scrim`, the plain glass gradients) multiplies its alpha by `--glass-keep` (Off 1, 10 % 0.9, 30 % 0.7, 50 % 0.5, 100 % 0); in the overlay app at least 0.6.
+
+**Quick Settings and the picker.** The picker is `instant` in the overlay; its captured glass is baked in idle time on a `willReadFrequently` canvas. Quick Settings paints its saved values (`ccText`) before its first open in a fresh page; in the launcher the drawer slides 40 px and fades (0.24 s open, 0.16 s close). aurorad answers `/status` from the running connectionmanager subscription (`lastConn`) and reads the Wi-Fi radio only when not connected; it logs the glass capture time; it runs with `MALLOC_ARENA_MAX=2` (`tv/init.d/aurora`). Measurements: [verification/2.6.5.md](verification/2.6.5.md).
+
 ## 2.6.3
 
 **Stream relay (`tv/stream-relay.js`, the root cause of the TV episode skip).** The provider's CDN answers an open range (`bytes=N-`) with a small piece (2.35 MB of 1.55 GB measured); desktop browsers ask again, the C4's media pipeline takes it for the end of the file and the video reports `ended` at its duration. aurorad serves `http://127.0.0.1:7777/relay/<token>/<address in base64url>/video.mp4` (the TV's media stack did not open a relay address with a query string) and asks upstream piece after piece until the requested range is complete (a piece that breaks off is asked again from where it stopped, up to 3 redirects are followed and checked again, the idle limit runs only while data flows so a paused player keeps its stream). If the relay fails, the page and Aurora's own player fall back once to the direct address; after an aurorad restart the guard hands the open page the new relay address. Only https addresses on named public hosts (each resolved address checked against private ranges), port 443, GET with a byte range, and the random token of this aurorad start. It is answered before aurorad's `fromWebsite` check, because the media requests come from the https player page. Users: Aurora's own player (`/catalog/tv` play results get `relay` for progressive sources; `streamOf()` in `app/catalog/tv.js`; the catalog page's CSP allows media from `http://127.0.0.1:7777`) and Aurora TV Player (the page script, below, hands every progressive `<video>` address to the relay and keeps the site's own address in `src`/`currentSrc`).
@@ -539,6 +551,7 @@ No npm dependencies. Talks to webOS with `luna-send` subprocesses.
 | `GET /recent`, `POST /recent/close-all` | read the history or close running user apps, leave an active HDMI, and clear the history |
 | `GET /volume`, `POST /volume {volume}` | TV volume |
 | `GET /wifi` | nearby network names (view only) |
+| `GET /wifi/state`, `POST /wifi/power {on, localKey}` | Wi-Fi radio on or off (2.6.4, Quick Settings → Wi-Fi switch). On: the TV rejoins its saved network; after 15 s Aurora asks it to join the one it was on (`state.json` `wifiJoined`). `switching` while a switch runs |
 | `GET /media/{status,search,trending,discover,providers,title}` | TMDB proxy (`tv/media.js`); the key is read from `tmdb.key` and never sent to the app |
 | `GET /privacy` | blocker mode and counts, ACR / Live Plus state, consent flags, Limit ad tracking, LG ad and upload settings, background services |
 | `POST /privacy {action,...}` | `adblock {mode}`, `acr {on}`, `consent {key,on}`, `limitAdTracking {on}`, `resetAdId`, `lgSetting {id,on}`, `service {id,on}`, `lockdown` |

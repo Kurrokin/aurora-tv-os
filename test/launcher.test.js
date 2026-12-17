@@ -80,7 +80,10 @@ test('solo mode suspends frame work between bursts and cancels the pending wake 
   assert.ok(sleep && sleep.delay >= 600 && sleep.delay <= 1400);
   assert.equal(next, null);
   window.Fireworks.stop();
-  assert.equal(sleep, null);
+  // 2.6.5: the pending wake is cancelled; what remains is the release of the full-screen buffer after the fade.
+  assert.ok(sleep && sleep.delay === 450);
+  sleep.fn();
+  assert.equal(canvas.width, 1);
   assert.equal(next, null);
   window.Fireworks.start('off');
   assert.equal(next, null);

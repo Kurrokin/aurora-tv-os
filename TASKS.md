@@ -4,14 +4,34 @@ Status: ✅ done and verified on the TV · 🟡 done in code, not deployed or no
 
 ## Open tasks — consolidated 2026-12-07 (updated 2026-12-12; new items 2026-12-12 and 2026-12-11)
 
+### December 17 (2.6.5)
+
+- ✅ **Anime title page** (episode layout "Title page", the default) like the TV menu's, with Kitsu / AniList episode stills; **Thumbnails** layout (the classic page with stills). Closes the two anime tasks of December 16.
+- ✅ **Arrow moves glide** in the TV and Anime menus; **wheel** scrolls the anime (and TV) menu up and down also over a shelf.
+- ✅ **Player bar** (TV and Anime): time left, previous / play / next centred, the rest right.
+- ✅ **Green on the timeline**: a pointer twitch no longer brings the hidden controls back.
+- ✅ **Glass transparency** (Appearance): Off / 10 % (default) / 30 % / 50 % / 100 %.
+- ✅ **Speed and memory** (Codec and Layoutc reviews): Quick Settings 51–58 fps and the picker 56 fps over HDMI in their first second, aurorad 37 MB RSS. [Evidence](docs/verification/2.6.5.md).
+- ✅ **Launcher settings Sidebar** (Layoutc): column focus, Power pane, wheel, switch, type scale, scrolling, fade.
+- ⬜ **Measure first (Codec)**: settingsservice / EIM subscriptions instead of the 2 s and 1.5 s polls, `--max-semi-space-size`, shared localStorage, releasing the old wallpaper image, `v8ExtraFlags` on the overlay.
+- ⬜ **Owner's call (Layoutc B2)**: keep the input picker's captured-screen glass over HDMI (now baked after the first frames) or use the plain glass like Quick Settings.
+- 🟡 **Aurora TV Player after an aurorad restart** moves a relayed stream to the new relay: covered by a test, not run on the TV.
+
+### December 17 (2.6.4)
+
+- ✅ **2.6.4 · Quick Settings Wi-Fi switch** across from the title: off and on, rejoining the saved network (checked on the TV twice: off, then on and connected to the saved network in 1–2 s). Codec review applied (the radio is checked after switching, a saved network without AutoConnect is rejoined, focus starts on the list, a switch still running is shown when the panel reopens).
+- ✅ **2.6.4 · Anime player: Server 1 / Server 2** instead of HD-1 / HD-2 (checked on the TV).
+- ✅ **2.6.4 · No −10 / +10 / +30 buttons** in the TV and Anime players (checked on the TV).
+- ✅ **Check of every request in the session:** [docs/owner-requests-check-2026-12-17.md](docs/owner-requests-check-2026-12-17.md).
+
 ### December 16
 
 - ✅ **2.6.3 · TV episodes jumped to the next one on their own.** Root cause found on the C4 with the owner's own seek clicks (A Quiet Series S6 E4): the CDN answers a seek's open range with a 2.35 MB piece; the TV's pipeline took it for the end of the file and reported `ended`, and watched.cx opened the next episode. Fixed with a stream relay in aurorad (seek to 20:00 keeps playing on the TV) and a false-end guard in Aurora TV Player. [Evidence](docs/verification/2.6.3.md). Checked on the TV in both players.
 - ✅ **2.6.3 · Watched API setting** (TV menu Settings → Connection, default on): catalog and direct streams from the app API (owner's OpenAPI file); pages and Aurora TV Player as fallback. Checked on the TV: switch, catalog, own player through the relay with a seek and a pause. The API has no cast photos, scores or air dates (My schedule reads the pages).
 - ✅ **2.6.3 · TV exit route like Anime** (checked on the TV in both players). BACK in a TV episode → **Leave this episode?** → Back to episodes (that episode selected) → BACK → TV Home → BACK → launcher.
-- 🟡 **2.6.3 · New TV title page after watched.cx/browse/tv/100001** (logo, facts panel, rating, Mark as watched, episode cards with stills, Cast, More like this, season drop-down, smooth glide). Font setting: DM Sans, Outfit or the launcher's font. Checked in desktop Chromium with recorded data; reviewed by Codec and Layoutc (findings applied).
+- ✅ **2.6.3 · New TV title page after watched.cx/browse/tv/100001** (logo, facts panel, rating, Mark as watched, episode cards with stills, Cast, More like this, season drop-down, smooth glide). Font setting: DM Sans, Outfit or the launcher's font. Checked on the TV (glide 46–53 fps) and in desktop Chromium; reviewed by Codec and Layoutc (findings applied).
 - ✅ **2.6.3 · Anime next episode sometimes did not start** (checked on the TV: Up next → OK → next episode). OK on the Up next prompt paused the episode instead; now it plays the next one, the end advances also on Paused, one lookup retry. New Up next card (Anime and TV) and the same Leave card in both players.
-- 🟡 **2.6.3 · Launcher settings switches** printed On/Off under the knob; fixed.
+- ✅ **2.6.3 · Launcher settings switches** printed On/Off under the knob; fixed (checked on the TV, 2026-12-17).
 - ⬜ **Anime submenu: an episode layout with each episode's thumbnail** (owner, 2026-12-16).
 - ⬜ **Anime submenu: an episode layout like the new TV title page** (owner, 2026-12-16).
 

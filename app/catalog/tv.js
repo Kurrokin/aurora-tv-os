@@ -200,8 +200,13 @@ document.addEventListener('mouseup',()=>{
   if(hold.opened)ignoreClickUntil=Date.now()+500;
   cancelHold();
 });
+// Where the Magic Remote's pointer last was, and a green press that hid the player's controls (2.6.5): pressing the
+// button makes the remote twitch, and the pointer that comes back with that twitch must not bring the controls straight
+// back. They return once the pointer really moves (60 px) or after 1.5 s.
+let pointerAt=null,quietPointer=null;
 document.addEventListener('mousemove',e=>{
   if(hold?.input==='pointer'&&!hold.opened&&!hold.button.contains(e.target))cancelHold();
+  pointerAt={x:e.clientX,y:e.clientY};
 });
 document.addEventListener('contextmenu',e=>{if(hold||heldTitle(e.target.closest('button')))e.preventDefault()});
 document.addEventListener('dragstart',e=>{if(hold)e.preventDefault()});
@@ -424,13 +429,18 @@ function details(){
   return header(true)+'<main class="detail">'+hero(a,true)+'<section class="episodes"><div class="row"><h2>Episodes <small> &nbsp;'+eps.length+'</small></h2>'+groups+btn('seasons',a.season===0?'Specials':'Season '+a.season,'btn chip')+'</div>'+
     (eps.length?'<div class="list episode'+esc(cfg.episodeLayout)+'">'+eps.slice(start,start+24).map(episodeButton).join('')+'</div>':'<p>No episodes available yet.</p>') +credits+(cfg.showFallback?'<div class="actions">'+btn('web',icon('external')+' Open in browser','btn chip')+'</div>':'')+'</section>'+related+'</main>';
 }
-let index=new Map(),animeData;
-remember(load('titles',[]));
-function remember(items){
+// The title index (2.6.5): kept in memory and written at most every 3 s (and when the page hides), not on every reply:
+// each save serialised about 1400 titles and copied them into the TV's storage.
+let index=new Map(),animeData,titlesTimer=0;
+function saveTitles(){clearTimeout(titlesTimer);titlesTimer=0;save('titles',Array.from(index.values(),compactTitle))}
+function remember(items,persist=true){
   for(const x of items)if(x?.key){index.delete(x.key);index.set(x.key,x)}
   while(index.size>1400)index.delete(index.keys().next().value);
-  save('titles',Array.from(index.values(),compactTitle));
+  if(persist){clearTimeout(titlesTimer);titlesTimer=setTimeout(saveTitles,3000)}
 }
+remember(load('titles',[]),false);
+addEventListener('pagehide',()=>{if(titlesTimer)saveTitles()});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&titlesTimer)saveTitles()});
 function localResults(f={},offset=0){
   const q=(f.q||'').trim().toLowerCase();
   let list=visible([...index.values()]).filter(a=>(!q||[a.title.english,a.title.original].some(t=>t?.toLowerCase().includes(q)))&&
@@ -466,6 +476,53 @@ function content(){
 
   return header()+'<main class="wrap">'+body+'</main>';
 }
+// Focus moves glide (2.6.5): the page or shelf eases to where the focus needs it in about a fifth of a second. A held
+// arrow retargets the running glide from where it is, so the motion never stops and restarts; the focus math measures
+// from where a glide is heading (aim), not from the frame it is on.
+const glides=new WeakMap();
+let instantGlide=false;   // a page drawn anew appears where its focus is
+const scrollProp=axis=>axis==='x'?'scrollLeft':'scrollTop';
+const aim=(el,axis)=>glides.get(el)?.[axis]?.to??el[scrollProp(axis)];
+function glide(el,axis,to){
+  const prop=scrollProp(axis),max=axis==='x'?el.scrollWidth-el.clientWidth:el.scrollHeight-el.clientHeight;
+  to=Math.round(Math.max(0,Math.min(max,to)));
+  const runs=glides.get(el)||{},old=runs[axis];
+  if(old&&old.to===to)return;
+  if(old)cancelAnimationFrame(old.raf);
+  const from=el[prop];
+  if(instantGlide||Math.abs(to-from)<1||typeof requestAnimationFrame!=='function'){delete runs[axis];el[prop]=to;return}
+  const run={to,from,start:performance.now(),dur:Math.min(240,140+Math.abs(to-from)*.1)};
+  const step=now=>{
+    const t=Math.min(1,(now-run.start)/run.dur),e=1-Math.pow(1-t,3);
+    el[prop]=run.from+(run.to-run.from)*e;
+    if(t<1&&runs[axis]===run)run.raf=requestAnimationFrame(step);else if(runs[axis]===run)delete runs[axis];
+  };
+  runs[axis]=run;glides.set(el,runs);run.raf=requestAnimationFrame(step);
+}
+function stopGlide(el){const runs=glides.get(el);if(runs){for(const k in runs)cancelAnimationFrame(runs[k].raf);glides.delete(el)}}
+function focusScroll(el){
+  const r=el.getBoundingClientRect(),m=el.closest('main'),rail=el.closest('.rail');
+  if(rail){
+    const side=innerWidth*.046,left=rail.getBoundingClientRect().left+side,to=aim(rail,'x'),shift=to-rail.scrollLeft,l=r.left-shift,rr=r.right-shift;
+    if(l<left)glide(rail,'x',to+l-left);else if(rr>innerWidth-side)glide(rail,'x',to+rr-innerWidth+side);
+  }
+  if(m){
+    const to=aim(m,'y'),shift=to-m.scrollTop,top=r.top-shift,bottom=r.bottom-shift;
+    if(el.closest('.hero'))glide(m,'y',0);
+    else if(el.closest('.episodes .row'))glide(m,'y',Math.max(0,to+top-innerHeight*.22));
+    else if(el.closest('.episodes .list')){
+      const row=$('.episodes .row'),pinned=$('header').offsetHeight+row.offsetHeight+innerWidth*.006;
+      if(top<pinned||bottom>innerHeight*.96){
+        // Align the first visible row under the pinned range and audio controls.
+        let first=el;
+        while(first.previousElementSibling&&bottom-(first.previousElementSibling.getBoundingClientRect().top-shift)<innerHeight*.73-pinned)first=first.previousElementSibling;
+        glide(m,'y',to+first.getBoundingClientRect().top-shift-pinned);
+      }
+    }
+    else if(bottom>innerHeight*.95||top<innerHeight*.13)glide(m,'y',to+top+r.height/2-innerHeight*.54);
+  }else if(!el.closest('header'))el.scrollIntoView({block:'nearest',inline:'nearest'});
+  if(el.closest('header')&&$('main'))glide($('main'),'y',0);
+}
 function focus(el,scroll=true){
   if(!el)return;
   el.focus({preventScroll:true});
@@ -474,24 +531,7 @@ function focus(el,scroll=true){
     else if(el.closest('header'))wdMove(0);
     return;
   }
-  if(!scroll)return;
-  const r=el.getBoundingClientRect(),m=el.closest('main'),rail=el.closest('.rail');
-  if(rail){const side=innerWidth*.046,left=rail.getBoundingClientRect().left+side;if(r.left<left)rail.scrollLeft+=r.left-left;if(r.right>innerWidth-side)rail.scrollLeft+=r.right-innerWidth+side}
-  if(m){
-    if(el.closest('.hero'))m.scrollTop=0;
-    else if(el.closest('.episodes .row'))m.scrollTop=Math.max(0,m.scrollTop+r.top-innerHeight*.22);
-    else if(el.closest('.episodes .list')){
-      const row=$('.episodes .row'),top=$('header').offsetHeight+row.offsetHeight+innerWidth*.006;
-      if(r.top<top||r.bottom>innerHeight*.96){
-        // Align the first visible row under the pinned range and audio controls.
-        let first=el;
-        while(first.previousElementSibling&&r.bottom-first.previousElementSibling.getBoundingClientRect().top<innerHeight*.73-top)first=first.previousElementSibling;
-        m.scrollTop+=first.getBoundingClientRect().top-top;
-      }
-    }
-    else if(r.bottom>innerHeight*.95||r.top<innerHeight*.13)m.scrollTop+=r.top+r.height/2-innerHeight*.54;
-  }else if(!el.closest('header'))el.scrollIntoView({block:'nearest',inline:'nearest'});
-  if(el.closest('header')&&$('main'))$('main').scrollTop=0;
+  if(scroll)focusScroll(el);
 }
 function render(target){
   titleItems.length=0;
@@ -509,7 +549,8 @@ function render(target){
     detail.addEventListener('scroll',()=>nav.classList.toggle('solid',episodes.getBoundingClientRect().top<=nav.offsetHeight+1),{passive:true});
   }
   const sel=target&&Array.from(app.querySelectorAll('button')).find(b=>b.dataset.action===target);
-  focus(sel||app.querySelector('main .primary,main button,.split button,main input')||app.querySelector('button'),!!sel);
+  instantGlide=true;
+  try{focus(sel||app.querySelector('main .primary,main button,.split button,main input')||app.querySelector('button'),!!sel)}finally{instantGlide=false}
 }
 function acceptCatalog(data){
   const find=rx=>data.rows.find(r=>rx.test(r.title))?.items||[];
@@ -823,7 +864,8 @@ function releaseGreen(ev){
   cancelGreen();
   if(press.long||!watch||watch!==press.owner||watch.quality||watch.settings||watch.closing||overlay.innerHTML)return;
   const bar=player.querySelector('.controls');
-  if(bar?.classList.contains('hide'))showControls();else if(bar)hideControls();
+  if(bar?.classList.contains('hide')){quietPointer=null;showControls()}
+  else if(bar){hideControls();quietPointer={until:Date.now()+1500,x:pointerAt?.x,y:pointerAt?.y}}
 }
 document.addEventListener('keyup',releaseGreen);
 document.addEventListener('keyup',e=>{if(e.keyCode===38||e.keyCode===40)wdTrack()?.classList.remove('held')});
@@ -907,12 +949,12 @@ function controls(){
   return '<div class="topControls"><div class="row">'+compact('stop','back','Back to episodes')+'<div class="nowPlaying"><h2>'+esc(title(w.a))+'</h2><small>'+esc(w.a.format==='Movie'?'Movie':'S'+w.a.season+' E'+w.n+' · '+w.label)+'</small></div>'+
     toggle('autoplay','Auto play')+toggle('auto','Auto next')+toggle('skip','Auto skip')+'</div></div>'+
     '<div class="controls">'+timeline()+
-    '<div class="actions">'+compact('previousEpisode','previous','Previous episode')+compact('toggle','play','Play or pause')+compact('nextEpisode','skip','Next episode')+
-    compact('sound','sound','Mute or unmute')+'<small id="clock">Loading…</small><div class="gap"></div>'+
-    btn('rewind','−10s','compact textControl')+btn('forward','+10s','compact textControl')+btn('skipAhead','+30s','compact textControl')+
+    // 2.6.5: the time on the left, previous / play / next in the middle, the rest on the right.
+    '<div class="actions"><div class="barSide"><small id="clock">Loading…</small></div><div class="transport">'+compact('previousEpisode','previous','Previous episode')+compact('toggle','play','Play or pause')+compact('nextEpisode','skip','Next episode')+'</div><div class="barSide end">'+
+    compact('sound','sound','Mute or unmute')+
     (w.alternate&&['Server & soundtrack','Server only'].includes(cfg.bar)?btn('server',esc(w.source.name),'compact textControl','Switch video server'):'')+
     (['Server & soundtrack','Soundtrack only'].includes(cfg.bar)?btn('playerLang',esc(w.source.language),'compact textControl'):'')+
-    compact('playerSettings','gear','Player settings')+'</div>'+
+    compact('playerSettings','gear','Player settings')+'</div></div>'+
     '<div class="hint" aria-live="polite"></div></div><div class="upNext" hidden></div>';
 }
 function playbackRow(row){
@@ -1218,7 +1260,7 @@ function back(){
   ++serial;
   if(stack.length){state=stack.pop();render(state.focus)}
   else if(state.page!=='Home')navigate('Home',{},'root');
-  else if($('main')?.scrollTop>5){$('main').scrollTop=0;focus($('main button'))}
+  else if($('main')?.scrollTop>5){focus($('main button'),false);glide($('main'),'y',0)}
   else frameElement.catalog.close();
 }
 function action(key){
@@ -1473,6 +1515,11 @@ document.addEventListener('keydown',ev=>{
 });
 document.addEventListener('mousemove',e=>{
   if(!watch||watch.quality||watch.closing||!e.target.closest('.reveal,.controls,.topControls,.upNext'))return;
+  if(quietPointer){
+    const still=quietPointer.x==null||Math.hypot(e.clientX-quietPointer.x,e.clientY-quietPointer.y)<60;
+    if(Date.now()<quietPointer.until&&still)return;
+    quietPointer=null;
+  }
   showControls();if(e.target.closest('.track'))pointerTime(e);else clearPreview();
 });
 player.addEventListener('click',e=>{
@@ -1504,7 +1551,13 @@ document.addEventListener('wheel',e=>{
     else wdMove((track.wdY||0)+Math.sign(e.deltaY)*innerHeight*.3);
     return;
   }
-  const rail=e.target.closest('.rail');if(rail&&Math.abs(e.deltaY)>0){e.preventDefault();rail.scrollLeft+=Math.sign(e.deltaY)*innerWidth*.21}
+  // Other pages (2.6.5): up and down move the page also with the pointer over a shelf; a shelf moves sideways with a
+  // sideways wheel or Shift. Each step glides.
+  if(watch||overlay.innerHTML)return;
+  const dy=e.deltaY,dx=e.deltaX||(e.shiftKey?dy:0),rail=e.target.closest('.rail');
+  if(rail&&dx){e.preventDefault();glide(rail,'x',aim(rail,'x')+Math.sign(dx)*innerWidth*.21);return}
+  const box=e.target.closest('main,.split .list')||$('main');
+  if(box&&dy&&box.scrollHeight>box.clientHeight){e.preventDefault();glide(box,'y',aim(box,'y')+Math.sign(dy)*innerHeight*.3)}
 },{passive:false});
 document.addEventListener('visibilitychange',()=>{if(document.hidden){if(watch){send('pause');storeProgress()}}else onForeground()});
 window.addEventListener('pagehide',storeProgress);

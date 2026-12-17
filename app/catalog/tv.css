@@ -558,3 +558,22 @@ button.holding{animation:holdTitle .65s ease-out forwards}
   outline:none;box-shadow:0 .5rem 1.5rem #00000059;transform:scale(1.04)}
 @keyframes cpFade{from{opacity:0}}
 @keyframes cpIn{from{opacity:0;transform:translate3d(0,.73rem,0) scale(.97)}}
+/* Moving between titles (2.6.5): the poster in focus lifts a little, and the page or shelf glides to it (glide() in the
+   script). Transform only, so the move stays on the GPU. */
+.card .pic{transition:transform .2s cubic-bezier(.2,.8,.25,1)}
+.card:focus .pic{transform:scale(1.04)}
+@media (prefers-reduced-motion:reduce){.card .pic{transition:none}}
+main,.rail{overflow-anchor:none}   /* glides set the scroll position; the browser must not shift it under them */
+/* The player bar (2.6.5): the time at the far left, previous / play / next in the middle of the screen, sound, server
+   and settings at the right. A three-column grid keeps the middle group centred whatever the sides hold. */
+.controls .actions{display:grid;grid-template-columns:1fr auto 1fr;align-items:center}
+.controls .barSide,.controls .transport{display:flex;align-items:center;gap:.72rem;min-width:0}
+.controls .barSide.end{justify-content:flex-end}
+.controls .transport{gap:1.1rem}
+.controls #clock{margin-left:0}
+/* 2.6.5 (Codec): blurs with nothing to blur. A solid header (opaque in every theme) and the buttons inside already
+   blurred pills sampled a flat fill, yet were filtered again on every frame the page moved under them. */
+.site header.solid,.site header.solid nav,.site header.solid .tools,.site header .round,.siteHero .duo .round{backdrop-filter:none}
+/* 2.6.5: the page and the shelves scroll as ready GPU layers, so a glide frame moves them instead of repainting the
+   posters (TV menu Home on the C4: 39 → 48 fps during arrow moves). */
+main,.rail{will-change:scroll-position}
