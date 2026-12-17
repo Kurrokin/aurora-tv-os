@@ -60,4 +60,4 @@ Each request from the owner in this session, what was done and how it was checke
 | Green on the timeline: controls vanish and come straight back | ✅ | A pointer twitch no longer brings them back |
 | Glass transparency 10 % (30 / 50 / 100 % / Off) for the theme | ✅ | Launcher settings → Appearance → Glass transparency, default 10 % |
 | Faster, more efficient, smoother on the TV's web engine | ✅ | See the measurements in [verification/2.6.5.md](verification/2.6.5.md) |
-| Deploy and upload to GitHub when all is done | ✅ | Deployed; pushed as 2.6.5 |
+| Deploy and upload to GitHub when all is done | ✅ | Deployed; pushed as 2.6.5 (`9ecb104`) |
