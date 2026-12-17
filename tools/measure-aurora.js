@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /* Measures Aurora on the TV (2.6.3): memory of its processes, and frame pacing while Home moves, while Quick Settings
  * opens and while the input picker opens. Run on the TV next to tools/cdp.js (copied to /tmp):
- *   node /tmp/measure-aurora.js [memory|home|quick|inputs|all]
+ *   node /tmp/measure-aurora.js [memory|home|quick|inputs|hdmi3|all]
+ * "hdmi3" requires permission, HDMI 3 already selected and a hidden, idle overlay. It never switches inputs.
  * "home", "quick" and "inputs" change what is on screen: Aurora comes in front, Quick Settings / the input picker open
  * and close again. Frames are requestAnimationFrame callbacks in the page that animates (what the renderer produced,
  * not what the panel showed). */
@@ -9,7 +10,7 @@
 const fs = require('fs');
 const http = require('http');
 const { execSync } = require('child_process');
-const { json, connect } = require('/tmp/cdp.js');
+const { json, connect } = require('./cdp');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const what = process.argv[2] || 'all';
 
@@ -63,6 +64,48 @@ async function key(cdp, code) {
 }
 (async () => {
   const out = {};
+  if (what === 'hdmi3') {
+    // With explicit permission only. Measure the first and second visible seconds separately.
+    const front = () => JSON.parse(execSync("luna-send -n 1 -w 2000 luna://com.webos.applicationManager/getForegroundAppInfo '{}' </dev/null")).appId;
+    for (const name of ['control-center','control-center','control-center','inputs']) {
+      const c = await page('com.aurora.cc/overlay.html');
+      if (!c) throw Error('Need an idle overlay');
+      let requested = false;
+      try {
+        if (front() !== 'com.webos.app.hdmi3' || !await evaluate(c, 'document.hidden && !Aurora.S.cc && !Aurora.S.layers.length'))
+          throw Error('Need HDMI 3 and an idle overlay');
+        await evaluate(c, `(()=>{
+          const s=window.__auroraFPS={frames:[]};
+          function frame(t){
+            if(window.__auroraFPS!==s)return;
+            if(!document.hidden){
+              if(!s.frames.length)s.first=Date.now();
+              s.frames.push(t);
+              if(t-s.frames[0]>=2000)return;
+            }
+            requestAnimationFrame(frame);
+          }
+          requestAnimationFrame(frame);
+          return true;
+        })()`);
+        const start=Date.now();
+        requested = true;
+        await cmd(name); await sleep(2700);
+        const {frames:t,first,level,glass,menu}=await evaluate(c, `({...window.__auroraFPS,glass:document.body.classList.contains('bakedGlass'),level:document.documentElement.dataset.screenGlass,menu:Aurora.S.cc?'control-center':Aurora.S.layers.some(l=>l.inputPicker)?'inputs':''})`);
+        if(menu!==name)throw Error('Menu changed during measurement');
+        const i=t.findIndex(v=>v-t[0]>=1000), end=t.length-1;
+        if(i<1 || end<=i || t[end]-t[0]<2000)throw Error('Incomplete sample');
+        console.log(JSON.stringify({name,firstMs:first-start,level,glass,opening:[i,t[i]-t[0]],steady:[end-i,t[end]-t[i]]}));
+      } finally {
+        try {
+          const own=requested && await evaluate(c,`(delete window.__auroraFPS,!document.hidden && (Aurora.S.cc?'control-center':Aurora.S.layers.some(l=>l.inputPicker)?'inputs':''))`);
+          if(own===name && ['com.webos.app.hdmi3','com.aurora.cc'].includes(front()))await cmd(name);
+        } finally { c.close(); }
+      }
+      await sleep(1300);
+    }
+    process.exit(0);
+  }
   if (what === 'memory' || what === 'all') {
     out.memory = processes();
     out.meminfo = execSync("grep -E 'MemTotal|MemAvailable|SwapTotal|SwapFree' /proc/meminfo").toString().trim().split('\n');

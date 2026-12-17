@@ -471,25 +471,46 @@ function create(opts) {
       if (made) { try { fs.unlinkSync(tmp); } catch (e) { /* renamed */ } }
     }
   }
+  // Only skip previously compared copies. Recheck on replacement, edits, policy changes
+  // or after five minutes even on filesystems with coarse timestamp resolution.
+  let jailText, jailActive, jailChecks = new Map();
   function syncJails(text, active) {
     let ids = [], updated = 0, failed = 0;
     try { ids = fs.readdirSync(F.jails); } catch (e) { return { updated: 0, failed: 0 }; }
+    if (text !== jailText || active !== jailActive) jailChecks.clear();
+    jailText = text; jailActive = active;
+    const now = Date.now(), next = new Map();
     ids.forEach(function (id) {
       if (!SAFE_ID.test(id)) return;
       const file = path.join(F.jails, id, 'etc', 'hosts');
       try {
         const st = fs.lstatSync(file);
         if (!st.isFile()) return;
+        const stamp = [st.dev, st.ino, st.size, st.mtimeMs, st.ctimeMs];
+        const key = stamp.every(Number.isFinite) ? stamp.join('/') : '';
+        const last = jailChecks.get(id);
+        if (key && last && key === last.key && now >= last.at && now - last.at < 300000) {
+          next.set(id, last);
+          return;
+        }
         const cur = read(file);
-        if (cur === null || cur === text || (!active && !managed(cur))) return;
+        if (cur === null) return;
+        if (cur === text || (!active && !managed(cur))) {
+          if (key) next.set(id, { key: key, at: now });
+          return;
+        }
         replaceFile(file, text, st.mode & 0o777);
         updated++;
       } catch (e) { if (e.code !== 'ENOENT' && e.code !== 'ENOTDIR') failed++; }
     });
+    jailChecks = next;
     return { updated: updated, failed: failed };
   }
   let jailTimer = null, jailWatch = null, jailQueued = null;
-  function resyncJails() { try { syncJails(read(F.hosts) || '', managed(read(F.hosts))); } catch (e) { /* retried */ } }
+  function resyncJails() {
+    const text = read(F.hosts);
+    if (text && text.trim()) syncJails(text, managed(text));
+  }
   function startJailSync() {
     if (jailTimer) return;
     jailTimer = setInterval(resyncJails, 30000);

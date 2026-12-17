@@ -37,6 +37,7 @@ const CATALOG = [
     title: 'USB camera listener', desc: 'Background USB webcam detection. Unnecessary unless a webcam is attached. Saves about 2.5 MB of RAM.' }
 ];
 
+const serviceBins = new Set(CATALOG.map(it => it.bin));
 function create(opts) {
   opts = opts || {};
   const fs = opts.fs || require('fs');
@@ -78,6 +79,7 @@ function create(opts) {
       if (!/^\d+$/.test(p)) return;
       try {
         const name = path.basename(fs.readlinkSync(path.join(proc, p, 'exe')));
+        if (!serviceBins.has(name)) return;
         if (!bins.has(name)) bins.set(name, []);
         bins.get(name).push(Number(p));
       } catch (e) { /* exited or inaccessible */ }
@@ -100,15 +102,13 @@ function create(opts) {
   function maskFile(item) { return item.unit ? path.join(transient, item.unit) : null; }
   function isMasked(item) { const m = maskFile(item); return !!m && fs.existsSync(m); }
 
-  function item(id) { return CATALOG.filter(function (c) { return c.id === id; })[0] || null; }
-
-  // Holds one service down now
-  async function holdDown(it) { return (await holdDownAll([it])).length === 1; }
+  function item(id) { return CATALOG.find(it => it.id === id) || null; }
   /* Holds these services down together (2.5.5): every mask first, then one systemd reload and one stop for all of them.
      On the C4 each reload during the TV's start took about 6 s, and each mask-reload-stop round was followed by systemd
      restarting WebAppMgr, which ended Aurora's page: with five services held one by one, Aurora was closed and reopened
      four times between 70 s and 100 s after power-on (2026-12-12). Returns the services held down. */
   async function holdDownAll(items) {
+    if (!items.length) return [];
     const sc = systemctl(), ic = initctl(), units = [], held = [];
     for (const it of items) {
       if (sc && it.unit) {
@@ -168,7 +168,7 @@ function create(opts) {
     const off = disabledList().filter(function (x) { return x !== id; });
     let ok;
     if (on) ok = await release(it);
-    else { off.push(id); ok = await holdDown(it); }
+    else { off.push(id); ok = (await holdDownAll([it])).length === 1; }
     if (!ok) return { ok: false, id: id, title: it.title, error: 'could not change it' };
     if (!saveDisabled(off)) return { ok: false, id: id, title: it.title, error: 'changed now, but could not save the choice for the next boot' };
     log(id, on ? 'allowed to run' : 'held down');

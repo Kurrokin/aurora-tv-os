@@ -40,10 +40,10 @@
       for (const prop of ['--glass-img','--glass-color','--liquid-edge','--liquid-depth','--liquid-plain',
         '--liquid-leaf','--liquid-leaf-on','--liquid-scrim','--glass-tint']) {
         const value = css.getPropertyValue(prop).trim();
-        if (value && value !== 'none') root.style.setProperty(prop, value);
-        else root.style.removeProperty(prop);
+        const next = value === 'none' ? '' : value;
+        if (root.style.getPropertyValue(prop) !== next) root.style.setProperty(prop, next);
       }
-      root.style.setProperty('--launcher-font', css.fontFamily);
+      if (root.style.getPropertyValue('--launcher-font') !== css.fontFamily) root.style.setProperty('--launcher-font', css.fontFamily);
     }
     const observer = new MutationObserver(theme);
     frame.catalog = {
@@ -84,7 +84,7 @@
       '<link rel="stylesheet" href="catalog/' + kind + '.css"><link rel="stylesheet" href="catalog/glass.css"></head>' +
       '<body class="glass aurora"><div id="app"><div class="startup" role="status" aria-label="Loading"><div class="spinner"></div></div></div>' +
       '<div id="overlay"></div><div id="player"></div><div id="notice" role="status"></div>' +
-      '<script src="catalog/' + kind + '.js"></script></body></html>';
+      '<script src="catalog/motion.js"></script><script src="catalog/' + kind + '.js"></script></body></html>';
     A.pushLayer(layer);
     A.S.okDown = false;
   };

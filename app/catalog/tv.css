@@ -338,8 +338,8 @@ button.holding{animation:holdTitle .65s ease-out forwards}
 .wdWash:after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,#05050808,#05050815 56%,#05050833),
   radial-gradient(ellipse at 0 34%,#05050857,transparent 52%),radial-gradient(ellipse at 100% 18%,#0505081f,transparent 46%)}
 .wdTrack{position:relative;z-index:1;padding-bottom:5.208rem;will-change:transform;transform:translate3d(0,0,0);
-  transition:transform .5s cubic-bezier(.2,.8,.25,1)}
-.wdTrack.held{transition:transform .16s linear}
+  transition:transform .26s cubic-bezier(.2,.8,.25,1)}
+@media (prefers-reduced-motion:no-preference){.wdTrack.held,.wdTrack.held .wdClip>.rail{transition:transform .12s linear}}
 .wdTrack.still{transition:none}
 .wdHero{position:relative;min-height:72vh;padding:6.25rem 5.208rem 3.125rem;display:flex;flex-direction:column;justify-content:flex-end}
 .wdHeroBg{position:absolute;inset:0 0 auto;height:100%;overflow:hidden;z-index:0;
@@ -427,7 +427,7 @@ button.holding{animation:holdTitle .65s ease-out forwards}
 .wdEmpty{color:var(--wd-muted);font-size:.833rem;padding:1.667rem 0}
 .wdClip{margin:-.583rem -5.208rem -.454rem;padding:1rem 5.208rem 1.6rem;overflow:hidden}
 .wdClip>.rail{position:relative;display:flex;gap:.833rem;padding:0;overflow:visible;will-change:transform;
-  transition:transform .55s cubic-bezier(.22,.78,.2,1)}
+  transition:transform .22s cubic-bezier(.22,.78,.2,1)}
 .wdPerson{flex:none;width:9.375rem;display:flex;flex-direction:column;align-items:flex-start;text-align:left;border-radius:.625rem}
 .wdFace{display:block;width:100%;aspect-ratio:3/4;border-radius:.625rem;overflow:hidden;background:#1a1a26;border:1px solid #ffffff0f;margin-bottom:.521rem;
   transition:none}

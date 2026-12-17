@@ -22,6 +22,7 @@ function harness(){
     localStorage:{getItem(){return null},setItem(){}},setInterval(){},setTimeout(){},clearTimeout(){},console
   });
   const run=expr=>vm.runInContext(expr,context);
+  run(readFileSync(join(__dirname,"../app/catalog/motion.js"),"utf8"));
   run(source.slice(0,source.lastIndexOf('frameElement.catalog.ready(')));
   run("watch={time:50,durationSec:1000,row:'timeline',source:{name:'Source 1',language:'English',quality:'Auto'}};showControls=()=>{}");
   return {run,commands,values,bar,context,listeners};

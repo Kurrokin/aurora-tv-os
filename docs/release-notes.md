@@ -1,3 +1,13 @@
+# Aurora 2.6.6
+
+**Quick Settings and inputs.** Closing either menu over HDMI skips the screen capture. Dismissing the picker now keeps its window ready for the next press. Two presses during a capture cancel each other. In Launcher settings → Appearance → Screen glass, choose Off, 10%, 30%, 50% or 100%. The original picker look is 30%.
+
+**TV and Anime.** Holding an arrow updates the current scroll motion. Moving through grids and shelves usually checks only nearby cards. Anime loads episode stills as they approach the screen. A failed TV season change restores the previous episode controls.
+
+**Memory and privacy.** The launcher releases the previous wallpaper after its fade and caches small background tiles. Glasshouse skips unchanged hosts copies and retains both blocking and service controls. Multi-choice settings that read Off still open their list of choices.
+
+See the [C4 measurements and limitations](verification/2.6.6.md).
+
 # Aurora 2.6.5
 
 **Anime: a title page like the TV menu's.** Anime titles open on the same kind of page as TV titles: the series' backdrop and logo, facts (type, status, first aired, episodes, genres, studio, audio), your rating and Mark as watched, episode cards with each episode's picture, and related titles. Episode pictures come from Kitsu and AniList and appear as they load (One Piece: 53 of the first 60). Hold OK on an episode to rate it. TV menu → Anime → Settings → Episode layout: **Title page** (now the default), **Thumbnails** (the classic page with episode pictures), Classic, List or Grid.

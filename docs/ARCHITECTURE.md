@@ -1,5 +1,13 @@
 # Architecture
 
+## 2.6.6
+
+**Overlay lifecycle.** HDMI can remain the reported foreground while com.aurora.cc is visible. In `tv/aurorad.js`, overlay lifecycle events and the current launch's glass request identify an open surface. Background and stop events invalidate its stamp and opening picture. A repeated press during capture cancels the pending launch. A different button takes over the same capture. Quick Settings starts picture reads alongside the capture and permits one matching GET within 1.4 s. Picture writes invalidate that result. The overlay receives Screen glass with the launch, releases its blob on hide and uses a non-cacheable image response. Ordinary picker dismissal and drawer dismissal share the same hide and close fallback in `app/main.js`.
+
+**Catalog motion.** `app/catalog/motion.js` loads before each catalog script. A critically damped scroll runs per axis, retains velocity during repeat, resets on reversal and respects reduced motion. Grid track counts live in a WeakMap tied to the current grid. Shelf navigation checks adjacent rows before the general spatial search. Transformed title-page rails use shorter transitions on held arrows. The background cache holds up to eight detached 64 × 36 canvases. Anime uses an intersection observer for newly fetched stills and disconnects it on redraw.
+
+**Glasshouse.** `tv/privacy.js` compares the hosts policy once per pass and skips unchanged app copies for at most five minutes. Changes to file identity, size, timestamps, contents of the source policy or blocking mode invalidate the comparison. Missing or empty source files leave app copies untouched. `tv/services.js` retains only catalogued process names and rechecks the executable before signalling a PID. The service list, privacy controls and third-party credits remain in place.
+
 ## 2.6.5
 
 **Catalog glides (`app/catalog/tv.js`, `anime.js`: `glide()`, `aim()`, `focusScroll()`).** Arrow moves scroll `main` and `.rail` with a requestAnimationFrame ease-out (140–240 ms); a held arrow retargets the running glide, and the focus math measures from where a glide is heading. A page drawn anew (`render`) sets `instantGlide`, so it appears in place. `main` and `.rail` are GPU scroll layers (`will-change: scroll-position`) with `overflow-anchor: none`. The wheel moves the page also over shelves; a sideways wheel moves a shelf.

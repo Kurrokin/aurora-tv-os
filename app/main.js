@@ -417,6 +417,11 @@
   // show a blurred picture of the screen (aurorad captures it just before the overlay opens). Off: the plain glass.
   function screenGlassOn() { var c = window.Aurora && window.Aurora.cfg; return String((c && c.screenGlass) || '30') !== '0'; }
   var glassRequest = 0;
+  function discardScreenGlass() {
+    if (!OVERLAY) return;
+    ++glassRequest;
+    clearGlass();
+  }
   function inputGlass() {
     var generation = ++glassRequest;
     clearGlass();
@@ -426,14 +431,14 @@
       if (generation !== glassRequest || (!S.cc && !topLayer()) || Date.now() - asked > 4000) return;
       try {                                         // a black picture keeps the graphite glass
         var c = document.createElement('canvas'); c.width = 16; c.height = 9;
-        var g = c.getContext('2d'); g.drawImage(img, 0, 0, 16, 9);
+        var g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(img, 0, 0, 16, 9);
         var d = g.getImageData(0, 0, 16, 9).data, sum = 0;
         for (var i = 0; i < d.length; i += 4) sum += d[i] + d[i + 1] + d[i + 2];
         if (sum / (d.length / 4) < 6) return;
       } catch (e) { return; }
       bakeGlass(img, true);
     }); }); };
-    img.src = API + '/glass-shot.jpg?t=' + asked;
+    img.src = API + '/glass-shot.jpg?t=' + handledT;
   }
   // Liquid Glass pop-ups that show the blurred wallpaper (themes.css, "one material everywhere").
   var GLASS_SURFACES = '#layers .glassbg, #layers .panel, #layers .dialog, #layers .settingsCard, #layers .recentsCard, #layers .shelf';
@@ -518,7 +523,14 @@
       if (firstImage) $(back).classList.add('instant');
       img.classList.add('on');
       document.body.classList.remove('wallpaperEmpty');
-      $(wpFront).classList.remove('instant', 'on');
+      var old = $(wpFront);
+      old.classList.remove('instant', 'on');
+      // Do not retain two decoded wallpapers after the 300 ms fade. A rapid change may reuse the old slot.
+      setTimeout(function () {
+        if (old.id === wpFront || wpLoading || old.classList.contains('on')) return;
+        old.onload = old.onerror = null;
+        old.removeAttribute('src');
+      }, 400);
       wpFront = back;
       wpShown = source; store('wpUrl', url);
       requestAnimationFrame(function () {
@@ -1314,6 +1326,7 @@
     if (bottom.prev && bottom.prev.isConnected && reachable(bottom.prev)) setFocus(bottom.prev);
     else if (t) setFocus(t.el.querySelector('.f'));
     else if (S.cc) setFocus(S.focus && S.focus.isConnected && $('cc').contains(S.focus) ? S.focus : $('cc').querySelector('.f'));
+    else if (OVERLAY) setFocus(null);
     else focusFirstInView();
   }
   /* A closed panel, dialog or settings screen fades and slides out (themes.css .leaving) instead of vanishing; it is no
@@ -1415,11 +1428,11 @@
     parkDrawer = OVERLAY && !drawerWaiting && !document.hidden && !ccFrom;
     closeCC(false, requestedAt);
   }
-  function leaveDrawer() {
-    // A normal dismissal can release the remote and the window without destroying the page.
-    // Only use this for the drawer. Input selection, app launches and the screensaver still exit.
-    var reuse = parkDrawer;
-    parkDrawer = false;
+  function dismissPicker() {
+    if (OVERLAY && !S.layers.length && !S.cc) leaveOverlay(true);
+  }
+  function leaveOverlay(reuse) {
+    // Reuse the window on ordinary drawer/picker dismissal. Selecting an input or app still exits.
     if (reuse && !document.hidden && window.PalmSystem && typeof window.PalmSystem.hide === 'function') {
       try {
         hideGuard = setTimeout(function () {
@@ -1467,7 +1480,8 @@
     // Never let a late status update strand a transparent window over the app underneath.
     if (drawerCloseApp && !S.cc && S.mode !== 'fireworks' && !topLayer()) {
       var retain = parkDrawer;
-      leaveDrawer();
+      parkDrawer = false;
+      leaveOverlay(retain);
       // The next open reuses the model. Apply pending settings after handing the window back.
       if (!retain) return;
     }
@@ -1503,7 +1517,7 @@
     drawerRequestedAt = typeof requestedAt === 'number' ? requestedAt : 0;
     parkDrawer = false;
     clearTimeout(hideGuard);
-    if (OVERLAY) { if (screenGlassOn()) inputGlass(); else if (glassRequest) { ++glassRequest; clearGlass(); } }
+    if (OVERLAY) { if (screenGlassOn()) inputGlass(); else discardScreenGlass(); }
     if (!$('cc').classList.contains('prepared')) restoreCcText();
     hook('prepareCC');
     if (!$('hint').classList.contains('hidden')) hint('');
@@ -1822,7 +1836,7 @@
     if (pictureRead) return pictureRead;
     if (brightT || picturePending) { schedulePicture(); return modeRequest; }
     var seq = picSeq;
-    pictureRead = api('/picture').then(function (p) { applyPicture(seq, p); }).catch(function () {})
+    pictureRead = api(OVERLAY && S.cc ? '/picture?open=' + handledT : '/picture').then(function (p) { applyPicture(seq, p); }).catch(function () {})
       .finally(function () { pictureRead = null; schedulePicture(); });
     return pictureRead;
   }
@@ -2522,6 +2536,9 @@
     }
     p = fresh(p);
     if (!p) return;
+    if (OVERLAY && /^(0|10|30|50|100)$/.test(p.screenGlass)) {
+      window.Aurora.cfg.screenGlass = document.documentElement.dataset.screenGlass = p.screenGlass;
+    }
     clearTimeout(hideGuard);
     parkDrawer = false;
     var request = ++fireworksRequest;
@@ -2574,10 +2591,10 @@
       var picker = S.layers.filter(function (L) { return L.inputPicker; })[0];
       if (picker) {
         popLayer(picker);
-        if (OVERLAY && !S.layers.length && !S.cc) endOverlay();
+        dismissPicker();
         return;
       }
-      if (OVERLAY) { closeOverlays(true); if (screenGlassOn()) inputGlass(); else { ++glassRequest; clearGlass(); } }
+      if (OVERLAY) { closeOverlays(true); if (screenGlassOn()) inputGlass(); else discardScreenGlass(); }
       else { cancelHold(); if (S.mode === 'move') endMove(); closeMenu(); if (S.cc) closeCC(); }
       hook('inputMenu');
       return;
@@ -2617,7 +2634,8 @@
     var d = e && e.detail;
     var params = d && Object.keys(d).length ? d : launchParams();
     if (OVERLAY && params.prepareDrawer) return;
-    var dismissing = OVERLAY && params.controlCenter && S.cc;
+    var dismissing = OVERLAY && ((params.controlCenter && S.cc) ||
+      (params.inputs && S.layers.some(function (layer) { return layer.inputPicker; })));
     try { handleParams(params, true); }
     finally {
       // A delayed second press can have already hidden the window synchronously.
@@ -2630,6 +2648,7 @@
     clearTimeout(visT);
     if (document.hidden) {            // another app took over
       clearTimeout(hideGuard);
+      if (OVERLAY) discardScreenGlass();
       clearTimeout(clockTimer); clearTimeout(pictureTimer);
       actionId++; fireworksRequest++;
       cancelHold();
@@ -2756,7 +2775,8 @@
     weatherPlace: function () { return weatherCfg; },
     CLOCK_ZONES: CLOCK_ZONES, paintClock: function () { paintClock(); paintTemperature(); },
     setWeatherPlace: function (w) { weatherCfg = w; store('weatherCfg', w); updateWeather(); },
-    placeGlass: placeGlass, startFireworks: startFireworks, reportActivity: function () { reportedAt = 0; reportActivity(); }
+    placeGlass: placeGlass, discardScreenGlass: discardScreenGlass, dismissPicker: dismissPicker,
+    startFireworks: startFireworks, reportActivity: function () { reportedAt = 0; reportActivity(); }
   };
   if (OVERLAY) {
     /* In the overlay, whatever needs the whole screen is handed to the launcher (which then comes in front), and launching
