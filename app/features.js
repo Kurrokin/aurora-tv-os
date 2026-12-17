@@ -22,7 +22,7 @@
   /* ------------------------------------------------------------ settings */
   var DEFAULTS = { theme: 'glass', intro: false, notifications: true, dnd: false, profiles: null, activeProfile: 'p1', fwSpeed: 'slow',
     profilesOff: false, pcAppearance: 'native', tvTab: 'integrated', animeTab: 'integrated',
-    overallTheme: 'aurora', inputPickerTheme: 'overall', inputPickerSize: 'medium', settingsDesign: 'split', glassClear: '10' };
+    overallTheme: 'aurora', inputPickerTheme: 'overall', inputPickerSize: 'medium', settingsDesign: 'split', glassClear: '10', screenGlass: '30' };
   // Profiles off: no profile circle next to the clock, no profile button in the control center
   function applyProfiles() { document.body.classList.toggle('noProfiles', !!cfg.profilesOff); }
   var cfg = Object.assign({}, DEFAULTS, A.load('settings', {}));
@@ -48,11 +48,15 @@
   var TINT_STRENGTHS = { light: 'Light', medium: 'Medium', strong: 'Strong' };
   // Glass transparency (2.6.5): how much of the glass surfaces' tint is taken away (themes.css --glass-keep).
   var GLASS_CLEAR = { '0': 'Off', '10': '10%', '30': '30%', '50': '50%', '100': '100%' };
+  // Screen glass (2.6.5): Quick Settings and the input picker over other apps and HDMI show a blurred picture of the screen
+  // behind them; the value is how much of it shows through (30 % is the picker's look before 2.6.5). themes.css.
+  var SCREEN_GLASS = { '0': 'Off', '10': '10%', '30': '30%', '50': '50%', '100': '100%' };
   function applyTint() {
     document.body.dataset.glassTint = GLASS_TINTS[cfg.glassTint] ? cfg.glassTint : 'none';
     document.body.dataset.glassStrength = TINT_STRENGTHS[cfg.glassTintStrength] ? cfg.glassTintStrength : 'medium';
     document.body.dataset.hdmiStyle = cfg.hdmiStyle === 'glass' ? 'glass' : 'dark';
     document.documentElement.dataset.glassClear = GLASS_CLEAR[cfg.glassClear] ? cfg.glassClear : '10';
+    document.documentElement.dataset.screenGlass = SCREEN_GLASS[cfg.screenGlass] ? cfg.screenGlass : '30';
     if (A.placeGlass) A.placeGlass();
   }
   function overallBase() {
@@ -1001,7 +1005,7 @@
       done();
     }).catch(function () { A.toast('Could not restore Default'); });
   }
-  A.settingsTools = { DEFAULTS, THEMES, GLASS_TINTS, TINT_STRENGTHS, GLASS_CLEAR, save, applyTheme, applyTint, setTheme, overallBase,
+  A.settingsTools = { DEFAULTS, THEMES, GLASS_TINTS, TINT_STRENGTHS, GLASS_CLEAR, SCREEN_GLASS, save, applyTheme, applyTint, setTheme, overallBase,
     chooseMyLook, rememberInProfile, setGlassSettings, setDnd, applyProfiles, activeProfile, profilePanel,
     visibleCcGrid, visibleCcButtons, saveCcVisibility, applyCc, inputMenu, hiddenAppsPanel, restartTv,
     ssLabel, ssSeconds, ssTimePanel, pausedLabel, pausedSeconds, pausedTimePanel,
@@ -1079,7 +1083,7 @@
     A.store('settings', cfg);
     A.applyDrawerSettings(function () {
       if (changed.theme || changed.overallTheme || changed.mylookBase || changed.glassTvSettings ||
-          changed.hdmiStyle || changed.glassTint || changed.glassTintStrength || changed.glassClear) applyTheme(cfg.theme);
+          changed.hdmiStyle || changed.glassTint || changed.glassTintStrength || changed.glassClear || changed.screenGlass) applyTheme(cfg.theme);
       if (changed.profiles || changed.activeProfile) paintAvatars();
       if (changed.profilesOff) { applyProfiles(); A.invalidateDrawer(); }
       if (changed.dnd || changed.glassTvSettings) paintDnd();

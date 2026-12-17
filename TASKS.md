@@ -11,6 +11,7 @@ Status: ✅ done and verified on the TV · 🟡 done in code, not deployed or no
 - ✅ **Player bar** (TV and Anime): time left, previous / play / next centred, the rest right.
 - ✅ **Green on the timeline**: a pointer twitch no longer brings the hidden controls back.
 - ✅ **Glass transparency** (Appearance): Off / 10 % (default) / 30 % / 50 % / 100 %.
+- ✅ **Screen glass** (Appearance): Off / 10 % / 30 % (default, the picker's look until now) / 50 % / 100 %; Quick Settings and the picker over HDMI show a blurred picture of the screen. Checked on the TV at every level. The capture takes about 0.25 s, so Quick Settings opens that much later with it on.
 - ✅ **Speed and memory** (Codec and Layoutc reviews): Quick Settings 51–58 fps and the picker 56 fps over HDMI in their first second, aurorad 37 MB RSS. [Evidence](docs/verification/2.6.5.md).
 - ✅ **Launcher settings Sidebar** (Layoutc): column focus, Power pane, wheel, switch, type scale, scrolling, fade.
 - ⬜ **Measure first (Codec)**: settingsservice / EIM subscriptions instead of the 2 s and 1.5 s polls, `--max-semi-space-size`, shared localStorage, releasing the old wallpaper image, `v8ExtraFlags` on the overlay.

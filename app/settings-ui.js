@@ -2,7 +2,7 @@
 (function (A) {
   'use strict';
   var S = A.S, cfg = A.cfg, hooks = A.hooks, el = A.el, button = A.button;
-  var { DEFAULTS, THEMES, GLASS_TINTS, TINT_STRENGTHS, GLASS_CLEAR, save, applyTheme, applyTint, setTheme, overallBase,
+  var { DEFAULTS, THEMES, GLASS_TINTS, TINT_STRENGTHS, GLASS_CLEAR, SCREEN_GLASS, save, applyTheme, applyTint, setTheme, overallBase,
     chooseMyLook, rememberInProfile, setGlassSettings, setDnd, applyProfiles, activeProfile, profilePanel,
     visibleCcGrid, visibleCcButtons, saveCcVisibility, applyCc, inputMenu, hiddenAppsPanel, restartTv,
     ssLabel, ssSeconds, ssTimePanel, pausedLabel, pausedSeconds, pausedTimePanel,
@@ -308,6 +308,11 @@
             save({ glassClear: id }); applyTint(); draw('Glass transparency');
           }, null, 'How much of the glass surfaces\u2019 tint is taken away: more of the frosted wallpaper (or the picture, over HDMI) shows through. Off is the look before 2.6.5.');
         }, function () { resetOption('Glass transparency', function () { save({ glassClear: '10' }); applyTint(); draw('Glass transparency'); }); }],
+        ['Screen glass', SCREEN_GLASS[cfg.screenGlass] || '30%', function () {
+          settingChoices('Screen glass', SCREEN_GLASS, SCREEN_GLASS[cfg.screenGlass] ? cfg.screenGlass : '30', function (id) {
+            save({ screenGlass: id }); applyTint(); draw('Screen glass');
+          }, null, 'Over other apps and HDMI, Quick Settings and the input picker show a blurred picture of the screen behind them. The value is how much of it shows through; 30% is the picker\u2019s look before 2.6.5. Off: the plain glass, and no picture is taken.');
+        }, function () { resetOption('Screen glass', function () { save({ screenGlass: '30' }); applyTint(); draw('Screen glass'); }); }],
         ['Liquid Glass TV settings', onOff(cfg.glassTvSettings), function () { setGlassSettings(!cfg.glassTvSettings); }],
         ['Settings pages', SETTINGS_DESIGNS[design()], function () {
           settingChoices('Settings pages', SETTINGS_DESIGNS, design(), function (id) {
@@ -588,6 +593,7 @@
       'Restore default appearance': ['Look', 'Puts the theme\'s own look back.', 'sync'],
       'Liquid Glass tint': ['Liquid Glass', 'A colour over every glass surface.', 'leaf'],
       'Glass transparency': ['Liquid Glass', 'How much the glass surfaces let through.', 'leaf'],
+      'Screen glass': ['Liquid Glass', 'Over HDMI: a blurred picture of the screen behind Quick Settings and the picker.', 'picture'],
       'Tint strength': ['Liquid Glass', 'How strong the tint is.', 'sun'],
       'Liquid Glass TV settings': ['Liquid Glass', 'LG\'s own settings app drawn as glass.', 'glassSettings'],
       'Weather location': ['Weather', 'The place the weather and temperature are for.', 'sun'],

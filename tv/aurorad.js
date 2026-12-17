@@ -296,7 +296,7 @@ const SETTING_TYPES = { theme: 'string', intro: 'boolean', notifications: 'boole
   ccFeatureButtonsManaged: 'boolean', ccPixelButtonsManaged: 'boolean', picturePresets: 'object',
   clockZone: 'string', clockTemp: 'boolean', ccClockZone: 'string', ccTemp: 'boolean', glassTvSettings: 'boolean',
   ccGlassButtonManaged: 'boolean', startOnLauncher: 'boolean', glassTint: 'string', glassTintStrength: 'string',
-  hdmiStyle: 'string', pictureShowAll: 'boolean', pictureHidden: 'object', glassClear: 'string' };
+  hdmiStyle: 'string', pictureShowAll: 'boolean', pictureHidden: 'object', glassClear: 'string', screenGlass: 'string' };
 // A second clock's time zone: an IANA name such as America/New_York, or '' for none.
 const TIME_ZONE = /^(?:|UTC|[A-Z][A-Za-z_]+(?:\/[A-Z][A-Za-z_+-]+){1,2})$/;
 const PC_THEMES = ['aurora', 'classic', 'native', 'cinema', 'fusion', 'showcase'];
@@ -338,6 +338,7 @@ function saveSettings(change) {
   if (!['light', 'medium', 'strong'].includes(settings.glassTintStrength)) delete settings.glassTintStrength;
   if (!['dark', 'glass'].includes(settings.hdmiStyle)) delete settings.hdmiStyle;
   if (!['0', '10', '30', '50', '100'].includes(settings.glassClear)) delete settings.glassClear;
+  if (!['0', '10', '30', '50', '100'].includes(settings.screenGlass)) delete settings.screenGlass;
   ['clockZone', 'ccClockZone'].forEach(function (key) {
     if (typeof settings[key] === 'string' && (settings[key].length > 40 || !TIME_ZONE.test(settings[key]))) delete settings[key];
   });
@@ -1855,7 +1856,7 @@ const COMMANDS = {
   'inputs': async function () {
     readInputStatus(0).catch(function () {});
     if (isLauncher(fgApp)) return launch(launcherId(), { inputs: true });
-    await captureGlass();
+    if (screenGlassOn()) await captureGlass();
     return launch(CC_APP, { inputs: true });
   },
   // Settings button (139): Aurora's control center from anywhere (over HDMI or an app too); BACK goes back there
@@ -1865,7 +1866,9 @@ const COMMANDS = {
   'control-center': async function () {
     if (isLauncher(fgApp)) return launch(launcherId(), { controlCenter: true });
     // The overlay can leave HDMI as the foreground app even during a second press.
-    // Both directions must reach webOS immediately, without waiting for screen capture.
+    // Closing must reach webOS immediately. Opening waits for the screen picture (about 0.25 s on the C4) when Screen glass
+    // is on (2.6.5), so the picture is the screen without the drawer on it.
+    if (screenGlassOn() && fgApp !== CC_APP && actualForeground !== CC_APP) await captureGlass();
     const r = await launch(CC_APP, { controlCenter: true });
     if (r.returnValue !== false) return r;
     log('control center overlay did not open:', r.errorText, '- using the launcher');
@@ -1887,15 +1890,23 @@ const COMMANDS = {
    its glass, as the launcher does with the wallpaper. The picture stays in /tmp and is served only to the local pages,
    for a few seconds. A protected app can capture as black; the overlay then keeps its graphite glass. */
 const GLASS_SHOT = '/tmp/aurora-glass-shot.jpg';
+// Screen glass (2.6.5, Launcher settings → Appearance): Off, or how much of the blurred screen shows through Quick Settings and
+// the input picker over other apps and HDMI (30 % is the picker's look before 2.6.5). Off: no capture at all.
+const screenGlassOn = () => (settings.screenGlass || '30') !== '0';
 let glassShotAt = 0;
-async function captureGlass() {
+// A capture takes about 0.25 s on the C4 whatever its size (2026-12-17). The overlay opens once it is done: run at the
+// same time, the capture took the GPU away from the overlay's first frames (Quick Settings fell to 25-30 fps). With
+// Screen glass off nothing is captured and Quick Settings opens at once. /glass-shot.jpg waits for a capture still running.
+let glassCapture = null;
+function captureGlass() {
   glassShotAt = 0;
   const started = performance.now();
-  const r = await luna('luna://com.webos.service.capture/executeOneShot',
-    { path: GLASS_SHOT, method: 'DISPLAY', width: 480, height: 270, format: 'JPEG' }, 600);
-  if (r && r.returnValue === true) glassShotAt = Date.now();
-  // 2.6.5: how long the Input button waits for this shot before the picker opens (to decide whether to cap it).
-  log('glass capture', Math.round(performance.now() - started) + 'ms', r && r.returnValue === true ? 'ok' : 'failed');
+  const run = glassCapture = luna('luna://com.webos.service.capture/executeOneShot',
+    { path: GLASS_SHOT, method: 'DISPLAY', width: 480, height: 270, format: 'JPEG' }, 900).then(r => {
+    if (r && r.returnValue === true && glassCapture === run) glassShotAt = Date.now();
+    log('glass capture', Math.round(performance.now() - started) + 'ms', r && r.returnValue === true ? 'ok' : 'failed');
+  }, () => {}).finally(() => { if (glassCapture === run) glassCapture = null; });
+  return run;
 }
 
 /* ---------------------------------------------------------- http */
@@ -2198,6 +2209,7 @@ const server = http.createServer(async function (req, res) {
       return send(res, out[0], out[1]);
     }
     if (u.pathname === '/glass-shot.jpg') {
+      if (glassCapture) await Promise.race([glassCapture, new Promise(r => setTimeout(r, 1200))]);   // still encoding (2.6.5)
       return glassShotAt && Date.now() - glassShotAt < 8000 ? sendFile(res, GLASS_SHOT) : send(res, 404, { error: 'no picture' });
     }
     if (u.pathname === '/wallpaper.jpg') {
