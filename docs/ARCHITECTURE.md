@@ -1,5 +1,11 @@
 # Architecture
 
+## 2.6.8
+
+The integrated players share a capture-phase pointer guard in `app/catalog/motion.js`. A manual hide belongs to one playback session. Timeline hover, pointer movement, cursor visibility events and playback callbacks cannot reopen the HUD. An intentional control input, a click, a wheel event or a new playback session releases the guard. The hosted player keeps its own Green handler.
+
+The Anime gear and a long Green press open the same local player sheet. The provider iframe no longer receives pointer clicks through the controls. Back and Done refocus the timeline without rebuilding the video frame. A playback update cannot move focus out of an open sheet.
+
 ## 2.6.7
 
 **Quick Settings.** The overlay requests `/drawer` as it opens. The response includes settings, cached connection controls, known connected Wi-Fi status, optional panel history and a ready picture result for that launch only. Missing data uses the independent routes. Tile painters wait for the drawer. Home keeps its previous timing. The overlay decodes the capture asynchronously and uses a 160 × 90 canvas with a 2 px blur and scaled overscan. Home still uses 320 × 180.
@@ -22,7 +28,7 @@ The memory guard reads available RAM and free swap together every two seconds, o
 
 **Anime title page (`titleDetails`, `wdEpisode`, `loadStills` in `app/catalog/anime.js`; `.wd*` styles copied from `tv.css`).** The same track model as the TV title page (`.wdTrack`, `wdMove`, `wdFocus`). Backdrop and logo come from the series' `artworks` (TVDB background, TMDB clearart). Episode stills: `tv/catalog-anime.js` kind `stills` asks Kitsu (`/api/edge/episodes` with an episode-number list, 20 a request) and fills gaps from AniList `streamingEpisodes`; the page patches cards as they arrive and caches them per series (12 series). Episode layouts: Title page (default, one-time migration `pageVersion: 2`), Thumbnails, Classic, List, Grid; 60 episodes a page on the title page, 24 elsewhere.
 
-**Player bar and green.** The bar is a three-column grid (`.barSide`, `.transport`, `.barSide.end`). After a green press hides the controls, a pointer move within 60 px and 1.5 s (`quietPointer`) does not bring them back.
+**Player bar and green.** The bar is a three-column grid (`.barSide`, `.transport`, `.barSide.end`). See the 2.6.8 section for manual hiding.
 
 **Glass transparency (`glassClear` setting, `html[data-glass-clear]`, `--glass-keep` in `app/themes.css`).** Every glass tint (`--glass-tint`, `--liquid-plain`, `--liquid-scrim`, the plain glass gradients) multiplies its alpha by `--glass-keep` (Off 1, 10 % 0.9, 30 % 0.7, 50 % 0.5, 100 % 0); in the overlay app at least 0.6.
 
@@ -563,6 +569,7 @@ No npm dependencies. Talks to webOS with `luna-send` subprocesses.
 | `POST /sleep {powerOff: true}` | immediate TV shutdown |
 | `GET /pixel-cleaning` | last recorded activation and completion |
 | `POST /pixel-cleaning {start: true, localKey}` | start LG Pixel Cleaning after confirmation |
+| `POST /pixel-cleaning {schedule: true, localKey}` | set LG’s one-time scheduledPixelCleaning picture setting to on for the next power-off |
 | `GET /connection-features`, `POST /connection-features {id, enabled}` | available Quick Settings features and their saved preferences |
 | `GET /inputs`, `POST /inputs {id, kind?, hidden?}` | EIM HDMI status, shortcut icons and picker visibility (`inputs.json`) |
 | `GET/POST /settings` | validated launcher preferences including explicit overall/picker themes, category order, and hidden app tiles (`settings.json`) |

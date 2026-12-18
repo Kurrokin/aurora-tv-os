@@ -4,6 +4,13 @@ Status: ✅ done and verified on the TV · 🟡 done in code, not deployed or no
 
 ## Open tasks — consolidated 2026-12-07 (updated 2026-12-12; new items 2026-12-12 and 2026-12-11)
 
+### December 18 (2.6.8)
+
+- ✅ Installed Aurora 2.6.8 and verified 11 packaged files on the C4. All 165 automated checks passed.
+- ✅ [Player checks](docs/verification/2.6.8.md) covered Anime gear focus, Back, Done, long Green and manual HUD suppression in TV and Anime.
+- ✅ Checked both Pixel Cleaning shortcuts over HDMI 3. Both opened with Cancel selected. LG scheduling remained off. Now and Later used test doubles for their service calls.
+- 🟡 Physical Magic Remote use with a streaming episode remains unverified.
+
 ### December 17 (2.6.7)
 
 - ✅ Installed 2.6.7 on the C4. All 158 automated checks passed. The installed launcher, overlay and backend changes matched the staged files.

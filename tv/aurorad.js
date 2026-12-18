@@ -2173,9 +2173,10 @@ const server = http.createServer(async function (req, res) {
       if (req.method === 'POST') {
         const body = await readBody(req);
         if (!authorizedApp(body)) return send(res, 403, { error: 'Launcher authorization required' });
-        if (body.start !== true) return send(res, 400, { error: 'Expected an explicit start request' });
+        if ((body.start === true) === (body.schedule === true))
+          return send(res, 400, { error: 'Choose either now or later' });
         if (tvPower && tvPower !== 'Active') return send(res, 409, { error: 'The panel is not active' });
-        const result = await pixelCleaning.start();
+        const result = await (body.schedule === true ? pixelCleaning.schedule() : pixelCleaning.start());
         return send(res, result.ok ? 200 : 502, result);
       }
     }
