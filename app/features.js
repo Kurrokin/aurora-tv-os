@@ -1027,12 +1027,26 @@
     profile: profilePanel,
     sleep: sleepPicker,
     pixelCleaning: function () {
-      confirmBox('Run Pixel Cleaning now?', 'Run Pixel Cleaning', function () {
-        A.api('/pixel-cleaning', { start: true, localKey: window.auroraLocalKey }, 10000).then(function (result) {
+      var box = el('div', 'dialog small'), buttons = el('div', 'buttons'), L;
+      box.appendChild(el('h3', '', 'Pixel Cleaning'));
+      box.appendChild(el('p', 'help', 'Now turns the picture off. Later runs once when you turn the TV off.'));
+      function choose(when) {
+        if (A.topLayer() !== L) return;
+        A.popLayer(L);
+        if (!when) return;
+        var body = when === 'later' ? { schedule: true } : { start: true };
+        body.localKey = window.auroraLocalKey;
+        A.api('/pixel-cleaning', body, 10000).then(function (result) {
           A.paintPixelCleaning(result);
-          A.closeCC();
+          if (when === 'later') A.toast('Pixel Cleaning scheduled for the next power-off');
+          else A.closeCC();
         }).catch(function () { A.toast('The TV did not confirm Pixel Cleaning'); });
-      }, 'The picture turns off while cleaning runs.');
+      }
+      buttons.appendChild(button('btn', 'Now', function () { choose('now'); }));
+      buttons.appendChild(button('btn', 'Later', function () { choose('later'); }));
+      buttons.appendChild(button('btn cancel', 'Cancel', function () { choose(); }));
+      box.appendChild(buttons);
+      L = A.pushLayer({ el: wrapDialog(box), first: '.cancel' });
     },
     volume: volumePanel,
     recent: recents,

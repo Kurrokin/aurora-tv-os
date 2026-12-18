@@ -1,6 +1,6 @@
 # Handoff: Aurora TV OS
 
-_Updated 2026-12-17 · 2.6.7 · Wi-Fi Direct mitigation, memory guard and overlay timing_
+_Updated 2026-12-18 · Aurora 2.6.8 on the C4_
 
 This file tells whoever picks this up next (a person or an AI session) where things stand.
 **Read [RULES.md](RULES.md) first.** For current status, see [TASKS.md](TASKS.md). For how the parts
@@ -8,7 +8,7 @@ fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [R
 
 ## Start here (next session)
 
-**State on 2026-12-17.** The C4 and main are on 2.6.7. The owner is watching a movie and requested uninterrupted playback. Do not open menus, switch inputs, relaunch apps, deploy or restart services during viewing. The Wi-Fi Direct guard is enabled locally with permission. Miracast is off. See [the crash investigation and measurements](docs/verification/2.6.7.md). Future on-screen testing needs separate permission.
+**State on 2026-12-18.** Aurora 2.6.8 is installed. See [the C4 comparison](docs/verification/2.6.8.md). The owner allowed testing for this session only. Keep HDMI 3 selected after tests. The Wi-Fi Direct guard is enabled locally with permission. Miracast is off. See [the crash investigation and measurements](docs/verification/2.6.7.md). Future on-screen testing needs separate permission.
 
 **2.6.5 · 2026-12-17.** Anime title page (default episode layout "Title page", stills from Kitsu / AniList through `tv/catalog-anime.js` kind `stills`) and "Thumbnails" layout; arrow moves glide in both catalogs (`glide()` / `focusScroll()` in `app/catalog/tv.js` and `anime.js`; new pages are drawn without a glide); wheel scrolls pages over shelves; player bar re-laid out (time left, transport centred); green on the timeline ignores a pointer twitch (`quietPointer`); Glass transparency (`glassClear`, `--glass-keep` in `app/themes.css`); Screen glass (`screenGlass`: Quick Settings and the picker over HDMI on a blurred screen picture, 30 % = the picker's old look; aurorad captures before opening, about 0.25 s); Codec and Layoutc reviews applied (instant picker over HDMI, Quick Settings first-frame values and slide-and-fade, `/status` from the subscription, deferred picker glass bake, `MALLOC_ARENA_MAX=2` in `tv/init.d/aurora`, batched catalog index saves, fireworks buffer release, catalog scrolling layers, settings Sidebar focus / Power pane / wheel / type / switch). Numbers in [docs/verification/2.6.5.md](docs/verification/2.6.5.md); open "measure first" items in TASKS.md (December 17, 2.6.5). 144 tests pass on the TV.
 

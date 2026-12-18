@@ -1,5 +1,7 @@
 # Aurora: launcher and remote tweaks for an LG C4 (webOS, rooted)
 
+**Aurora 2.6.8** fixes player controls in TV and Anime. Press Green to put the pointer to sleep. When you hide the playback bar, pointer drift over the timeline keeps it hidden. Press Green again or use the remote to bring it back. In Anime, the gear and a long Green press open the same player settings. Back, Done and a second long press close the menu while keeping the episode loaded.
+
 **Aurora 2.6.7** combines Quick Settings reads, reduces work for Screen glass and checks memory pressure more frequently. On the opted-in C4, turning off Miracast also pauses idle Wi-Fi Direct discovery. Ordinary Wi-Fi stays connected. Turning Miracast back on restores discovery. See the [release notes](docs/release-notes.md) and [C4 checks](docs/verification/2.6.7.md).
 
 Choose **Launcher settings → Appearance → Screen glass** for a blurred snapshot behind Quick Settings and the picker over HDMI and apps. The available levels are 10%, 30%, 50% and 100%. The original picker look is 30%. Choose Off to skip the snapshot.
@@ -210,8 +212,7 @@ Quick Settings opens over a playing title (2.5.1). BACK or the Settings button c
 tile and choose the same action from its menu. The picker also offers **Turn TV off now**. With a remote, press Right
 past the minutes column to reach the picker actions.
 
-**Pixel Cleaning** is available as a round shortcut and a large Quick Settings tile. Both ask for confirmation
-before starting LG's built-in cycle. The large tile shows the most recent recorded activation and completion.
+**Pixel Cleaning** is available as a round shortcut and a large Quick Settings tile. Choose **Now** to turn off the picture and run LG’s cycle, **Later** to run it once at the next power-off, or **Cancel** to leave the current settings unchanged. Cancel starts selected. The large tile shows the most recent recorded activation and completion.
 [LG Pixel Cleaning guide](https://www.lg.com/us/support/help-library/how-to-fix-lines-or-spots-on-your-lg-oled-tv-with-pixel-cleaning-CT10000018-20155393779174)
 
 AirPlay, Chromecast, Miracast, Device discovery and Voice listener have small shortcuts and default to off where Aurora
