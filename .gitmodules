@@ -1,0 +1,4 @@
+[submodule "scarlet"]
+	path = scarlet
+	url = https://github.com/Kurrokin/scarlet.git
+	branch = main

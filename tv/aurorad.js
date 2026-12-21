@@ -2065,6 +2065,10 @@ const server = http.createServer(async function (req, res) {
       const query = await readBody(req);
       if (!query || typeof query.kind !== 'string') return send(res, 400, { error: 'Missing catalog request' });
       try {
+        if(query.kind==='wheel'&&u.pathname==='/catalog/anime'){
+          const result=await require('./anime-wheel').wheel(query,()=>isLauncher(actualForeground));
+          return send(res,200,{result});
+        }
         const result = await require('./catalog-worker').read(u.pathname.slice(9), query);
         // Progressive streams for Aurora's own player go through the relay (see tv/stream-relay.js).
         if (query.kind === 'play' && streamRelay && Array.isArray(result?.sources)) {

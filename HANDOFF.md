@@ -1,12 +1,21 @@
 # Handoff: Aurora TV OS
 
-_Updated 2026-12-18 · Aurora 2.6.8 on the C4_
+_Current C4 installation · Aurora 2.6.10_
+
+## Stop point · Aurora 2.6.10
+
+The last changes were the critic’s fixes in `app/catalog/anime.js` and `app/catalog/tv.js`. A displayed list keeps its option mapping during refresh. Edit keeps focus during recovery. A paused Anime server switch waits for its position without autoplay. TV recovery loses authority when a new source is selected. The integrated players restore Play/Pause focus on reveal.
+
+The C4 ran 174 Aurora and 211 Scarlet checks in isolated directories. No foreground comparison, video playback, input change, capture or testing mode was used. The next approved playback check is Title C S2E6. Check subtitle labels and exclusivity, saved Edit order after reopening, a paused server change, OP skip on a matching runtime, early credits Cancel, S2E7 auto play and final episode behavior. Repeat on a TV series with two seasons and test a rapid quality change during recovery. Verify logo cropping and focus with a remote. Do not repeat the package work unless code changes.
+
+Aurora 2.6.10 was installed in the background. HDMI 3 remained in front. Keep all future checks offscreen until authorized.
+
 
 This file tells whoever picks this up next (a person or an AI session) where things stand.
 **Read [RULES.md](RULES.md) first.** For current status, see [TASKS.md](TASKS.md). For how the parts
 fit together, see [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); for using it, [README.md](README.md).
 
-## Start here (next session)
+## Earlier checkpoints
 
 **State on 2026-12-18.** Aurora 2.6.8 is installed. See [the C4 comparison](docs/verification/2.6.8.md). The owner allowed testing for this session only. Keep HDMI 3 selected after tests. The Wi-Fi Direct guard is enabled locally with permission. Miracast is off. See [the crash investigation and measurements](docs/verification/2.6.7.md). Future on-screen testing needs separate permission.
 

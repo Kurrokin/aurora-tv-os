@@ -1,5 +1,11 @@
 # Tasks
 
+## 2.6.10 checkpoint
+
+- [x] Reviewed both submenus with the critic, fixed source recovery, added wheel editing and tested in isolation.
+- [x] Installed Aurora over HDMI 3 without launching a player.
+- [ ] Complete [live playback and remote checks](docs/verification/2.6.10.md) when authorized.
+
 Status: ✅ done and verified on the TV · 🟡 done in code, not deployed or not verified · 🔨 in progress · ⬜ not started · ⏸ deferred at the owner's request · ⛔ declined
 
 ## Open tasks — consolidated 2026-12-07 (updated 2026-12-12; new items 2026-12-12 and 2026-12-11)
