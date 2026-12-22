@@ -1,12 +1,12 @@
 # Architecture
 
-## Added in 2.7.0
+## Added in 2.7.0 and 2.7.1
 
 **TV settings.** `tv/tv-settings.js` holds the pages, values and choices; `app/settings-ui.js` draws them. The values before the first change are kept, so Undo all TV changes can restore them. The setting `nativeTvSettings` (default on) switches back to LG's app. An installed Glass TV settings mount is removed by `tv/install.sh`.
 
 **Bluetooth.** `tv/bluetooth.js` answers `GET` and `POST /bluetooth`: list, search, connect and disconnect. The sound output before a connection is remembered and restored.
 
-**Menu brightness and GREEN.** `uiLight` is 30, 50 or 100. A held GREEN (0.6 s, `greenKey` in `tv/aurorad.js`, setting `greenHold`) steps it. The players keep their own GREEN hold.
+**Menu brightness.** `uiLight` is 30 or 100. The Guide button (362) runs `tvctl.sh ui-light`; `stepUiLight` in `tv/aurorad.js` lets a launcher in front change it and does it itself otherwise. The GREEN hold of 2.7.0 is gone.
 
 **Tints.** The eight colours are `--te`, `--ta`, `--tk` and `--tf` values in `app/themes.css`. `test/tints.test.js` checks white text over a white picture.
 

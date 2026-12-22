@@ -1,12 +1,12 @@
 # Tasks
 
-## 2.7.0
+## 2.7.1
 
 - [x] TV settings in Aurora's style with undo. Glass TV settings removed.
 - [x] Bluetooth list in Quick Settings.
-- [x] Menu brightness 100, 50 and 30%, also by holding GREEN.
+- [x] Menu brightness 100 or 30%, on the remote's Guide button.
 - [x] Eight new tints, YouTube logo and thumbnail size, faster subtitle changes in Anime.
-- [ ] Open checks: [docs/verification/2.7.0.md](docs/verification/2.7.0.md).
+- [ ] Open checks: [docs/verification/2.7.1.md](docs/verification/2.7.1.md).
 - [ ] Publish a release when the owner asks for one.
 
 ## 2.6.10 checkpoint

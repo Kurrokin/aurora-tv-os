@@ -1,12 +1,12 @@
 # Aurora: launcher and remote tweaks for an LG C4 (webOS, rooted)
 
-## Aurora 2.7.0 · TV settings, Bluetooth and menu brightness
+## Aurora 2.7.1 · TV settings, Bluetooth and menu brightness
 
 **TV settings in Aurora's own style.** Launcher settings → System → TV settings (and the TV settings button in Quick Settings) opens the common picture, sound and system settings as Aurora pages. **Undo all TV changes** puts back what you changed there. **All LG settings** still opens LG's own app. Turn **Native TV settings** off to go straight to LG's screens. The earlier Glass TV settings option, which restyled LG's settings app, is removed.
 
 **Bluetooth in Quick Settings.** The Bluetooth tile lists the paired devices. Press OK on a name to connect or disconnect it. Sound moves to the headphones and back to the previous output when they leave. You can also search for new devices.
 
-**Menu brightness.** Menus can show at 100%, 50% or 30% of their brightness, which leaves the picture alone. Use the round button in Quick Settings, or hold **GREEN** for 0.6 s to go to the next step. In TV, Anime and YouTube, GREEN keeps its own job.
+**Menu brightness.** The menus can show at 30% brightness, which leaves the picture alone. Press the remote's **Guide** button (LIST, left of 0) or the round button in Quick Settings; press again for 100%. The button can do something else in Launcher settings → Remote buttons.
 
 **New Liquid Glass tints.** All eight colours are redesigned, each in Light, Medium and Strong. White text stays readable on every one.
 
@@ -16,9 +16,11 @@
 
 **Privacy.** LG Sports can be held off, and LG's ads and tips are off by default in Glasshouse. The privacy page opens faster and no longer starts LG's screen recognition service.
 
+**Fixed in 2.7.1.** The Blue Crimson page in Launcher settings opens again. The name of a focused streaming service is readable when its logo does not load. Playback positions survive a restart of the TV service.
+
 **Lighter in the background.** The check for remotes and other input devices every 10 s takes about 1 ms instead of 273 ms and starts no processes, which removes a dropped frame every 10 s.
 
-See the [release notes](docs/release-notes.md) and [what was checked](docs/verification/2.7.0.md).
+See the [release notes](docs/release-notes.md) and [what was checked](docs/verification/2.7.1.md).
 
 ## Aurora 2.6.10 · Playback controls
 
@@ -147,7 +149,8 @@ For each button, choose **Add keybind**, enter the ID, pick **Execute**, paste t
 | Settings (gear) | 139 | Aurora's control center over whatever is on screen (`control-center`) |
 | Input | 241 | Aurora's HDMI picker over whatever is on screen (`inputs`) |
 | BACK | 412 | taken over: a short press is sent on as BACK, holding it 0.45 s opens Recently opened (`back`) |
-| LIST / Channel List | 362 / 787 | switched off (`ignore`): LIST, left of 0 on the owner's remote, sends 362 (checked 2026-12-12) |
+| Guide (LIST) | 362 | menu brightness 30 %, again 100 % (2.7.1; it is left of 0 and prints LIST on the owner's remote) |
+| Channel List | 787 | switched off (`ignore`) |
 | Blue (held 0.6 s) | 401 | Game Optimizer on / off (not a binding: aurorad reads the hook log; a short press stays the blue button) |
 | Red | 398 | Send Power to the optical soundbar configured in LG Universal Control (`soundbar`) |
 

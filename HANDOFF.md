@@ -1,12 +1,12 @@
 # Handoff: Aurora TV OS
 
-_Aurora 2.7.0_
+_Aurora 2.7.1_
 
-## Stop point · Aurora 2.7.0
+## Stop point · Aurora 2.7.1
 
 TV settings, Bluetooth, menu brightness, tints and the YouTube options were developed together with the native launcher and copied here from that repository. `app/`, `tv/`, `tvplayer/`, `test/` and `tools/` are the same in both, except for the repository name in `tv/updater.js`, `tv/report.js` and `tools/upload-reports.ps1`. Make a fix in both places.
 
-What was checked and what is open: [docs/verification/2.7.0.md](docs/verification/2.7.0.md). No release (tag) was made for 2.7.0, so the updater does not offer it.
+What was checked and what is open: [docs/verification/2.7.1.md](docs/verification/2.7.1.md). No release (tag) was made for 2.7.1, so the updater does not offer it.
 
 ## Stop point · Aurora 2.6.10
 
