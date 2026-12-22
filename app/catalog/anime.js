@@ -23,7 +23,7 @@ const icon=k=>'<svg aria-hidden="true" viewBox="0 0 24 24" fill="'+(k==='play'||
 const esc=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const clean=x=>String(x||'').replace(/<[^>]*>/g,' ').replace(/\s+/g,' ').trim();
 function load(k,d){try{const value=JSON.parse(localStorage.getItem('aurora.anime.'+k));return Array.isArray(d)?(Array.isArray(value)?value.filter(x=>x&&typeof x==='object'):d):value??d}catch{return d}}
-function save(k,v){try{localStorage.setItem('aurora.anime.'+k,JSON.stringify(v))}catch{notify('TV storage is full')}}
+function save(k,v){try{localStorage.setItem('aurora.anime.'+k,JSON.stringify(v));if(k==='saved'||k==='ratings'||k==='watchedTitles')window.frameElement?.catalog?.syncList?.();if(k==='preferences')window.frameElement?.catalog?.syncPreferences?.(v)}catch{notify('TV storage is full')}}
 const cfg=Object.assign({showFallback:false,theme:'Aurora Liquid Glass',layout:'Cinema',episodeLayout:'Title page',host:domains[0],lang:'dub',size:50,auto:true,nextSeason:true,autoplay:true,skip:false,titles:'English'},load('preferences',{}));
 let refreshTask,foregroundTimer,scanGeneration=0;
 let updatesList=load('newTitles',[]),lastSync=load('lastSync',0);
@@ -65,12 +65,14 @@ function toggle(a){
   if(i<0)saved.unshift(reduceAnime(a));else saved.splice(i,1);
   save('saved',saved);notify(i<0?'Added to My list':'Removed from My list');
   if(current()?.anime_id!==a.anime_id)return;
-  const b=$('[data-action="save"]');if(b)b.innerHTML=saveLabel(a);
+  const b=$('[data-action="save"]');if(b){b.innerHTML=b.closest('.wdIcons')?icon(i<0?'check':'plus'):saveLabel(a);b.setAttribute('aria-label',i<0?'Remove from My list':'Add to My list')}
 }
 const saveLabel=a=>saved.some(o=>o.anime_id===a.anime_id)?icon('check')+' In my list':icon('plus')+' My list';
 const meta=a=>'<div class="meta">'+[a.average_score?'<b>★ '+(a.average_score/10).toFixed(1)+'</b>':'',esc(a.season_year),esc(a.format),esc((a.genres||[]).slice(0,3).join(' / ')),a.dubbed?'<span class="tag">DUB</span>':''].filter(Boolean).join('<i></i>')+'</div>';
+// An episode watched to the end (the same 20 s a resume leaves out).
+const finished=o=>o?.durationSec>0&&o.time>=o.durationSec-20;
 function hero(a,detail=false){
-  const name=title(a),resume=historyList.find(o=>o.anime_id===a.anime_id&&!state.ep);
+  const name=title(a),resume=historyList.find(o=>o.anime_id===a.anime_id&&!state.ep&&!finished(o));
   let desc=clean(a.description);
   if(!detail&&desc.length>160)desc=desc.slice(0,158).replace(/\s+\S*$/,'')+'…';
   const playable=detail?state.data.episodes.some(e=>e.play):a.can_watch;
@@ -450,10 +452,12 @@ function focus(el,scroll=true){
   }
   if(scroll)focusScroll(el);
 }
+// The same title can be on several shelves: remember which card had the focus.
+const focusId=el=>el?.dataset.action&&el.dataset.action+(el.dataset.titleIndex==null?'':'#'+el.dataset.titleIndex);
 function render(target){
   stillObserver?.disconnect();
   titleItems.length=0;
-  document.body.className=(cfg.theme==='Aurora Liquid Glass'?'glass aurora':cfg.theme==='Liquid Glass'?'glass':'')+' '+({Netflix:'theater','Prime Video':'prime','Apple TV':'lounge'}[cfg.layout]||'');
+  document.body.className=(window.frameElement?.catalog?.midnight?'':cfg.theme==='Aurora Liquid Glass'?'glass aurora':cfg.theme==='Liquid Glass'?'glass':'')+' '+({Netflix:'theater','Prime Video':'prime','Apple TV':'lounge'}[cfg.layout]||'');
   app.innerHTML=content();
   const detail=$('main.detail:not(.wdPage)'),track=wdTrack();
   // The title page appears where its focus is, then later moves glide.
@@ -463,11 +467,21 @@ function render(target){
     const nav=$('header'),episodes=$('.episodes');
     detail.addEventListener('scroll',()=>nav.classList.toggle('solid',episodes.getBoundingClientRect().top<=nav.offsetHeight+1),{passive:true});
   }
-  const sel=target&&Array.from(app.querySelectorAll('button')).find(b=>b.dataset.action===target);
+  const [act,nth]=String(target||'').split('#');
+  const same=act?Array.from(app.querySelectorAll('button')).filter(b=>b.dataset.action===act):[];
+  const off=b=>Math.abs(b.dataset.titleIndex-nth);
+  const sel=nth?same.reduce((a,b)=>off(b)<off(a)?b:a,same[0]):same[0];
   instantGlide=true;
   try{focus(sel||app.querySelector('main .primary,main button,.split button,main input')||app.querySelector('button'),!!sel)}finally{instantGlide=false}
 }
+let homeText='';
 function acceptCatalog(data){
+  const text=JSON.stringify(data);
+  if(homeData&&text===homeText){
+    updatesList=[];lastSync=Date.now();save('lastSync',lastSync);save('newTitles',updatesList);
+    return false;
+  }
+  homeText=text;
   const prior=homeData||load('catalog',null);
   updatesList=[];
   if(prior){
@@ -478,10 +492,11 @@ function acceptCatalog(data){
   }
   homeData=data;lastSync=Date.now();
   save('catalog',data);save('lastSync',lastSync);save('newTitles',updatesList);
+  return true;
 }
 function rerenderPreservingFocus(){
   if(watch||hold||overlay.innerHTML||!state.ready||document.activeElement?.tagName==='INPUT')return;
-  const main=$('main'),top=main?.scrollTop||0,active=document.activeElement?.dataset.action;
+  const main=$('main'),top=main?.scrollTop||0,active=focusId(document.activeElement);
   render(active);
   if(!active&&$('main'))$('main').scrollTop=top;
 }
@@ -519,16 +534,16 @@ async function refreshCatalog(manual=false){
     try{
       const data=await read({kind:'home'});
       if(at!==serial&&state.page==='Home'&&state!==before)return;
-      acceptCatalog(data);
+      let changed=acceptCatalog(data);
       const scan=scanLibrary();
       if(before===state){
         const p=state.page;
         const q=p==='Detail'?{kind:'detail',id:state.id,lang:cfg.lang}:p==='Discover'?{kind:'search',...state.filters,offset:state.offset||0}:['Schedule','Community','News'].includes(p)?{kind:p.toLowerCase()}:null;
         if(q){
           const live=await read(q);
-          if(state===before)state.data=live;
+          if(state===before){changed=JSON.stringify(live)!==JSON.stringify(state.data);state.data=live}
         }
-        if(before===state)rerenderPreservingFocus();
+        if(before===state&&changed)rerenderPreservingFocus();
       }
       await scan;
       if(manual||updatesList.length)notify(updatesList.length?updatesList.length+' new or updated in Library':'Catalog and episodes refreshed');
@@ -540,7 +555,7 @@ async function refreshCatalog(manual=false){
 function onForeground(){
   if(watch)showControls();
   clearTimeout(foregroundTimer);
-  foregroundTimer=setTimeout(()=>{if(!document.hidden&&state.ready&&!watch)refreshCatalog()},250);
+  foregroundTimer=setTimeout(()=>{if(!document.hidden&&state.ready&&!watch&&Date.now()-lastSync>600000)refreshCatalog()},250);
 }
 function loading(){
   if(state.page==='Home'&&!homeData){
@@ -553,10 +568,11 @@ function loading(){
 }
 async function navigate(page,extra={},mode='push'){
   closeSheet();
-  if(mode==='push'&&state.ready){state.focus=document.activeElement?.dataset.action;stack.push(state);if(stack.length>15)stack.shift()}
+  if(mode==='push'&&state.ready){state.focus=focusId(document.activeElement);stack.push(state);if(stack.length>15)stack.shift()}
   if(mode==='root')stack=[];
   const id=++serial;
-  state={page,...extra};
+  // Entered from Scarlet: BACK from this page returns there instead of opening this menu's Home.
+  state={page,...extra,entry:extra.entry||(mode==='replace'&&state.entry)};
   try{
     let q;
     if(page==='Home'&&(!homeData||extra.refresh))q={kind:'home'};
@@ -626,14 +642,15 @@ function options(name,key,items,value){
 }
 const choices={episodeLayout:['Title page','Thumbnails','Classic','List','Grid'],layout:['Cinema','Gallery','Spotlight','Netflix','Prime Video','Apple TV'],theme:['Midnight','Liquid Glass','Aurora Liquid Glass'],titles:['English','Romaji'],lang:['English dub','Original audio'],size:[50,75,90,100,110,125,150,175,200]};
 const filters={genre:['','Action','Adventure','Comedy','Drama','Fantasy','Horror','Mystery','Romance','Sci-Fi','Slice of Life','Sports','Supernatural','Thriller'],format:['','TV','MOVIE','OVA','ONA','SPECIAL'],season:['','WINTER','SPRING','SUMMER','FALL'],year:['',...Array.from({length:65},(_,i)=>String(new Date().getFullYear()+1-i))],audio:['','dub','sub'],status:['','RELEASING','FINISHED','NOT_YET_RELEASED']};
-function filterSheet(){
-  state.filters={...state.filters,q:$('#query').value.trim()};
-  sheet('Filters',Object.keys(filters).map(k=>setting('filter:'+k,k[0].toUpperCase()+k.slice(1),state.filters[k]||'Any')).join('')+'<div class="actions">'+btn('submit','Show results','btn primary')+btn('reset','Reset')+'</div>');
+// Choices stay a draft until Show results, so Next page keeps the filters of the results on screen.
+function filterSheet(fresh,at){
+  if(fresh)state.draft={...state.filters,q:$('#query').value.trim()};
+  sheet('Filters',Object.keys(filters).map(k=>setting('filter:'+k,k[0].toUpperCase()+k.slice(1),state.draft[k]||'Any')).join('')+'<div class="actions">'+btn('submit','Show results','btn primary')+btn('reset','Reset')+'</div>',at);
 }
 const stamp=n=>Math.floor(n/60)+':'+String(Math.floor(n%60)).padStart(2,'0');
 function resumeNumber(){
-  const a=current();
-  return state.ep||historyList.find(x=>x.anime_id===a.anime_id)?.n||state.data?.episodes?.find(e=>e.play)?.n||1;
+  const a=current(),last=historyList.find(x=>x.anime_id===a.anime_id);
+  return state.ep||(finished(last)&&later(state.data?.episodes,+last.n)?.n)||last?.n||state.data?.episodes?.find(e=>e.play)?.n||1;
 }
 function send(command,value){
   const frame=player.querySelector('iframe');
@@ -657,7 +674,7 @@ function endPlayer(){
   disposePlayer();
   if(state.page==='Detail'&&state.ready){
     const index=state.data.episodes.findIndex(e=>e.n===number);
-    state.start=Math.max(0,Math.floor(index/24)*24);
+    state.start=Math.max(0,Math.floor(index/chunkSize())*chunkSize());
     render('episode:'+number);
     app.classList.add('returned');setTimeout(()=>app.classList.remove('returned'),320);
   }
@@ -789,42 +806,58 @@ function wheelGroup(i){
   sheet(row.title,row.options.map((name,j)=>setting('pick:'+i+':'+j,name,row.selected===j?'Selected':'')).join('')+
     setting('wheel:return','Back'),'pick:'+i+':'+Math.max(0,row.selected));
 }
-async function refreshWheel(group=-1,index=-1,quiet=false){
+async function refreshWheel(group=-1,index=-1,quiet=false,picked=null){
   const w=watch,source=w?.source;
   if(!source?.url||document.hidden)return;
+  // The labels shown when the viewer chose, so a menu refreshed in between cannot shift the pick onto another track.
+  const expected=group>=0?picked||[w.menu?.[group]?.title,w.menu?.[group]?.options?.[index]]:null;
   if(w.wheelBusy){
     if(group===-2)w.toggleQueued=!w.toggleQueued;
+    // A pick made while a background read is running used to be dropped. Keep the latest one.
+    // Steps of the subtitle timing add up, so each of them counts.
+    else if(group>=0&&/^(Earlier|Later) /.test(expected?.[1]||''))(w.pickSteps??=[]).push([group,index,expected]);
+    else if(group>=0){if(expected?.[1]==='Reset')w.pickSteps=null;w.pickQueued=[group,index,expected];w.toggleQueued=false}
     return;
   }
   const frame=player.querySelector('iframe');
   const active=()=>w===watch&&source===w.source&&frame===player.querySelector('iframe');
   w.wheelBusy=true;
   try{
-    const result=await read({kind:'wheel',path:new URL(source.url).pathname,group,index,expected:group>=0?[w.menu?.[group]?.title,w.menu?.[group]?.options?.[index]]:null});
+    const result=await read({kind:'wheel',path:new URL(source.url).pathname,group,index,expected});
     if(!active()||document.hidden)return;
     if(result.unavailable&&group===-2){
       send('shortcut','captions');
       return;
     }
     if(!result.menu?.length)throw Error();
+    // A pick queued behind this read makes its menu stale.
+    if(w.pickQueued||w.pickSteps?.length)return;
     // Pin the displayed indices until the viewer closes the track list.
     if(overlay.innerHTML&&overlay.querySelector('[data-action^="pick:"]'))return;
-    w.menu=result.menu;w.menuError=false;
+    w.menu=result.menu;w.menuError=false;w.pickUndo=null;
     if(group===-2)notify('Subtitles · '+(w.menu.find(r=>r.title==='Subtitles')?.value||'Unavailable'));
   }catch{
     if(!active())return;
+    const u=w.pickUndo;
+    if(group>=0&&u&&u[0]===group&&w.menu?.[group]){w.menu[group].selected=u[1];w.menu[group].value=u[2];w.pickUndo=null}
     w.menuError=true;
     if(!quiet)notify('Player options unavailable. Try again after playback starts.');
   }finally{
     if(!active())return;
     w.wheelBusy=false;
-    if(w.toggleQueued){w.toggleQueued=false;refreshWheel(-2)}
+    const queued=w.pickQueued||w.pickSteps?.shift();w.pickQueued=null;
+    if(queued)refreshWheel(queued[0],queued[1],false,queued[2]);
+    else if(w.toggleQueued){w.toggleQueued=false;refreshWheel(-2)}
     else if(quiet&&w.menuError&&!w.retriedWheel){
       w.retriedWheel=true;
       setTimeout(()=>{if(active()&&w.menuError)refreshWheel(-1,-1,true)},1200);
     }
     if(overlay.innerHTML&&!w.editRows&&!overlay.querySelector('[data-action^="pick:"]')){
-      playerWheel(group>=0?'group:'+group:document.activeElement?.dataset.action);
+      const rows=()=>[...overlay.querySelectorAll('.setting')],was=document.activeElement,at=rows().indexOf(was);
+      const wanted=was?.dataset.action||(group>=0?'group:'+group:undefined);
+      playerWheel(wanted);
+      // The row it was on has a new name now (Player options → the first list): stay at that place.
+      if(at>0&&document.activeElement?.dataset.action!==wanted){const now=rows();focus(now[Math.min(at,now.length-1)])}
     }
   }
 }
@@ -837,7 +870,9 @@ function wheelAction(a,v,j){
   }
   if(a==='group')return wheelGroup(+v);
   if(a==='pick'){
-    if(watch.wheelBusy)return;
+    // Show the choice at once; the labels stay as they were, so the page still checks the same track.
+    const row=watch.menu?.[+v];
+    if(row?.options?.[+j]!=null){watch.pickUndo=[+v,row.selected,row.value];row.selected=+j;row.value=row.options[+j]}
     playerWheel('group:'+v);
     return refreshWheel(+v,+j);
   }
@@ -910,7 +945,7 @@ function showControls(){
   if(revealed||!player.contains(document.activeElement)||document.activeElement?.tagName==='IFRAME')playbackRow('bottom');
   clearTimeout(controlsTimer);
   controlsTimer=setTimeout(()=>{
-    if(watch?.playing&&!watch.closing&&!overlay.innerHTML){
+    if(watch?.playing&&!watch.closing&&!overlay.innerHTML&&watch.row!=='next'){
       hideControls();
     }
   },4700);
@@ -930,6 +965,7 @@ function drawTime(seconds){
   bar.setAttribute('aria-valuenow',Math.floor(seconds));
   bar.setAttribute('aria-valuetext',stamp(seconds)+' of '+stamp(total));
 }
+let heldKey=false;
 function jump(target){
   if(!watch?.durationSec||!Number.isFinite(target)||watch.reloading)return;
   const seconds=Math.min(watch.durationSec-.1,Math.max(0,target));
@@ -939,7 +975,11 @@ function jump(target){
   }
   watch.lastStatus='';watch.ended=false;watch.countdownEnd=0;watch.seek=0;
   watch.time=seconds;
-  send('seek',seconds);
+  const w=watch;
+  w.seekTo=seconds;w.seekUntil=Date.now()+2500;
+  clearTimeout(w.seekTimer);
+  if(heldKey)w.seekTimer=setTimeout(()=>{if(w===watch&&!w.reloading)send('seek',seconds)},180);
+  else send('seek',seconds);
   drawTime(seconds);
   showControls();
 }
@@ -968,7 +1008,7 @@ function controls(){
     '<div class="controls">'+timeline()+
     // 2.6.5: the time on the left, previous / play / next in the middle, the rest on the right.
     '<div class="actions"><div class="barSide"><small id="clock">Loading…</small></div><div class="transport">'+compact('previousEpisode','previous','Previous episode')+compact('toggle','play','Play or pause')+compact('nextEpisode','skip','Next episode')+'</div><div class="barSide end">'+
-    compact('sound','sound','Mute or unmute')+
+    compact('sound',w.muted?'mute':'sound','Mute or unmute')+
     (w.alternate?btn('server',esc(serverName(w.source)),'compact textControl','Switch video server'):'')+
     compact('playerSettings','gear','Player settings')+'</div></div>'+
     '<div class="hint" aria-live="polite"></div></div><div class="upNext" hidden></div>';
@@ -1112,7 +1152,7 @@ function loadRendition(time,play){
   if(!old)return;
   const fresh=old.cloneNode(false);
   fresh.src=streamURL(watch.source,play&&!document.hidden);
-  watch.menu=null;watch.wheelBusy=false;watch.toggleQueued=false;watch.retriedWheel=false;watch.menuError=false;watch.normalized=false;watch.ended=false;watch.lastStatus='';
+  watch.menu=null;watch.wheelBusy=false;watch.toggleQueued=false;watch.pickQueued=null;watch.pickSteps=null;watch.retriedWheel=false;watch.menuError=false;watch.normalized=false;watch.ended=false;watch.lastStatus='';
   watch.seek=time;
   watch.seekSent=false;watch.pauseAfterSeek=!play;
   watch.playing=false;
@@ -1156,7 +1196,8 @@ function switchServer(recover=false){
 }
 
 async function startEpisode(n,continuous=false){
-  const muted=watch?.muted||false;
+  // The next episode keeps the soundtrack and server chosen in the player.
+  const muted=watch?.muted||false,kept=continuous?watch?.source:null;
   if(watch)disposePlayer();
   const a=current(),e=state.data.episodes.find(o=>o.n===n);
   if(!e||!e.play){notify('This episode is unavailable.');return}
@@ -1170,12 +1211,13 @@ async function startEpisode(n,continuous=false){
     const result=await ask().catch(async err=>{await new Promise(r=>setTimeout(r,1200));if(id!==serial||!watch)throw err;return ask()});
     if(id!==serial||!watch)return;
     const servers=watch.servers=result.servers.filter(s=>/^https:\/\/flixcloud\.cc\/e\/[a-z0-9]+$/i.test(s.url));
-    const server=servers.find(s=>s.lang===cfg.lang&&s.name==='HD-2')||servers.find(s=>s.lang===cfg.lang)||servers[0];
+    const want=kept?.lang||cfg.lang,name=kept?.name||'HD-2';
+    const server=servers.find(s=>s.lang===want&&s.name===name)||servers.find(s=>s.lang===want)||servers[0];
     if(!server)throw Error('No compatible video server');
     const lang=server.lang;
     watch.source=server;
     watch.alternate=servers.find(s=>s.lang===lang&&s.name!==server.name&&/^HD-[12]$/.test(s.name));
-    if(lang!==cfg.lang)notify('Selected audio unavailable. Playing available track.');
+    if(lang!==want)notify('Selected audio unavailable. Playing available track.');
     const resume=historyList.find(o=>o.anime_id===a.anime_id&&o.n===n);
     watch.seek=resume&&resume.time<resume.durationSec-20?resume.time:0;
     const src=streamURL(server,!document.hidden&&!watch.pausedStart);
@@ -1224,7 +1266,10 @@ addEventListener('message',ev=>{
     if(d.playerStatus==='Playing'){send('mute');send('pause')}
     return;
   }
-  if(!w.reloading&&Number.isFinite(d.currentTime)&&d.currentTime>=0){
+  // Until the player reports the new place, its old clock must not become the base of the next press.
+  const stale=w.seekTo!=null&&Date.now()<w.seekUntil&&Math.abs(d.currentTime-w.seekTo)>8;
+  if(!w.reloading&&!stale&&Number.isFinite(d.currentTime)&&d.currentTime>=0){
+    w.seekTo=null;
     if(Number.isFinite(d.duration)&&d.duration>0)w.durationSec=d.duration;
     if(w.durationSec>0){
       w.time=Math.min(w.durationSec,d.currentTime);
@@ -1271,6 +1316,7 @@ function back(){
   if(document.activeElement?.id==='query'){document.activeElement.blur();focus($('[data-action="submit"]'));return}
   ++serial;
   if(stack.length){state=stack.pop();render(state.focus)}
+  else if(state.entry&&state.page!=='Home')frameElement.catalog.close();
   else if(state.page!=='Home')navigate('Home',{},'root');
   else if($('main')?.scrollTop>5){focus($('main button'),false);glide($('main'),'y',0)}
   else frameElement.catalog.close();
@@ -1310,6 +1356,7 @@ function action(key){
     case 'search':return navigate('Discover',{search:true});
     case 'showFallback':
       cfg[a]=!cfg[a];save('preferences',cfg);
+      closeSheet();
       if(state.ready)render();else if(state.failure)loadError();else loading();
       return settings(a,a==='showFallback'?'Connection':'Appearance');
     case 'retry':return navigate(state.page,{...state,ready:false},'replace');
@@ -1340,8 +1387,9 @@ function action(key){
     case 'tab':state.tab=+v;return render(key);
     case 'save':return toggle(current());
     case 'detail':case 'details':{
-      const item=state.page==='Home'&&document.activeElement?.matches('.wide')&&!document.activeElement.querySelector('.progress')?homeData?.latest_aired?.find(o=>o.anime_id===v):null;
-      return navigate('Detail',{id:v||current().anime_id,ep:item?.episode?.episode_number});
+      // A new episode's card opens that episode; a card of Continue watching (it has n) resumes.
+      const item=state.page==='Home'&&a==='detail'?titleItems[document.activeElement?.dataset?.titleIndex]:null;
+      return navigate('Detail',{id:v||current().anime_id,ep:item&&!item.n?item.episode?.episode_number:undefined});
     }
     case 'watch':return state.page==='Detail'?startEpisode(resumeNumber()):navigate('Detail',{id:current().anime_id,play:true});
 
@@ -1352,10 +1400,12 @@ function action(key){
     case 'ranges':{const c=chunkSize(),n=state.data.episodes.length;return options('Episode range','range',Array.from({length:Math.ceil(n/c)},(_,i)=>(c*i+1)+' – '+Math.min(c*i+c,n)),(state.start+1)+' – '+Math.min(state.start+c,n))}
     case 'chunk':case 'range':{closeSheet();const c=chunkSize();state.start=Math.min(Math.floor((state.data.episodes.length-1)/c)*c,Math.max(0,a==='range'?+v*c:state.start+c*(+v)));return render(a==='range'?'ranges':key)}
     case 'random':{const list=state.data.results;if(!list.length)return notify('No titles in this selection');return navigate('Detail',{id:list[Math.floor(Math.random()*list.length)].anime_id})}
-    case 'filters':return filterSheet();
-    case 'filter':return options(v[0].toUpperCase()+v.slice(1),'apply:'+v,filters[v],state.filters[v]||'');
-    case 'apply':state.filters[v]=filters[v][+w];return filterSheet();
-    case 'prev':case 'next':case 'submit':case 'reset':return navigate('Discover',{filters:a==='reset'?{}:{...state.filters,q:$('#query').value.trim()},offset:a==='next'?(state.offset||0)+state.data.results.length:a==='prev'?Math.max(0,state.offset-36):0},'replace');
+    case 'filters':return filterSheet(true);
+    case 'filter':return options(v[0].toUpperCase()+v.slice(1),'apply:'+v,filters[v],state.draft[v]||'');
+    case 'apply':state.draft[v]=filters[v][+w];return filterSheet(false,'filter:'+v);
+    case 'prev':case 'next':case 'submit':case 'reset':return navigate('Discover',{filters:a==='reset'?{}:{...(overlay.innerHTML?state.draft:state.filters),q:$('#query').value.trim()},
+      offset:a==='next'?(state.offset||0)+state.data.results.length:a==='prev'?state.before?.at(-1)||0:0,
+      before:a==='next'?[...(state.before||[]),state.offset||0]:a==='prev'?(state.before||[]).slice(0,-1):[]},'replace');
     case 'clear':return sheet('Clear history?','<p>Remove playback progress from this TV?</p>'+setting('close','Keep history')+setting('confirm','Clear history'));
     case 'confirm':historyList=[];save('recent',[]);closeSheet();return render();
   }
@@ -1409,7 +1459,7 @@ document.addEventListener('focusin',e=>{
   }
 });
 document.addEventListener('keydown',ev=>{
-  const k=ev.keyCode;
+  const k=ev.keyCode;heldKey=!!ev.repeat;
   // webOS announces cursor appearance and disappearance as synthetic key events.
   if(k===1536||k===1537||remoteColor(ev))return;
   if((k>=37&&k<=40)||[8,13,19,27,32,412,413,415,417,461,10252].includes(k))remotePointer.resume();
@@ -1523,4 +1573,9 @@ document.addEventListener('wheel',e=>{
 document.addEventListener('visibilitychange',()=>{if(document.hidden){if(watch){send('pause');storeProgress()}}else {onForeground();pendingEnd()}});
 window.addEventListener('pagehide',storeProgress);
 frameElement.catalog.ready({back,playing:()=>!!watch?.playing});
-navigate('Home',{},'root');
+const entry=frameElement.catalog.fromScarlet===true;
+if(frameElement.catalog.initial)navigate('Detail',{...frameElement.catalog.initial,entry},'root');
+else if(frameElement.catalog.section==='Search')navigate('Discover',{search:true,entry},'root');
+else if(frameElement.catalog.section==='Settings'){
+  navigate('Home',{},'root').then(()=>{if(state.page==='Home'&&!watch&&!overlay.innerHTML)settings()});
+}else navigate(frameElement.catalog.section||'Home',{entry},'root');

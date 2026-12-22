@@ -1,3 +1,23 @@
+## Aurora 2.7.0 · TV settings, Bluetooth and menu brightness
+
+**TV settings in Aurora's own style.** Launcher settings → System → TV settings (and the TV settings button in Quick Settings) opens the common picture, sound and system settings as Aurora pages. **Undo all TV changes** puts back what you changed there. **All LG settings** still opens LG's own app. Turn **Native TV settings** off to go straight to LG's screens. The earlier Glass TV settings option, which restyled LG's settings app, is removed.
+
+**Bluetooth in Quick Settings.** The Bluetooth tile lists the paired devices. Press OK on a name to connect or disconnect it. Sound moves to the headphones and back to the previous output when they leave. You can also search for new devices.
+
+**Menu brightness.** Menus can show at 100%, 50% or 30% of their brightness, which leaves the picture alone. Use the round button in Quick Settings, or hold **GREEN** for 0.6 s to go to the next step. In TV, Anime and YouTube, GREEN keeps its own job.
+
+**New Liquid Glass tints.** All eight colours are redesigned, each in Light, Medium and Strong. White text stays readable on every one.
+
+**YouTube.** The logo on Home is larger. **YouTube thumbnails** (Very small, Small, Normal, Large) sets how large the videos on YouTube's pages are. Inside YouTube, press GREEN and choose Thumbnail size. The screensaver no longer cuts off a preview, and a preview that never starts no longer keeps it away.
+
+**Anime.** Changing subtitles answers at once, also with large subtitle files.
+
+**Privacy.** LG Sports can be held off, and LG's ads and tips are off by default in Glasshouse. The privacy page opens faster and no longer starts LG's screen recognition service.
+
+**Lighter in the background.** The check for remotes and other input devices every 10 s takes about 1 ms instead of 273 ms and starts no processes, which removes a dropped frame every 10 s.
+
+See [what was checked](verification/2.7.0.md).
+
 ## Aurora 2.6.10 · Playback controls
 
 In Anime, hold Green or open the gear and choose **Edit**. Press OK on a row to hide it or show it again. Left moves it up and Right moves it down. The pointer arrows do the same. Changes save immediately on this TV. **Restore default order and visibility** clears the custom layout. Settings, Edit and Done remain available. Changing the visible rows leaves your playback preferences intact.

@@ -150,8 +150,9 @@ async function answer(q, get) {
     }
     case 'play': {
       const { type, id } = key(q);
-      const target = { tmdbId: id, mediaType: type, season: type === 'tv' ? +q.season || 1 : null, episode: type === 'tv' ? +q.ep : null };
-      if (type === 'tv' && !(target.episode > 0)) throw Error('Invalid episode');
+      const target = { tmdbId: id, mediaType: type, season: type === 'tv' ? Number(q.season ?? 1) : null, episode: type === 'tv' ? +q.ep : null };
+      if(type==='tv' && (!Number.isInteger(target.season)||target.season<0||target.season>9999))throw Error('Invalid season');
+      if (type === 'tv' && (!Number.isInteger(target.episode)||target.episode<1||target.episode>999999)) throw Error('Invalid episode');
       const plan = await get(API + '/play', target);
       const servers = (Array.isArray(plan.servers) ? plan.servers : [])
         .filter(s => s && s.online !== false && s.resolver === 'api' && /^[a-z0-9_-]{1,30}$/i.test(str(s.id)));
@@ -160,7 +161,7 @@ async function answer(q, get) {
         for (const s of Array.isArray(stream && stream.sources) ? stream.sources : []) {
           if (!img(s && s.url)) continue;
           sources.push({ url: s.url, name: str(s.name) || str(stream.server) || 'Source', quality: str(s.quality) || 'Auto',
-            language: 'Original', kind: str(s.kind) || str(stream.kind) });
+            language: str(s.language) || str(stream.language) || 'Original', kind: str(s.kind) || str(stream.kind) });
         }
         for (const t of Array.isArray(stream && stream.subtitles) ? stream.subtitles : [])
           if (img(t && t.url) && tracks.length < 20) tracks.push({ url: t.url, label: str(t.label) || str(t.language), lang: str(t.language).slice(0, 8) });

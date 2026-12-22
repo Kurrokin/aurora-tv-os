@@ -65,22 +65,26 @@ test('Later uses the C4 one-shot setting and never records a start or starts the
 test('both Pixel Cleaning shortcuts offer Now, Later and Cancel with Cancel preselected', async () => {
   const vm = require('node:vm');
   const text = fs.readFileSync(path.join(__dirname, '../app/features.js'), 'utf8');
-  const src = text.slice(text.indexOf('    pixelCleaning: function () {'), text.indexOf('    volume: volumePanel'));
+  const src = text.slice(text.indexOf('    pixelCleaning: function ('), text.indexOf('    volume: volumePanel'));
   const main = fs.readFileSync(path.join(__dirname,'../app/main.js'),'utf8');
   assert.match(main, /ACTIONS.pixelCleaning = ACTIONS.pixelCleaningBig/);
-  for (const selected of ['Cancel', 'Later', 'Now']) {
-    const controls = {}, requests = [];
-    const env = { window: { auroraLocalKey: 'local' }, el: () => ({appendChild(){}}), wrapDialog: box => box,
+  for (const selected of ['Cancel', 'Later', 'Now','Back','Scarlet cancel','Scarlet hidden','Scarlet scheduled']) {
+    const controls = {}, requests = [], launches=[];
+    const env = { document:{ hidden:selected==='Scarlet hidden',visibilityState:'visible' },window: { auroraLocalKey: 'local' }, el: () => ({appendChild(){}}), wrapDialog: box => box,
       button(cls,title,fn){controls[title]=fn;}, A: {
         pushLayer(l){return this.layer=l;}, topLayer(){return this.layer;}, popLayer(){this.layer=null;},
         async api(route, body){requests.push([route,JSON.parse(JSON.stringify(body))]);return {ok:true};},
-        paintPixelCleaning(){},closeCC(){},toast(){}
+        paintPixelCleaning(){},closeCC(){},toast(){},async tryLaunch(id){launches.push(id)}
       } };
-    vm.runInNewContext('({'+src+'}).pixelCleaning()',env);
+    env.fromScarlet=selected.startsWith('Scarlet')||selected==='Back';
+    vm.runInNewContext('({'+src+'}).pixelCleaning(fromScarlet)',env);
     assert.equal(env.A.layer.first,'.cancel');
     assert.deepEqual(Object.keys(controls), ['Now','Later','Cancel']);
-    controls[selected]();
+    const action=selected==='Scarlet scheduled'?'Later':env.fromScarlet?'Cancel':selected;
+    if(selected==='Back')env.A.layer.onBack();else controls[action]();
     controls.Now();
-    assert.deepEqual(requests,selected==='Cancel'?[]:[['/pixel-cleaning',{[selected==='Later'?'schedule':'start']:true, localKey:'local'}]]);
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.deepEqual(requests,action==='Cancel'?[]:[['/pixel-cleaning',{[action==='Later'?'schedule':'start']:true, localKey:'local'}]]);
+    assert.deepEqual(launches,env.fromScarlet&&!env.document.hidden?['com.aurora.scarlet']:[]);
   }
 });

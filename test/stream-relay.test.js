@@ -152,3 +152,47 @@ test('a player that hangs up while the server is still answering drops that requ
   assert.equal(server.requests[0].destroyed, true);
   assert.equal(out.code, 0);
 });
+
+test('TV playback preserves Specials and rejects invalid seasons before contacting a server',async()=>{
+  let reads=0;
+  const play=season=>api.answer({kind:'play',id:'tv-13',season,ep:4},async(path,body)=>{
+    reads++;
+    assert.equal(body.season,0);
+    return {};
+  });
+  await play(0);
+  for(const n of [-1,1.5,10000])await assert.rejects(play(n),/Invalid season/);
+  assert.equal(reads,1);
+});
+
+function captionResponse(path, replies) {
+  return new Promise(resolve=>{
+    const res=new PassThrough();
+    res.writeHead=code=>{res.code=code;};
+    const data=[];
+    res.on('data',b=>data.push(b));
+    res.on('end',()=>resolve({code:res.code,text:Buffer.concat(data).toString()}));
+    relay.caption(path,res,(opts,callback)=>{
+      assert.equal(opts.lookup.name,'publicLookup');
+      assert.equal(opts.agent,false);
+      const req=new PassThrough();
+      process.nextTick(()=>{
+        const reply=replies.shift();
+        const response=Object.assign(new PassThrough(),{statusCode:reply.code,headers:reply.headers||{}});
+        callback(response);
+        if(!response.destroyed)response.end(reply.data);
+      });
+      return req;
+    });
+  });
+}
+test('subtitle relay accepts only known public tracks and caps bytes received',async()=>{
+  assert.equal(relay.captionAddress('http://localhost/x'),null);
+  const path=relay.captionAddress('https://video.example/track.vtt');
+  assert.match(path,/^\/scarlet\/caption\/[a-f0-9]{36}$/);
+  assert.equal((await captionResponse(path+'a',[])).code,404);
+  assert.equal((await captionResponse(path,[{code:302,headers:{location:'https://127.0.0.1/example'}}])).code,502);
+  assert.equal((await captionResponse(path,[{code:200,headers:{'content-length':'2097153'}}])).code,413);
+  assert.equal((await captionResponse(path,[{code:200,data:Buffer.alloc(2097153)}])).code,413);
+  assert.deepEqual(await captionResponse(path,[{code:302,headers:{location:'/other'}},{code:200,data:'WEBVTT'}]),{code:200,text:'WEBVTT'});
+});

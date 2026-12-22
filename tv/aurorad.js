@@ -47,7 +47,12 @@ const DEFAULTS = {
   // Apps in which the screensaver never starts (besides "media is playing")
   idleIgnoreApps: [],
   // Not shown in Aurora's app lists. LG's "Sports" settings tile cannot be removed with LG's block list (it has a fixed tile)
-  hiddenApps: ['com.webos.app.sportsteamsettings']
+  hiddenApps: ['com.webos.app.sportsteamsettings'],
+  // LG Sports is blocked (the owner, 2026-12-21): its alert services are held down (services.js) and its apps are closed
+  // if anything brings them in front. false lets LG Sports work again.
+  blockLgSports: true,
+  // LG ads and tips on screen stay off: switched off once, then put back off at each start if LG turns them on again.
+  blockLgPromotions: true
 };
 
 function readJSON(file, fallback) {
@@ -82,7 +87,7 @@ function log() {
    also kept in BASE/logs/aurorad.log (2.5.4), which survives a restart: two files of 256 KB at most (aurorad.log and
    aurorad.log.1), written in the background, at most a few lines a minute. */
 const KEEP_LOG = path.join(BASE, 'logs', 'aurorad.log');
-const KEEP_LINES = /^(?:network:|LAN:|launcher start|power:|SSH|Homebrew SSH|Restarting unresponsive|Restored the configured|listening on|paused |no screensaver|idle \d|screensaver|closing LG screensaver|PC player|TV player|memory low|front:|nothing in front|Aurora opened|TV power-off|sleep timer|picture mode)/;
+const KEEP_LINES = /^(?:network:|LAN:|launcher start|power:|SSH|Homebrew SSH|Restarting unresponsive|Restored the configured|listening on|paused |nothing plays|no screensaver|idle \d|screensaver|closing LG screensaver|PC player|TV player|memory low|front:|nothing in front|Aurora opened|TV power-off|sleep timer|picture mode)/;
 let keepQueue = [], keepWriting = false, keepWritten = 0;
 function keepLine(text, line) {
   if (!KEEP_LINES.test(text) || keepQueue.length > 200) return;
@@ -137,6 +142,8 @@ function swapFreeMB() { return memorySample().swap; }
    A single /proc/meminfo sample every 2 s, or 0.5 s under pressure or in the browser. */
 const BROWSER = 'com.webos.app.browser';
 const TV_PLAYER = 'com.aurora.tvplayer';
+const YOUTUBE = 'youtube.leanback.v4';
+const LG_SPORTS = ['com.webos.app.sportsteamsettings', 'com.webos.app.sportsalarm', 'com.webos.tas.sportsalarm'];
 const HEAVY_BACKGROUND = [BROWSER, 'com.aurora.pcplayer', 'netflix', 'amazon', 'com.disney.disneyplus-prod',
   'com.apple.appletv', 'youtube.leanback.v4', 'airplay'];
 let siteTrip = null, memoryGuardAt = -Infinity, memoryBusy = false;
@@ -159,6 +166,23 @@ try { tvGuardLib = require('./tvplayer-guard'); } catch (err) {
   log('TV player guard unavailable:', err.message);
   tvGuardLib = { createGuard: () => ({ attached: () => false, start() {}, stop() {}, back: async () => null }), parsePath: () => null };
 }
+/* YouTube (tv/youtube.js): thumbnail size and darker menus, while YouTube is in front. Without the file or the DevTools port
+   YouTube stays as it is. */
+let youtube = null;
+try {
+  youtube = require('./youtube')({
+    log, inFront: () => actualForeground === YOUTUBE,
+    want: () => ({ size: settings.youtubeThumbs || 'normal', light: uiLight() / 100 }),
+    save: size => saveSettings({ youtubeThumbs: size })
+  });
+} catch (err) { log('YouTube options unavailable:', err.message); }
+let bluetooth = null;
+try {
+  const before = path.join(BASE, 'bluetooth-before.json');
+  bluetooth = require('./bluetooth')({ luna, log, stream: listen,
+    remember: output => writeJSON(before, { output }), recall: () => readJSON(before, {}).output || '' }); } catch (err) { log('Bluetooth list unavailable:', err.message); }
+let tvSettings = null;
+try { tvSettings = require('./tv-settings')({ base: BASE, luna, log }); } catch (err) { log('TV settings unavailable:', err.message); }
 // The stream relay (2.6.3, tv/stream-relay.js): progressive streams for both TV players, so seeks keep playing.
 let streamRelay = null;
 try { streamRelay = require('./stream-relay'); } catch (err) { log('stream relay unavailable:', err.message); }
@@ -243,6 +267,10 @@ async function memoryGuard(sample) {
     await closeApp(CC_APP, 'release hidden drawer under memory pressure');
     if (!memorySample().short) return;
   }
+  if (nativePanel?.alive() && !nativePanel.active()) {
+    await endPanel('memory short');
+    if (!memorySample().short) return;
+  }
   for (const id of HEAVY_BACKGROUND) {
     if (!running.includes(id) || id === front || id === actualForeground || id === fgApp) continue;
     if (!actualForeground) return;
@@ -299,13 +327,20 @@ const SETTING_TYPES = { theme: 'string', intro: 'boolean', notifications: 'boole
   fwSpeed: 'string', ccOrder: 'object', weather: 'object', idleSeconds: 'number', pausedIdleSeconds: 'number', blueHold: 'boolean', ccShown: 'object', ccApps: 'object', profilesOff: 'boolean',
   plexLibs: 'object', plexPlayer: 'string', pcTheme: 'string', pcAppearance: 'string', tvTab: 'string', animeTab: 'string',
   headerHidden: 'object', ccGridShown: 'object', ccGridWidths: 'object', hiddenLauncherApps: 'object', settingsOrder: 'object',
+  tvSettingsOrder: 'object', nativeTvSettings: 'boolean', settingsDesign: 'string', scarletHome: 'boolean', nativePanels: 'boolean', scarletTvGrid: 'boolean', scarletAnimeGrid: 'boolean', scarletTvPrefs: 'object', scarletAnimePrefs: 'object',
   overallTheme: 'string', inputPickerTheme: 'string', inputPickerSize: 'string',
   ccFeatureButtonsManaged: 'boolean', ccPixelButtonsManaged: 'boolean', picturePresets: 'object',
-  clockZone: 'string', clockTemp: 'boolean', ccClockZone: 'string', ccTemp: 'boolean', glassTvSettings: 'boolean',
-  ccGlassButtonManaged: 'boolean', startOnLauncher: 'boolean', glassTint: 'string', glassTintStrength: 'string',
-  hdmiStyle: 'string', pictureShowAll: 'boolean', pictureHidden: 'object', glassClear: 'string', screenGlass: 'string' };
+  clockZone: 'string', clockTemp: 'boolean', ccClockZone: 'string', ccTemp: 'boolean',
+  ccDimButtonManaged: 'boolean', crimson: 'object', startOnLauncher: 'boolean', glassTint: 'string', glassTintStrength: 'string',
+  hdmiStyle: 'string', pictureShowAll: 'boolean', pictureHidden: 'object', glassClear: 'string', screenGlass: 'string', uiLight: 'number', greenHold: 'boolean', youtubeThumbs: 'string' };
 // A second clock's time zone: an IANA name such as America/New_York, or '' for none.
 const TIME_ZONE = /^(?:|UTC|[A-Z][A-Za-z_]+(?:\/[A-Z][A-Za-z_+-]+){1,2})$/;
+const GLASS_TINTS = ['none', 'classic', 'blue', 'purple', 'pink', 'red', 'orange', 'gold', 'green', 'teal'];
+// How bright the menus are drawn (Quick Settings > Dim menus, and GREEN held): percent.
+const UI_LIGHTS = [30, 50, 100];
+const uiLight = () => UI_LIGHTS.includes(settings.uiLight) ? settings.uiLight : 100;
+// Blue Crimson in Scarlet: the theme, and the layout of one screen each.
+const CRIMSON_PARTS = ['theme', 'home', 'quick', 'picker', 'recents', 'tv', 'anime', 'pc', 'settings'];
 const PC_THEMES = ['aurora', 'classic', 'native', 'cinema', 'fusion', 'showcase'];
 const OPTIONAL_TABS = ['plex', 'tv', 'anime', 'apps', 'walls'];
 const LARGE_SHORTCUTS = ['pictureCycle', 'wifi', 'bluetooth', 'sleep', 'dashboard', 'wallpaperCycle', 'pixelCleaningBig'];
@@ -316,19 +351,22 @@ function idleSecs() {
   return typeof s === 'number' && s >= 0 && s <= 7200 ? s : cfg.idleSeconds;
 }
 const settings = readObject(SETTINGS_FILE);
+let refreshBootActivity = () => {};
 if (settings.tvTab === 'watched') settings.tvTab = 'integrated';
 // Explicit choices survive upgrades. Always send the defaults to replace stale launcher caches.
-const RETIRED_SETTINGS = ['tvLaunchMode', 'tvAppId', 'streamingTheme'];
+const RETIRED_SETTINGS = ['tvLaunchMode', 'tvAppId', 'streamingTheme', 'glassTvSettings', 'ccGlassButtonManaged', 'tvSettingsLayout'];
 RETIRED_SETTINGS.forEach(k => { delete settings[k]; });
 const savedMyLook = readJSON(MYLOOK_FILE, null);
-const mylookTheme = ['aurora', 'glass'].includes(savedMyLook?.appearance?.overallTheme) &&
+const mylookTheme = ['aurora', 'glass', 'midnight'].includes(savedMyLook?.appearance?.overallTheme) &&
   /^\d{8}-mylook$/.test(savedMyLook?.wallpaper?.id || '') ? savedMyLook : null;
 function settingsResponse() {
-  const result = { ...settings, tvTab: settings.tvTab || 'integrated', animeTab: settings.animeTab || 'integrated', blockLiveTv: liveTvDisabled };
+  // scarletKit: this TV has Scarlet's package or its panel; without them the launchers hide what only Scarlet draws.
+  const result = { ...settings, scarlet: true, scarletKit: !!scarletKit() || fs.existsSync(PANEL_FILE), tvTab: settings.tvTab || 'integrated', animeTab: settings.animeTab || 'integrated', blockLiveTv: liveTvDisabled };
   if (mylookTheme) result.mylookBase = mylookTheme.appearance.overallTheme;
   return result;
 }
 function saveSettings(change) {
+  const oldHome = settings.scarletHome, oldPower = settings.startOnLauncher, oldPanels = settings.nativePanels;
   Object.keys(SETTING_TYPES).forEach(function (k) {
     if (typeof change[k] === SETTING_TYPES[k] && change[k] !== null) settings[k] = change[k];
   });
@@ -337,21 +375,29 @@ function saveSettings(change) {
   if (!['native', 'previous'].includes(settings.pcAppearance)) delete settings.pcAppearance;
   if (!['integrated', 'app', 'browser', 'livetv'].includes(settings.tvTab)) delete settings.tvTab;
   if (!['integrated', 'app'].includes(settings.animeTab)) delete settings.animeTab;
-  if (!['aurora', 'glass'].includes(settings.overallTheme) && !(mylookTheme && settings.overallTheme === 'mylook'))
+  if (!['aurora', 'glass', 'midnight'].includes(settings.overallTheme) && !(mylookTheme && settings.overallTheme === 'mylook'))
     delete settings.overallTheme;
   if (!['overall', 'regular', 'aurora', 'glass'].includes(settings.inputPickerTheme)) delete settings.inputPickerTheme;
   if (!['small', 'medium', 'large'].includes(settings.inputPickerSize)) delete settings.inputPickerSize;
-  if (!Object.hasOwn(require('./tv-settings-glass').TINTS, settings.glassTint)) delete settings.glassTint;
+  if (!GLASS_TINTS.includes(settings.glassTint)) delete settings.glassTint;
   if (!['light', 'medium', 'strong'].includes(settings.glassTintStrength)) delete settings.glassTintStrength;
+  if (!['split', 'tiles', 'sidebar', 'classic'].includes(settings.settingsDesign)) delete settings.settingsDesign;
+  if (settings.crimson) settings.crimson = Object.fromEntries(CRIMSON_PARTS.filter(k => settings.crimson[k] === true).map(k => [k, true]));
   if (!['dark', 'glass'].includes(settings.hdmiStyle)) delete settings.hdmiStyle;
   if (!['0', '10', '30', '50', '100'].includes(settings.glassClear)) delete settings.glassClear;
   if (!['0', '10', '30', '50', '100'].includes(settings.screenGlass)) delete settings.screenGlass;
+  if (!UI_LIGHTS.includes(settings.uiLight)) delete settings.uiLight;
+  if (!['tiny', 'small', 'normal', 'large'].includes(settings.youtubeThumbs)) delete settings.youtubeThumbs;
   ['clockZone', 'ccClockZone'].forEach(function (key) {
     if (typeof settings[key] === 'string' && (settings[key].length > 40 || !TIME_ZONE.test(settings[key]))) delete settings[key];
   });
   if (Array.isArray(settings.settingsOrder))
     settings.settingsOrder = [...new Set(settings.settingsOrder.filter(id => SETTINGS_CATEGORIES.includes(id)))];
   else delete settings.settingsOrder;
+  if (Array.isArray(settings.tvSettingsOrder)) {
+    const categories = ['picture', 'motion', 'sound', 'network', 'sources', 'gaming', 'general', 'pointer', 'access', 'privacy'];
+    settings.tvSettingsOrder = [...new Set(settings.tvSettingsOrder.filter(id => categories.includes(id)))];
+  } else delete settings.tvSettingsOrder;
   if (Array.isArray(settings.hiddenLauncherApps))
     settings.hiddenLauncherApps = [...new Set(settings.hiddenLauncherApps.filter(id => typeof id === 'string' && /^[\w.-]{1,180}$/.test(id)))];
   else delete settings.hiddenLauncherApps;
@@ -369,6 +415,9 @@ function saveSettings(change) {
     settings.pictureHidden = [...new Set(settings.pictureHidden.filter(id => typeof id === 'string' && /^[a-zA-Z0-9_-]{1,64}$/.test(id)))].slice(0, 80);
   else delete settings.pictureHidden;
   writeJSON(SETTINGS_FILE, settings);
+  youtube?.update();
+  if (oldHome !== settings.scarletHome || oldPower !== settings.startOnLauncher) refreshBootActivity();
+  if (oldPanels !== settings.nativePanels) { panelMisses = 0; if (settings.nativePanels === false) endPanel('turned off'); else prepareOnInput(); }
   return settings;
 }
 // A weather place from the launcher: {city, lat, lon}
@@ -695,6 +744,13 @@ let prepareTimer, overlayRequested = 0, overlayIdle = false, preparingOverlay = 
 function prepareOnInput() {
   clearTimeout(prepareTimer);
   const input = actualForeground, request = overlayRequested;
+  if (nativePanelOn()) {
+    // One waiting process serves every app and input. It is started again here after a memory shortage.
+    if (!panelProcess && tvPower === 'Active') prepareTimer = setTimeout(() => {
+      if (tvPower === 'Active' && memAvailableMB() >= 260 && swapFreeMB() >= 64) panelService()?.prepare().catch(() => {});
+    }, 1800);
+    return;
+  }
   if (prepareDisabled || tvPower !== 'Active' || !INPUT_ID.test(input)) return;
   const eligible = () => !prepareDisabled && request === overlayRequested && tvPower === 'Active' &&
     actualForeground === input && !fwApp && memAvailableMB() >= 300 && swapFreeMB() >= 128;
@@ -710,10 +766,16 @@ function prepareOnInput() {
 }
 let pcReturn = null;
 
+function resumePcCatalog(origin) {
+  const resume = () => launch(launcherId(), { view: 'plex', resumePc: true });
+  if (origin !== SCARLET) return resume();
+  return launch(SCARLET, {}).then(r => r.returnValue ? r : resume());
+}
 async function launchPcTitle(params) {
-  if (!/^\d+$/.test(String(params?.plex?.ratingKey || '')) || !isLauncher(await readForeground()))
+  const origin = await readForeground();
+  if (!/^\d+$/.test(String(params?.plex?.ratingKey || '')) || (!isLauncher(origin) && origin !== SCARLET))
     return { returnValue: false, errorText: 'PC title launch is unavailable' };
-  const handoff = pcReturn = { expires: performance.now() + 15000, arrived: false };
+  const handoff = pcReturn = { origin, expires: performance.now() + 15000, arrived: false };
   const result = await launch(PC_PLAYER, params);
   if (!result.returnValue && pcReturn === handoff) pcReturn = null;
   return result;
@@ -747,9 +809,10 @@ async function returnFromPcTitle() {
     watchPcStop();
     return sent;
   }
+  const origin = pcReturn?.origin;
   pcReturn = null;
   if (await readForeground() !== PC_PLAYER) return;
-  const result = await launch(launcherId(), { view: 'plex', resumePc: true });
+  const result = await resumePcCatalog(origin);
   if (!result.returnValue && actualForeground === PC_PLAYER) await sendBack();
 }
 /* "Stop watching?" → Stop (or BACK on a paused film) ends the film in the PC player, which then showed its own Home.
@@ -782,10 +845,11 @@ function watchPcStop() {
   setTimeout(tick, 600);
 }
 async function leavePcPlayer(reason) {
+  const origin = pcReturn?.origin;
   pcReturn = null;
   if (await readForeground() !== PC_PLAYER) return;
   log('PC player:', reason, '-> Aurora\'s PC submenu');
-  const result = await launch(launcherId(), { view: 'plex', resumePc: true });
+  const result = await resumePcCatalog(origin);
   if (!result.returnValue) { log('PC player: Aurora did not open:', result.errorText); return; }
   setTimeout(async () => {
     if (actualForeground === PC_PLAYER || await pcFilmOpen().catch(() => null) === true) return;
@@ -800,12 +864,112 @@ let homeTaken = false;                  // set by the home takeover once sam run
 let stockHomeBlocked = false;
 function launcherId() { return homeTaken ? HOME_ID : cfg.launcherId; }
 let homeRequest = null, tvPower = '';
+// Scarlet owns no global keys. A waiting foreground window may take the
+// next shortcut. Otherwise the established overlay and BACK routes apply.
+const SCARLET = 'com.aurora.scarlet';
+let scarletWaiter, scarletSeen = -1, scarletTrial = null, scarletMisses = 0;
+function scarletKey(key, payload) {
+  if (actualForeground !== SCARLET || overlayVisible || !scarletWaiter) return false;
+  return scarletWaiter(key, payload);
+}
+/* Scarlet asks for its next button after each answer. A button pressed in between waits for that question, so it never
+   opens the web overlay over a Scarlet that runs. */
+let scarletAnswered = -1e9;
+const scarletLate = [];
+function scarletPress(key) {
+  if (scarletKey(key)) return Promise.resolve(true);
+  if (actualForeground !== SCARLET || overlayVisible || scarletWaiter || performance.now() - scarletAnswered > 1000) return Promise.resolve(false);
+  return new Promise(resolve => {
+    const press = { key, done: took => { clearTimeout(timer); resolve(took); } };
+    const timer = setTimeout(() => {
+      const at = scarletLate.indexOf(press);
+      if (at >= 0) scarletLate.splice(at, 1);
+      resolve(false);
+    }, 600);
+    scarletLate.push(press);
+  });
+}
+function scarletPlayback() {
+  const active = actualForeground === SCARLET && !fwApp;
+  if (active) noteActivity(false);
+  return active;
+}
+function waitForScarlet(res, homeOnly, saver, recents) {
+  scarletSeen = performance.now(); scarletMisses = 0;
+  if (scarletWaiter) scarletWaiter('');
+  const timer = setTimeout(() => finish(''), 9000);
+  function clear() {
+    clearTimeout(timer);
+    if (scarletWaiter === finish) scarletWaiter = null;
+  }
+  function finish(key, payload) {
+    if (!recents && key === 'recents') return false;
+    if (!saver && (key === 'fireworks' || key === 'stopFireworks')) return false;
+    if (homeOnly && key && key !== 'home') return false;
+    clear();
+    if (res.destroyed || res.writableEnded) return false;
+    // The wallpaper on screen rides along, so Scarlet's Home follows a rotation without polling for it.
+    const wallpaper = typeof wallpapers === 'undefined' ? '' : wallpapers.current().id;
+    send(res, 200, { key, ...payload, wallpaper });
+    scarletAnswered = performance.now();
+    return true;
+  }
+  res.once('close', clear);
+  scarletWaiter = finish;
+  // A stop can arrive between two polls. Never leave a black frame after a service restart.
+  if (saver && saver !== 'ready' && (fwApp !== SCARLET || fwToken !== saver)) finish('stopFireworks');
+  else if (scarletLate.length) {
+    const press = scarletLate.shift();
+    press.done(scarletKey(press.key));
+  }
+}
+// Keep launcherId() as the compatibility target for media and web-only views.
+function primaryHomeId() { return settings.scarletHome === true ? SCARLET : launcherId(); }
+function isHome(id) { return id === SCARLET || isLauncher(id); }
+/* Scarlet proves that it runs by asking for its keys, which it does all the time while it is in front (9 s per question).
+   When it has not asked 15 s after it was opened as Home, it crashed or hangs: Aurora opens instead, so a Scarlet that does not
+   start never keeps the viewer from the launcher. Right after the switch, or the second time in a row, Aurora also becomes Home
+   again; one slow start (the TV waking up, for example) does not undo the viewer's choice. Another app or input the viewer has
+   opened since is left alone. */
+function watchScarletStart(chosen) {
+  // Home pressed again on a screen that stays black is still the same start.
+  if (scarletTrial && scarletSeen < scarletTrial.since) {
+    scarletTrial.activity = userActivity;
+    scarletTrial.chosen = scarletTrial.chosen || chosen === true;
+    return;
+  }
+  const trial = scarletTrial = { since: performance.now(), activity: userActivity, chosen: chosen === true };
+  // When an app quits, webOS can show the input under it: without a key press the viewer did not choose that.
+  const elsewhere = () => !!actualForeground && !isHome(actualForeground) && userActivity !== trial.activity;
+  setTimeout(async () => {
+    if (scarletTrial !== trial) return;
+    scarletTrial = null;
+    if (settings.scarletHome !== true || scarletSeen >= trial.since || poweringOff || tvPower !== 'Active' || elsewhere()) return;
+    const undo = trial.chosen || ++scarletMisses >= 2;
+    log('Scarlet did not start: Aurora ' + (undo ? 'is Home again' : 'opens this time'));
+    if (undo) { scarletMisses = 0; saveSettings({ scarletHome: false }); }
+    await closeApp(SCARLET, 'it did not start').catch(() => {});
+    // Closing can take seconds: the viewer may have opened something else by now.
+    if (elsewhere()) return;
+    if (!isLauncher(actualForeground)) await launch(launcherId(), { home: true }, 1800).catch(() => {});
+    toast('Scarlet did not start. Aurora ' + (undo ? 'is Home again' : 'opened instead'), true);
+  }, 15000);
+}
+async function launchHome() {
+  if (primaryHomeId() === SCARLET) {
+    if (await scarletPress('home')) return { returnValue: true };
+    const result = await launch(SCARLET, {}, 1800).catch(() => null);
+    if (result && result.returnValue) { watchScarletStart(); return result; }
+  }
+  return launch(launcherId(), { home: true }, 1800);
+}
 function openHome() {
   if (homeRequest) return homeRequest;
+  if (nativePanelOn()) nativePanel?.stop();
   noteActivity();
   const started = performance.now();
   const ready = panelRequest || isPictureOff(tvPower) ? restorePicture() : Promise.resolve();
-  homeRequest = ready.then(() => launch(launcherId(), { home: true }, 1800)).then(result => {
+  homeRequest = ready.then(launchHome).then(result => {
     log('Home request', result.returnValue ? 'accepted' : 'failed', Math.round(performance.now() - started) + 'ms');
     return result;
   }).finally(() => { homeRequest = null; });
@@ -825,6 +989,8 @@ function clearFireworks() {
 async function startScreensaver(automatic = false) {
   if (fwApp || ssStarting) return { returnValue: true };
   ssStarting = true;
+  // The web overlay closes its panels for the screensaver; the native panel is a window of its own and has to be told.
+  nativePanel?.stop();
   const app = isLauncher(actualForeground) ? actualForeground : CC_APP;
   const previous = actualForeground;
   const activity = userActivity;
@@ -843,6 +1009,10 @@ async function startScreensaver(automatic = false) {
     const token = crypto.randomBytes(8).toString('hex');
     fwApp = app; fwToken = token; fwShownAt = performance.now();
     if (automatic) fwGuard = { previous, activity };
+    if (previous === SCARLET && scarletKey('fireworks', { token, speed: settings.fwSpeed || 'slow' })) {
+      fwApp = SCARLET;
+      return { returnValue: true };
+    }
     const r = await launch(app, { fireworks: true, fwToken: token, fwAuto: automatic, fwSpeed: settings.fwSpeed || 'slow' });
     if (fwToken === token) {
       if (!r.returnValue) clearFireworks();
@@ -864,6 +1034,10 @@ async function stopScreensaver() {
      foreground app, so it is closed whatever is in front. Before, it was closed only when webOS named the overlay as
      the app in front, which it does not: BACK, Home or the Movies button left the black overlay on the screen while the
      app below went on (C4, 2026-12-11: a paused PC film, its screensaver, then Stop: the screen stayed black). */
+  if (app === SCARLET) {
+    scarletKey('stopFireworks');
+    return { ok: true };
+  }
   if (app === CC_APP) return luna('luna://com.webos.applicationManager/closeByAppId', { id: app });
   if (await readForeground() !== app || fwApp) return { ok: true, wasShowing: false };
   return launch(app, { stopFireworks: true });
@@ -940,10 +1114,18 @@ function onInputChunk(buf) {
   if (press) noteActivity(wake);
   else if (pointer) noteActivity(false, true);
 }
+/* Only nodes with a device behind them (Scarlet, 2026-12-22). webOS keeps /dev/input/event0 to event31, 19 of them empty on
+   the C4. Opening an empty one makes the kernel look for a driver: every scan took 273 ms and started 77 processes, and any
+   screen in motion lost a frame. sysfs lists the devices that exist, and a remote that reconnects appears there too. */
+function inputNodes() {
+  let names;
+  try { names = fs.readdirSync('/sys/class/input'); } catch (e) {
+    try { names = fs.readdirSync('/dev/input'); } catch (err) { return []; }
+  }
+  return names.filter(function (n) { return /^event\d+$/.test(n); });
+}
 function scanInputs() {
-  let names = [];
-  try { names = fs.readdirSync('/dev/input'); } catch (e) { return; }
-  names.filter(function (n) { return /^event\d+$/.test(n); }).forEach(function (n) {
+  inputNodes().forEach(function (n) {
     const p = '/dev/input/' + n;
     if (opened.has(p)) return;
     opened.add(p);
@@ -988,7 +1170,87 @@ function openRecentsFromHold() {
   openRecents(true);
 }
 
-function openRecents(hold) {
+// A second process owns the optional native transparent surface. Keep the
+// current web overlay as the default, including when a native launch fails.
+let nativePanel;
+const PANEL_ID='com.aurora.scarlet.panel';
+const PANEL_DIR = path.join(BASE, 'panel'), PANEL_FILE = PANEL_DIR + '/scarlet-panel';
+/* Scarlet's panel is a process of this backend, not a webOS app: webOS ends every overlay app, also a hidden one, as soon as
+   another app comes forward, and starting it again took 1.7 s. It gives up root first (scarlet/src/surface.rs); the groups are
+   those webOS gives its own native apps: input, audio, video and the compositor's socket. */
+let panelProcess = null;
+function panelUser() {
+  for (const id of [PANEL_ID, SCARLET]) try { const st = fs.statSync('/var/palm/jail/' + id); if (st.uid > 1000) return st.uid; } catch (_) {}
+  return 65534;
+}
+function startPanel() {
+  if (panelProcess) return Promise.resolve({ returnValue: true });
+  const child = panelProcess = require('child_process').spawn(PANEL_FILE, [], { cwd: PANEL_DIR, stdio: 'ignore', env: {
+    APPID: PANEL_ID, HOME: PANEL_DIR, LANG: 'C', PATH: '/usr/bin:/bin', XDG_RUNTIME_DIR: '/tmp/xdg', SDL_VIDEODRIVER: 'wayland',
+    SDL_HINT_WEBOS_REGISTER_APP: 'false', LD_LIBRARY_PATH: '/mnt/bsppart/bsp/lib:/mnt/bsppart/bsp/usr/lib:/usr/lib',
+    SCARLET_USER: panelUser() + ' 5000 15,19,29,44,505,509,511,777' } });
+  const ended = why => { if (panelProcess !== child) return; panelProcess = null; log('native panel ended:', why); nativePanel?.gone(); };
+  child.on('error', err => ended(err.message));
+  child.on('exit', (code, signal) => ended(signal || 'code ' + code));
+  return Promise.resolve({ returnValue: true });
+}
+function endPanel(why) {
+  const child = panelProcess;
+  if (!child) return Promise.resolve(false);
+  panelProcess = null;
+  log('closed the native panel (' + why + ')');
+  child.kill('SIGKILL');
+  nativePanel?.gone();
+  return Promise.resolve(true);
+}
+/* Screen glass for the native panel. Over an input or a playing title only the video is taken: the panel is not in that
+   picture, so it opens at once and the picture comes in under its glass (the C4 needs 0.18 s for it). Over an app's own pages
+   the picture of its graphics comes first (0.04 s). GET /glass-shot.jpg waits for a capture that still runs. */
+const overVideo = () => mediaIdle.isInput(actualForeground) || actualForeground === PC_PLAYER || actualForeground === TV_PLAYER || performance.now() - playedAt < 8000;
+async function panelGlass() {
+  if (overVideo()) { captureGlass('VIDEO'); return true; }
+  await captureGlass('GRAPHIC');
+  return glassShotAt > 0;
+}
+let panelMisses = 0;
+/* Present, not turned off in Launcher settings (Fast panels), and not failing: after two misses in a row the web overlay
+   opens at once until aurorad starts again. */
+const nativePanelOn = () => settings.nativePanels !== false && panelMisses < 2 && fs.existsSync(PANEL_FILE);
+function panelService() {
+  if (!nativePanel) {
+    try {
+      nativePanel = require('./scarlet-panel').create({
+        launch:startPanel, close:(id, why)=>endPanel(why), foreground:()=>actualForeground, glass:screenGlassOn, shown:()=>{ panelMisses = 0; },
+        capture:panelGlass, send,
+        // What is known without asking the TV, so the panel's first picture is right.
+        data:()=>({ settings:settingsResponse(), features:connections.cachedStatus(), pixel:pixelCleaning.status(), recent:{ recent },
+          ...(lastConn?.wifi?.state === 'connected' ? { status:connectionStatus(lastConn) } : {}) })
+      });
+    } catch (err) { log('native overlay unavailable:',err.message); }
+  }
+  return nativePanel;
+}
+async function routePanel(key) {
+  if (!nativePanelOn()) return false;
+  if (nativePanel?.toggle(key)) return true;
+  if (!actualForeground || actualForeground === SCARLET || isLauncher(actualForeground) ||
+      fwApp || overlayVisible || actualForeground === CC_APP || actualForeground === PANEL_ID) return false;
+  if (!panelService()) return false;
+  const pressed = performance.now();
+  const outcome = await nativePanel.open(key);
+  if (outcome !== true) panelMisses++;
+  if (typeof outcome === 'string') {
+    const params = outcome === 'quick' ? {controlCenter:true} : outcome === 'inputs' ? {inputs:true} :
+      {recents:true,recent:recent.slice(),returnTo:fgApp};
+    log('native panel did not open:', key, panelMisses > 1 ? '- using the web overlay from now on' : '');
+    await launch(CC_APP,params);
+    return true;
+  }
+  log('native panel', key, outcome ? 'on screen after ' + Math.round(performance.now() - pressed) + 'ms' : 'did not open');
+  return outcome;
+}
+async function openRecents(hold) {
+  if (await scarletPress('recents') || await routePanel('recents')) return { returnValue: true };
   const params = { recents: true, recent: recent.slice(), hold: !!hold, returnTo: fgApp };
   return launch(isLauncher(fgApp) ? fgApp : CC_APP, params);
 }
@@ -1059,6 +1321,7 @@ function backRelease() {
     // Any screensaver: BACK only ends it (2.5.4). Over an app the overlay is not the app in front, and the BACK used to go
     // on to the app below (a paused PC film left the film behind the black overlay).
     if (fwApp) stopScreensaver().catch(err => log('screensaver dismiss:', err.message));
+    else if (nativePanel?.back()) { /* consume Back before the underlying player */ }
     else if (actualForeground === PC_PLAYER && pcReturn?.arrived) returnFromPcTitle().catch(err => log('PC return:', err.message));
     else if (actualForeground === TV_PLAYER) tvPlayerBack().catch(err => log('TV player BACK:', err.message));
     else sendBack();
@@ -1075,6 +1338,7 @@ function onHookLine(line) {
   const state = +m[1], code = +m[2];
   if (state === 1) noteActivity(keyDismissesScreensaver(code));
   if (code === BLUE_CODE) return blueKey(state);
+  if (code === GREEN_CODE) return greenKey(state);
   if (code !== BACK_CODE || !backTaken()) return;
   if (state === 1) backPress(); else if (state === 0) backRelease();
 }
@@ -1087,6 +1351,32 @@ function blueKey(state) {
   const bindings = readJSON(KEYBINDS, {});
   if (settings.blueHold === false || !Object.keys(bindings).some(function (key) { return /aurora\/tvctl\.sh/.test(bindings[key].command || ''); })) return;
   blueTimer = setTimeout(function () { blueTimer = 0; log('blue held -> Game Optimizer'); toggleGame(); }, 600);
+}
+/* Green button held 600 ms: the menus one step brighter, 30, 50, 100 % and round again (owner, 2026-12-22). A short press stays
+   the green button. While a title is open in a player, held GREEN is that player's own settings, so nothing happens here. */
+const GREEN_CODE = 399;
+let greenTimer = 0;
+function greenKey(state) {
+  clearTimeout(greenTimer); greenTimer = 0;
+  if (state !== 1 || settings.greenHold === false || fgApp === TV_PLAYER || fgApp === PC_PLAYER) return;
+  const bindings = readJSON(KEYBINDS, {});
+  if (bindings[GREEN_CODE] || !Object.values(bindings).some(b => /aurora\/tvctl\.sh/.test(b.command || ''))) return;
+  greenTimer = setTimeout(() => {
+    greenTimer = 0;
+    // A launcher in front does it itself: only it knows whether a title is open in it.
+    if (actualForeground === SCARLET && !overlayVisible) scarletPress('uiLight').catch(() => {});
+    else if (isLauncher(fgApp) && !overlayVisible) launch(fgApp, { uiLight: true }).catch(() => {});
+    else nextUiLight();
+  }, 600);
+}
+function nextUiLight() {
+  const next = UI_LIGHTS[(UI_LIGHTS.indexOf(uiLight()) + 1) % UI_LIGHTS.length];
+  saveSettings({ uiLight: next });
+  log('green held -> menus at', next + ' %');
+  youtube?.update();
+  nativePanel?.tell(settingsResponse());
+  if (overlayVisible) launch(CC_APP, { readSettings: true }).catch(() => {});
+  return { ok: true, uiLight: next };
 }
 // The log is watched (inotify: a press is seen at once, which a short BACK now waits for) and also read every 100 ms
 let hookWatch = null;
@@ -1129,7 +1419,7 @@ setInterval(readHookLog, 100);
 const NOT_RECENT = ['org.webosbrew.inputhook', TV_PLAYER];
 let recent = (Array.isArray(state.recent) ? state.recent : []).filter(id => !NOT_RECENT.includes(id));
 function noteRecent(id) {
-  if (!id || recent[0] === id || isLauncher(id) || id === cfg.launcherId || NOT_RECENT.includes(id) ||
+  if (!id || recent[0] === id || isHome(id) || id === cfg.launcherId || NOT_RECENT.includes(id) ||
       /screensaver|com\.webos\.app\.home$/.test(id)) return;
   recent = [id].concat(recent.filter(function (x) { return x !== id; })).slice(0, 10);
   state.recent = recent; saveState();
@@ -1151,9 +1441,9 @@ async function closeAllRecent() {
   if (!Array.isArray(running.running) || !apps.length) throw new Error('Could not read the running apps');
   const launchable = new Set(apps.map(app => app.id));
   const toStop = [...new Set(running.running.map(app => app.id))].filter(id =>
-    !isLauncher(id) && id !== HOME_ID && id !== CC_APP && !INPUT_ID.test(id) && launchable.has(id));
-  if (!isLauncher(fgApp)) {
-    const home = await launch(launcherId(), { home: true });
+    !isHome(id) && id !== HOME_ID && id !== CC_APP && !INPUT_ID.test(id) && launchable.has(id));
+  if (!isHome(fgApp)) {
+    const home = await launchHome();
     if (!home.returnValue) throw new Error('Could not switch away from the current input or app');
   }
   const results = await Promise.all(toStop.map(id => stopRecentApp(id)));
@@ -1174,6 +1464,22 @@ process.once('SIGTERM', () => {
   // Let the OS end the process. Node's shutdown can wait on blocking /dev/input reads.
   process.kill(process.pid, 'SIGTERM');
 });
+// One subscription that ends when the function returned here is called (a Bluetooth search).
+function listen(uri, params, onMsg) {
+  const p = cp.spawn('luna-send', ['-i', uri, JSON.stringify(params || {})], { stdio: ['ignore', 'pipe', 'ignore'] });
+  subscriptions.add(p);
+  let buf = '';
+  p.stdout.on('data', d => {
+    buf = (buf + d).slice(-65536);
+    for (let i; (i = buf.indexOf('\n')) >= 0; buf = buf.slice(i + 1)) {
+      const j = buf.indexOf('{');
+      if (j >= 0 && j < i) try { onMsg(JSON.parse(buf.slice(j, i))); } catch (_) { /* a line cut in two */ }
+    }
+  });
+  p.on('error', err => log('listening:', uri, err.message));
+  p.on('close', () => subscriptions.delete(p));
+  return () => p.kill();
+}
 function subscribe(uri, params, onMsg) {
   const start = function () {
     const p = cp.spawn('luna-send', ['-i', uri, JSON.stringify(Object.assign({ subscribe: true }, params || {}))],
@@ -1203,13 +1509,17 @@ let powerGuard = null;
 function updateForeground(m) {
   if (m.returnValue === false || typeof m.appId !== 'string') return;
   foregroundSeenAt = performance.now();
-  if (m.appId === actualForeground) return;
+  nativePanel?.change(m.appId);
+  if (m.appId === PANEL_ID || m.appId === actualForeground) return;
   const previousWindow = actualForeground;
   actualForeground = m.appId;
   // Every change of the app in front, for the crash audit (a black screen, a jump to Home): what came in front, when.
   log('front:', (previousWindow || '-') + ' -> ' + (actualForeground || '-'));
+  // LG Sports is blocked: a tile, a notification or a deep link that opens it is closed at once and webOS shows the app below.
+  if (cfg.blockLgSports !== false && LG_SPORTS.includes(actualForeground) && (!services || services.held('sportsalarm'))) closeApp(actualForeground, 'LG Sports is blocked').catch(() => {});
   siteTripForeground(previousWindow, actualForeground);
   if (actualForeground === TV_PLAYER) tvGuard.start();
+  if (actualForeground === YOUTUBE) youtube?.start(); else if (actualForeground !== CC_APP) youtube?.stop();
   /* 2.5.3: the PC player quits by itself when a film Aurora started ends (native/pc-return.patch). webOS then shows
      the card below it, usually Aurora; if it shows anything else (an input, LG's own screen), Aurora's PC submenu
      is opened, as the BACK path does. Only for a film Aurora started (pcReturn arrived), and only when the player has
@@ -1219,8 +1529,8 @@ function updateForeground(m) {
      every 0.5 s for 5 s; a key pressed meanwhile (the viewer chose what is on screen) or a player still running then
      (sent to the background) leaves the screen alone. */
   if (previousWindow === PC_PLAYER && pcReturn?.arrived && actualForeground && actualForeground !== CC_APP &&
-      !isLauncher(actualForeground)) {
-    const shown = actualForeground, activity = userActivity;
+      !isLauncher(actualForeground) && actualForeground !== SCARLET) {
+    const shown = actualForeground, activity = userActivity, origin = pcReturn.origin;
     let tries = 0;
     const check = async () => {
       if (actualForeground !== shown || userActivity !== activity) return;
@@ -1228,7 +1538,7 @@ function updateForeground(m) {
       if (actualForeground !== shown || userActivity !== activity) return;
       pcReturn = null;
       log('PC player quit after its film:', shown, 'in front -> Aurora\'s PC submenu');
-      launch(launcherId(), { view: 'plex', resumePc: true }).catch(err => log('PC return:', err.message));
+      resumePcCatalog(origin).catch(err => log('PC return:', err.message));
     };
     setTimeout(check, 700);
   }
@@ -1262,7 +1572,7 @@ function updateForeground(m) {
   if (powerGuard && performance.now() < powerGuard.until && userActivity === powerGuard.activity &&
       mediaIdle.isInput(fgApp) && powerGuard.tries-- > 0) {
     log('an input took the screen right after power-on (' + fgApp + '): Aurora again');
-    launch(launcherId(), { home: true }).catch(err => log('Home startup:', err.message));
+    launchHome().catch(err => log('Home startup:', err.message));
   }
 }
 subscribe(FOREGROUND_URI, {}, updateForeground);
@@ -1290,6 +1600,7 @@ let emptyFrontTimer = 0;
 function watchEmptyFront(previousWindow) {
   clearTimeout(emptyFrontTimer);
   if (actualForeground || !previousWindow || tvPower !== 'Active') return;
+  const pcOrigin = pcReturn?.origin;
   const fromPcFilm = previousWindow === PC_PLAYER && !!pcReturn?.arrived;
   const fromTvPlayer = previousWindow === TV_PLAYER;
   emptyFrontTimer = setTimeout(async () => {
@@ -1299,8 +1610,10 @@ function watchEmptyFront(previousWindow) {
     log('nothing in front after ' + previousWindow + ' -> Aurora' + (fromPcFilm ? '\'s PC submenu' : fromTvPlayer ? '\'s episodes' : ''));
     if (fromPcFilm) pcReturn = null;
     // The TV catalog stays open under the player: back to its episode list, not Home (2.6.3).
-    const result = await launch(launcherId(), fromPcFilm ? { view: 'plex', resumePc: true } :
-      fromTvPlayer ? { returnToCatalog: true } : { home: true });
+    // Never loop if the native window itself has just exited.
+    const result = fromPcFilm ? await resumePcCatalog(pcOrigin) :
+      !fromTvPlayer && previousWindow !== SCARLET ? await launchHome() :
+      await launch(launcherId(), fromTvPlayer ? { returnToCatalog: true } : { home: true });
     if (result.returnValue !== true) log('Aurora did not open over the empty screen:', result.errorText || '?');
   }, 1200);
 }
@@ -1356,7 +1669,7 @@ setTimeout(function () { lgScreensaver().catch(function () {}); }, 8000);
 setInterval(function () { lgScreensaver().catch(function () {}); }, 30 * 60000);
 
 let idleBusy = false;
-const confirmEmptyMedia = mediaIdle.emptyConfirmation();
+const confirmEmptyMedia = mediaIdle.emptyConfirmation(), stuckLoaded = mediaIdle.loadedConfirmation();
 function idleDue(app) {
   return canAutoScreensave(app) && app !== failedSaverApp && !ssActive && !ssStarting && !fwApp && !panelRequest && !isPictureOff(tvPower) &&
     idleSecs() > 0 && performance.now() - lastInput >= idleSecs() * 1000;
@@ -1371,7 +1684,7 @@ function pausedSecs() {
 }
 // 0 (2.5.4: "Same as Screensaver starts after" in the launcher): a paused title waits the general idle time
 function pausedWait() { return pausedSecs() || idleSecs(); }
-let pausedCheckAt = -Infinity;
+let pausedCheckAt = -Infinity, playedAt = -Infinity;
 /* Why the screensaver did not start although nobody pressed a key (2.5.3): once per app every 5 minutes, what the TV's
    media report and pipelines said. Owner report of 2026-12-10: no screensaver in Apple TV and YouTube while browsing or
    paused. The lines show whether an app keeps a preview or a paused pipeline busy. */
@@ -1394,7 +1707,7 @@ function noScreensaver(app, why, media, pipelines) {
 function pausedDue(app) {
   return canAutoScreensave(app) && app !== failedSaverApp && !ssActive && !ssStarting && !fwApp && !panelRequest && !isPictureOff(tvPower) &&
     idleSecs() > 0 && performance.now() - lastPress >= pausedWait() * 1000 &&
-    performance.now() - pausedCheckAt >= 4000;
+    (performance.now() - pausedCheckAt >= 4000 || idleDue(app));
 }
 // true when it acted (the screensaver started, or playback was seen and the wait restarted)
 async function pausedScreensaver(expected) {
@@ -1402,10 +1715,13 @@ async function pausedScreensaver(expected) {
   const revision = pressRevision;     // pointer motion does not count here (see lastPress)
   const [power, media] = await Promise.all([luna(POWER_URI, {}, 3000), luna('luna://com.webos.media/getForegroundAppInfo', {}, 3000)]);
   if (pressRevision !== revision || actualForeground !== expected) return true;
-  if (mediaIdle.mediaActive(media)) { resetIdle(); return true; }
-  if (!power || power.returnValue !== true || power.state !== 'Active' || !mediaIdle.mediaPaused(media, expected)) return false;
+  if (mediaIdle.mediaActive(media)) { playedAt = performance.now(); resetIdle(); return true; }
+  // A menu, not a paused title: the viewer's own idle time counts, from the last press and from the last thing that played (the
+  // next video of a list may take a while to load).
+  const stuck = stuckLoaded(media, expected) && performance.now() - Math.max(playedAt, lastPress) >= idleSecs() * 1000;
+  if (!power || power.returnValue !== true || power.state !== 'Active' || !(stuck || mediaIdle.mediaPaused(media, expected))) return false;
   if (await readForeground() !== expected || pressRevision !== revision || fwApp || ssStarting) return true;
-  log('paused ' + pausedWait() + 's in ' + expected + ' -> screensaver');
+  log((stuck ? 'nothing plays, ' : 'paused ') + pausedWait() + 's in ' + expected + ' -> screensaver');
   await startScreensaver(true);
   return true;
 }
@@ -1455,7 +1771,7 @@ setInterval(async function () {
 const STORE_IDS = ['com.webos.app.discovery', 'org.webosbrew.hbchannel'];
 const TITLE_OVERRIDES = { 'com.webos.app.discovery': 'App Store' };
 function removalMethod(app) {
-  if (!app || app.removable !== true || app.systemApp || app.id === cfg.launcherId || app.id === HOME_ID ||
+  if (!app || app.removable !== true || app.systemApp || app.id === SCARLET || app.id === cfg.launcherId || app.id === HOME_ID ||
       app.id === CC_APP || app.id === TV_PLAYER || STORE_IDS.indexOf(app.id) >= 0) return '';
   if (app.folderPath === '/media/developer/apps/usr/palm/applications/' + app.id) return 'dev/remove';
   if (app.folderPath === '/media/cryptofs/apps/usr/palm/applications/' + app.id) return 'remove';
@@ -1493,6 +1809,96 @@ async function readApps() {
     })
     .sort(function (a, b) { return a.title.localeCompare(b.title); });
 }
+/* Home launcher swap (Scarlet, 2026-12-21: "the ability to swap to Scarlet in launcher settings"). Scarlet is installed on
+   demand from the kit install.sh keeps in kits/ (never as part of a deploy), then made Home and opened, because the viewer
+   chose it from the launcher in front. Back to Aurora opens Aurora. One swap at a time. */
+const SCARLET_KITS = path.join(BASE, 'kits');
+let scarletSwap = null;
+async function scarletInstalled() {
+  const r = await luna('luna://com.webos.applicationManager/getAppInfo', { id: SCARLET }, 4000);
+  return !!(r && r.returnValue !== false && r.appInfo && r.appInfo.id === SCARLET);
+}
+function scarletKit() {
+  let names = [];
+  try { names = fs.readdirSync(SCARLET_KITS); } catch (e) { return null; }
+  const kit = names.filter(n => /^com\.aurora\.scarlet_[\d.]+_arm\.ipk$/.test(n)).sort().pop();
+  return kit ? path.join(SCARLET_KITS, kit) : null;
+}
+const SCARLET_MARK = path.join(SCARLET_KITS, 'installed.json');
+// The kit is read once; it only changes with a deploy.
+let kitKnown = { id: '', digest: '' };
+function kitDigest(file) {
+  try {
+    const st = fs.statSync(file), id = file + '|' + st.size + '|' + st.mtimeMs;
+    if (kitKnown.id !== id) kitKnown = { id, digest: require('crypto').createHash('sha256').update(fs.readFileSync(file)).digest('hex') };
+    return kitKnown.digest;
+  } catch (e) { return ''; }
+}
+/* The same recipe as install.sh: a copy in /tmp and a subscribed install that is read until "installed" or an error. */
+function installScarlet() {
+  const kit = scarletKit();
+  if (!kit) return Promise.resolve({ ok: false, error: 'The Scarlet package is not on this TV. Deploy Aurora with the native kit first.' });
+  const tmp = '/tmp/aurora-scarlet.ipk';
+  try { fs.copyFileSync(kit, tmp); } catch (e) { return Promise.resolve({ ok: false, error: 'Could not prepare the Scarlet package' }); }
+  log('installing Scarlet from', path.basename(kit));
+  return new Promise(resolve => {
+    let out = '', done = false;
+    const child = require('child_process').spawn('luna-send', ['-i', 'luna://com.webos.appInstallService/dev/install',
+      JSON.stringify({ id: SCARLET, ipkUrl: tmp, subscribe: true })], { stdio: ['ignore', 'pipe', 'ignore'] });
+    const finish = result => {
+      if (done) return;
+      done = true; clearTimeout(timer);
+      try { child.kill(); } catch (e) { /* gone */ }
+      fs.unlink(tmp, () => {});
+      if (result.ok) { appListRevision++; appsCache = null; appsRead = null; writeJSON(SCARLET_MARK, { sha256: kitDigest(kit) }); }
+      log('Scarlet install:', result.ok ? 'installed' : result.error);
+      resolve(result);
+    };
+    const timer = setTimeout(() => finish({ ok: false, error: 'Scarlet did not finish installing' }), 150000);
+    child.stdout.on('data', chunk => {
+      out = (out + chunk).slice(-8192);
+      if (/"installed"/.test(out)) finish({ ok: true, installed: true });
+      else { const m = out.match(/"errorText"\s*:\s*"([^"]{1,160})"/) || (/failed/.test(out) ? [0, 'The TV refused the Scarlet package'] : null); if (m) finish({ ok: false, error: m[1] }); }
+    });
+    child.on('error', () => finish({ ok: false, error: 'Could not start the installer' }));
+    child.on('close', () => finish({ ok: false, error: 'The installer stopped before Scarlet was installed' }));
+  });
+}
+function swapHome(on) {
+  if (scarletSwap) return scarletSwap;
+  scarletSwap = (async () => {
+    let installed = false;
+    // A kit that changed since the last install replaces the installed Scarlet (never while Scarlet is in front).
+    const kit = on ? scarletKit() : null;
+    const stale = !!kit && readJSON(SCARLET_MARK, {}).sha256 !== kitDigest(kit) && actualForeground !== SCARLET;
+    const present = on && await scarletInstalled();
+    if (on && (stale || !present)) {
+      // An older copy still running in the background would come forward instead of the new one.
+      if (present) await closeApp(SCARLET, 'a newer Scarlet is being installed').catch(() => {});
+      const r = await installScarlet();
+      if (!r.ok) return r;
+      installed = true;
+    }
+    if (!on) scarletTrial = null;
+    saveSettings({ scarletHome: !!on });
+    log('Home launcher:', on ? 'Scarlet' : 'Aurora');
+    let opened;
+    if (on) {
+      // Opened here and not through launchHome, which would answer with Aurora when the TV refuses Scarlet.
+      opened = await launch(SCARLET, {}, 5000).catch(() => null);
+      if (!opened || opened.returnValue !== true) {
+        saveSettings({ scarletHome: false });
+        log('Scarlet could not be opened: Aurora stays Home');
+        return { ok: false, error: 'Scarlet could not be opened', scarletHome: false, installed, settings: settingsResponse() };
+      }
+      watchScarletStart(true);
+    } else opened = await launchHome().catch(() => null);
+    // Back on Aurora: Scarlet's GL process and textures are released once Aurora is in front.
+    if (!on) setTimeout(() => { if (actualForeground !== SCARLET) closeApp(SCARLET, 'Aurora is Home again').catch(() => {}); }, 3000);
+    return { ok: true, scarletHome: !!on, installed, opened: !!(opened && opened.returnValue !== false), settings: settingsResponse() };
+  })().finally(() => { scarletSwap = null; });
+  return scarletSwap;
+}
 const removingApps = new Set();
 async function uninstallApp(id) {
   if (removingApps.has(id)) return [409, { error: 'Uninstall already in progress' }];
@@ -1509,7 +1915,7 @@ async function uninstallApp(id) {
       await new Promise(function (resolve) { setTimeout(resolve, 600); });
       const current = await luna('luna://com.webos.applicationManager/listApps', {}, 3000);
       if (!current.returnValue || !Array.isArray(current.apps) || current.apps.some(function (app) { return app.id === id; })) continue;
-      appListRevision++; appsCache = null; appsRead = null;
+      appListRevision++; nativePanel?.refresh(); appsCache = null; appsRead = null;
       const dock = readJSON(DOCK_FILE, null);
       if (Array.isArray(dock)) writeJSON(DOCK_FILE, dock.filter(function (item) { return item !== id; }));
       if (Array.isArray(settings.ccApps)) saveSettings({ ccApps: settings.ccApps.filter(function (item) { return item !== id; }) });
@@ -1594,6 +2000,8 @@ async function listInputs() {
   const devices = await readInputStatus(800);
   return {
     logos: logoURLs(),
+    // The input on screen, also while a panel lies over it.
+    current: INPUT_ID.test(fgApp) ? fgApp : '',
     inputs: HDMI_PORTS.map(function (port) {
       const id = 'com.webos.app.hdmi' + port;
       const dev = devices.find(function (x) { return x.appId === id; }) || {};
@@ -1743,8 +2151,10 @@ const updater = require('./updater')({ base: BASE, version: readJSON(path.join(B
  * Ported from Glasshouse (MIT), see THIRD_PARTY_NOTICES.md. A failure here must never stop the launcher backend. */
 let services = null, privacy = null;
 try {
-  services = require('./services')({ base: BASE, log: log });
-  privacy = require('./privacy')({ base: BASE, log: log, luna: luna, services: services });
+  services = require('./services')({ base: BASE, log: log, defaultHeld: cfg.blockLgSports === false ? [] : ['sportsalarm', 'sportsalert'] });
+  // LG ads and tips are held off by default (blockLgPromotions: false leaves them to LG).
+  privacy = require('./privacy')({ base: BASE, log: log, luna: luna, services: services,
+    defaultHolds: cfg.blockLgPromotions === false ? [] : ['screenSaverAd', 'homePromotion', 'contentRecommendation', 'livePromotion', 'aiNudge', 'aiSettingsNudge'] });
   services.start();
   privacy.start();
 } catch (e) { log('privacy module failed to start:', e && e.message); }
@@ -1819,24 +2229,6 @@ try {
   }).catch(function (e) { log('could not set boot screen:', e.message); });
 } catch (e) { log('home module failed to start:', e && e.message); }
 setTimeout(enforceLiveTv, 2000);
-/* Quick Settings > Glass TV settings: Liquid Glass for LG's own settings screens (tv/tv-settings-glass.js). The bind
-   mounts live in memory, so they are put back after each start once the system has settled. */
-let tvSettingsGlass = null;
-try {
-  tvSettingsGlass = require('./tv-settings-glass')({ log, luna,
-    tint: () => ({ color: settings.glassTint, strength: settings.glassTintStrength }), run: function (cmd, args) {
-    return new Promise(function (resolve) { cp.execFile(cmd, args, { timeout: 8000 }, function (err, out) { resolve({ err, stdout: String(out || '') }); }); });
-  } });
-} catch (e) { log('glass TV settings unavailable:', e.message); }
-let glassQueue = Promise.resolve();
-function applyGlassTvSettings(reason) {
-  if (!tvSettingsGlass) return glassQueue;
-  glassQueue = glassQueue.then(() => settings.glassTvSettings ? tvSettingsGlass.apply() : tvSettingsGlass.remove())
-    .then(r => log('glass TV settings (' + reason + '):', JSON.stringify(r)))
-    .catch(e => log('glass TV settings failed:', e.message));
-  return glassQueue;
-}
-if (settings.glassTvSettings) setTimeout(() => applyGlassTvSettings('start'), 20000);
 setInterval(function () {
   if (liveTvDisabled && !liveTvBlocked && tvPower === 'Active') enforceLiveTv();
 }, 30000);
@@ -1873,6 +2265,7 @@ const COMMANDS = {
   'launcher': openHome,
   'recents': function () { return openRecents(false); },
   'inputs': async function () {
+    if (await scarletPress('inputs') || await routePanel('inputs')) return { returnValue: true };
     if (!overlayVisible || isLauncher(fgApp)) readInputStatus(0).catch(function () {});
     if (isLauncher(fgApp)) return launch(launcherId(), { inputs: true });
     if (screenGlassOn() && !overlayVisible && !await prepareGlass('inputs')) return { returnValue: true };
@@ -1883,6 +2276,7 @@ const COMMANDS = {
   // keeps playing). In Aurora itself: Aurora's own control center. Pressing again closes it. If the overlay cannot open,
   // the launcher shows it instead, and BACK goes back to the app.
   'control-center': async function () {
+    if (await scarletPress('quick') || await routePanel('quick')) return { returnValue: true };
     if (isLauncher(fgApp)) return launch(launcherId(), { controlCenter: true });
     // The overlay can leave HDMI as the foreground app even during a second press.
     // Closing must reach webOS immediately. Opening waits for the screen picture (about 0.25 s on the C4) when Screen glass
@@ -1908,6 +2302,7 @@ const COMMANDS = {
     if (isLauncher(actualForeground)) noteActivity(false);
     return { ok: true };
   },
+  'ui-light': function () { return nextUiLight(); },
   // The hook's command for BACK (tvctl.sh back): only says aurorad is alive; the press and release come from the hook log
   'back': function () { return { ok: true, taken: backTaken() }; },
   'wallpaper-next': function () { return wallpapers.pick({ direction: 1 }); }
@@ -1920,7 +2315,7 @@ const COMMANDS = {
 const GLASS_SHOT = '/tmp/aurora-glass-shot.jpg';
 // Screen glass (2.6.5, Launcher settings → Appearance): Off, or how much of the blurred screen shows through Quick Settings and
 // the input picker over other apps and HDMI (30 % is the picker's look before 2.6.5). Off: no capture at all.
-const screenGlassOn = () => (settings.screenGlass || '30') !== '0';
+const screenGlassOn = () => (settings.overallTheme === 'mylook' ? mylookTheme?.appearance?.overallTheme : settings.overallTheme) !== 'midnight' && (settings.screenGlass || '30') !== '0';
 let glassShotAt = 0, overlayStamp = 0, overlayVisible = false, openingPicture;
 async function drawerPicture(stamp) {
   const entry = openingPicture;
@@ -1947,14 +2342,14 @@ async function prepareGlass(button) {
   pendingGlass = null;
   return true;
 }
-function captureGlass() {
+function captureGlass(method = 'DISPLAY') {
   if (glassCapture) return glassCapture;
   glassShotAt = 0;
   const started = performance.now();
   const run = glassCapture = luna('luna://com.webos.service.capture/executeOneShot',
-    { path: GLASS_SHOT, method: 'DISPLAY', width: 480, height: 270, format: 'JPEG' }, 900).then(r => {
+    { path: GLASS_SHOT, method, width: 480, height: 270, format: 'JPEG' }, 900).then(r => {
     if (r && r.returnValue === true && glassCapture === run) glassShotAt = Date.now();
-    log('glass capture', Math.round(performance.now() - started) + 'ms', r && r.returnValue === true ? 'ok' : 'failed');
+    log('glass capture', method, Math.round(performance.now() - started) + 'ms', r && r.returnValue === true ? 'ok' : 'failed');
   }, () => {}).finally(() => { if (glassCapture === run) glassCapture = null; });
   return run;
 }
@@ -1990,6 +2385,14 @@ function authorizedApp(body) {
     const key = fs.readFileSync(path.join(BASE, 'app-local-key'), 'utf8').trim();
     return /^[a-f0-9]{64}$/.test(key) && crypto.timingSafeEqual(Buffer.from(given, 'hex'), Buffer.from(key, 'hex'));
   } catch (_) { return false; }
+}
+let tvIndex;
+function searchCache() {
+  if(tvIndex===undefined){
+    try { tvIndex=require('./catalog-list').titleIndex(BASE); }
+    catch (_) { tvIndex=null; log('TV search cache unavailable'); }
+  }
+  return tvIndex;
 }
 function readBody(req) {
   return new Promise(function (resolve) {
@@ -2039,6 +2442,28 @@ const server = http.createServer(async function (req, res) {
   if (req.method === 'OPTIONS') return send(res, 204, '');
   try {
     const u = new URL(req.url, 'http://localhost');
+    if (u.pathname === '/catalog-index/tv') {
+      if(!searchCache())return send(res,503,{error:'Search cache unavailable'});
+      if (req.method === 'GET') return send(res,200,{items:await tvIndex.read()});
+      if (req.method !== 'POST') return send(res,405,{error:'Unsupported method'});
+      const seed=await readBody(req);
+      if (!Array.isArray(seed) || seed.length>100) return send(res,400,{error:'Invalid title batch'});
+      await tvIndex.remember(seed,true);
+      return send(res,200,{ok:true});
+    }
+    if (u.pathname === '/catalog-list/tv' || u.pathname === '/catalog-list/anime') {
+      const kind=u.pathname.split('/').pop();
+      if(req.method!=='POST' && req.method!=='GET')return send(res,405,{error:'Unsupported method'});
+      try{
+        const body=req.method==='POST'?await readBody(req):undefined;
+        const state=require('./catalog-list').update(BASE,kind,body);
+        if(u.searchParams.get('changes')==='1'){
+          const {revision,ready,edits}=state;
+          return send(res,200,{revision,ready,edits,shelvesReady:Array.isArray(state.recent)});
+        }
+        return send(res,200,state);
+      }catch(err){return send(res,409,{error:err.message})}
+    }
     // Home gets one consistent app list and dock. The overlay only needs the apps.
     if (u.pathname === '/apps') {
       if (u.searchParams.get('home') === '1') {
@@ -2070,8 +2495,12 @@ const server = http.createServer(async function (req, res) {
           return send(res,200,{result});
         }
         const result = await require('./catalog-worker').read(u.pathname.slice(9), query);
+        if (u.pathname === '/catalog/tv' && ['home','shows','movies','provider','anime'].includes(query.kind)) searchCache()?.page(result).catch(()=>{});
         // Progressive streams for Aurora's own player go through the relay (see tv/stream-relay.js).
         if (query.kind === 'play' && streamRelay && Array.isArray(result?.sources)) {
+          if (Array.isArray(result.tracks) && streamRelay.captionAddress) {
+            for (const t of result.tracks) t.caption = streamRelay.captionAddress(t.url);
+          }
           for (const s of result.sources) if (/^https:\/\//.test(s.url) && (s.kind === 'mp4' || (!s.kind && !/\.(m3u8|mpd)(\?|#|$)/i.test(s.url)))) s.relay = streamRelay.address(cfg.port, s.url);
         }
         return send(res, 200, { result });
@@ -2195,6 +2624,24 @@ const server = http.createServer(async function (req, res) {
       return send(res, 200, setSleep(b.minutes));
     }
     if (u.pathname === '/sleep') return send(res, 200, sleepInfo());
+    // The TV's own settings, drawn by the launchers (tv/tv-settings.js).
+    if (u.pathname === '/tv-settings') {
+      if (!tvSettings) return send(res, 503, { error: 'TV settings unavailable' });
+      if (req.method === 'GET') return send(res, 200, await tvSettings.read(u.searchParams.get('page') || ''));
+      if (req.method === 'POST') {
+        const b = await readBody(req) || {};
+        try { return send(res, 200, b.undo === true ? await tvSettings.undo() : await tvSettings.write(b.id, b.value)); }
+        catch (err) { return send(res, 409, { error: err.message }); }
+      }
+    }
+    // Bluetooth devices (tv/bluetooth.js): the list, a search, and one device connected or disconnected.
+    if (u.pathname === '/bluetooth') {
+      if (!bluetooth) return send(res, 503, { error: 'Bluetooth unavailable' });
+      const b = req.method === 'POST' ? await readBody(req) || {} : {};
+      try {
+        return send(res, 200, b.address ? await bluetooth.toggle(String(b.address)) : typeof b.search === 'boolean' ? await bluetooth.search(b.search) : await bluetooth.status());
+      } catch (err) { return send(res, 409, { error: err.message }); }
+    }
     if (u.pathname === '/connection-features') {
       if (req.method === 'GET') return send(res, 200, await connections.status());
       if (req.method === 'POST') {
@@ -2216,7 +2663,7 @@ const server = http.createServer(async function (req, res) {
       if (!b || typeof b !== 'object') return send(res, 400, { error: 'expected an object' });
       if (b.overallTheme === 'mylook' || 'mylookSource' in b) {
         if (!mylookTheme) return send(res, 404, { error: 'The Default theme (Default) is not saved on this TV' });
-        if ('mylookSource' in b && !['aurora', 'glass'].includes(b.mylookSource))
+        if ('mylookSource' in b && !['aurora', 'glass', 'midnight'].includes(b.mylookSource))
           return send(res, 400, { error: 'Choose Aurora or Liquid Glass as the source' });
         const id = mylookTheme.wallpaper.id;
         if (wallpapers.current().id !== id && !(await wallpapers.pick({ id })).ok)
@@ -2228,11 +2675,7 @@ const server = http.createServer(async function (req, res) {
         }
         saveSettings({ ...mylookTheme.appearance, overallTheme: 'mylook' });
       } else {
-        const glassBefore = !!settings.glassTvSettings, tintBefore = (settings.glassTint || '') + ':' + (settings.glassTintStrength || '');
         saveSettings(b);
-        const tintAfter = (settings.glassTint || '') + ':' + (settings.glassTintStrength || '');
-        if (!!settings.glassTvSettings !== glassBefore || (settings.glassTvSettings && tintAfter !== tintBefore))
-          applyGlassTvSettings('settings');
       }
       return send(res, 200, settingsResponse());
     }
@@ -2295,15 +2738,15 @@ const server = http.createServer(async function (req, res) {
     // The app window reports when its own fireworks open and close.
     if (u.pathname === '/screensaver' && req.method === 'POST') {
       const b = await readBody(req) || {};
-      const app = b.overlay ? CC_APP : (isLauncher(fgApp) ? fgApp : launcherId());
+      const app = b.native && fwApp === SCARLET ? SCARLET : b.overlay ? CC_APP : (isLauncher(fgApp) ? fgApp : launcherId());
       if (b.showing && !fwApp && !b.overlay && actualForeground === app && /^local-[\da-z-]+$/.test(b.token || '')) {
         fwApp = app; fwToken = b.token; fwShownAt = performance.now();
       }
       const matches = app === fwApp && fwToken && b.token === fwToken;
       let accepted = false;
       if (matches) {
-        const onOrigin = !fwGuard || (userActivity === fwGuard.activity && fgApp === fwGuard.previous &&
-          (actualForeground === fwGuard.previous || actualForeground === fwApp));
+        const onOrigin = (app !== SCARLET || (actualForeground === SCARLET && !overlayVisible)) && (!fwGuard || (userActivity === fwGuard.activity && fgApp === fwGuard.previous &&
+          (actualForeground === fwGuard.previous || actualForeground === fwApp)));
         accepted = !!b.showing && onOrigin;
         if (accepted) fwConfirmed = true;
         else { clearFireworks(); resetIdle(); }
@@ -2372,7 +2815,36 @@ const server = http.createServer(async function (req, res) {
       try { return send(res, 200, await reports.send({ note: typeof b.note === 'string' ? b.note : '', kind: b.kind })); }
       catch (e) { log('report:', e.message); return send(res, 502, { error: e.message }); }
     }
+    if (u.pathname.startsWith('/scarlet/caption/') && req.method==='GET' && !req.headers.origin && streamRelay?.caption) {
+      return streamRelay.caption(u.pathname,res);
+    }
+    if (u.pathname === '/scarlet/panel/close' && req.method === 'POST' && !req.headers.origin) {
+      return send(res,200,{retired:!!nativePanel?.retire(u.searchParams.get('session'))});
+    }
+    if (u.pathname === '/scarlet/panel' && req.method === 'GET' && !req.headers.origin) {
+      if (!nativePanelOn() || !panelService()) return send(res,200,{key:'exit'});
+      return nativePanel.poll(res,u.searchParams.get('session'),Number(u.searchParams.get('version')),u.searchParams.get('resident')==='1');
+    }
+    if (u.pathname === '/scarlet/home' && req.method === 'GET') {
+      const kit = scarletKit(), installed = await scarletInstalled();
+      // latest: the installed Scarlet is the one this Aurora came with; otherwise the next switch installs that one first.
+      return send(res, 200, { scarletHome: settings.scarletHome === true, installed, kit: kit ? path.basename(kit) : '',
+        latest: installed && !!kit && readJSON(SCARLET_MARK, {}).sha256 === kitDigest(kit) });
+    }
+    if (u.pathname === '/scarlet/home' && req.method === 'POST') {
+      const b = await readBody(req);
+      if (!b || typeof b.on !== 'boolean') return send(res, 400, { error: 'expected { on: true | false }' });
+      const r = await swapHome(b.on);
+      return send(res, r.ok ? 200 : 409, r);
+    }
+    if (u.pathname === '/scarlet/playing' && req.method === 'GET' && !req.headers.origin) {
+      return send(res, 200, { active: scarletPlayback() });
+    }
+    if (u.pathname === '/scarlet/keys' && req.method === 'GET' && !req.headers.origin) {
+      return waitForScarlet(res, u.searchParams.get('home') === '1', u.searchParams.get('saver'), u.searchParams.get('recents') === '1');
+    }
     if (u.pathname === '/home') return send(res, 200, {
+      scarlet: true, primaryHomeId: primaryHomeId(),
       taken: homeTaken, enabled: independentHome || !!cfg.homeTakeover, launcherId: launcherId(),
       stockBlocked: stockHomeBlocked, liveTvBlocked
     });
@@ -2462,12 +2934,12 @@ server.listen(cfg.port, '127.0.0.1', function () { log('listening on 127.0.0.1:'
     const [power, foreground] = await Promise.all([luna(POWER_URI, {}, 3000), readForeground()]);
     if (tvPower !== 'Active') return;
     if (power.state !== 'Active' || foreground === null) return retry();
-    if (foreground === launcherId()) return;
+    if (isHome(foreground)) return;
     // Always start on Aurora (Launcher settings > System > Start on Aurora, on by default): see home.opensOnPower.
     if (!require('./home').opensOnPower({ foreground, beforeOff: foregroundBeforeOff, isLauncher,
       isInput: mediaIdle.isInput, startOnLauncher: settings.startOnLauncher })) return;
     if (reason === 'boot' && fs.existsSync(bootMarker)) return;
-    const result = await launch(launcherId(), { home: true });
+    const result = await launchHome();
     if (result.returnValue === true) {
       if (reason === 'boot') fs.closeSync(fs.openSync(bootMarker, 'a'));
       powerGuard = { until: performance.now() + 6000, activity: userActivity, tries: 2 };
@@ -2483,11 +2955,11 @@ server.listen(cfg.port, '127.0.0.1', function () { log('listening on 127.0.0.1:'
     setTimeout(async () => {
       if (tvPower !== 'Active' || userActivity !== activity) return;
       const foreground = await readForeground().catch(() => null);
-      if (foreground === null || isLauncher(foreground) || userActivity !== activity) return;
+      if (foreground === null || isHome(foreground) || userActivity !== activity) return;
       if (!require('./home').opensOnPower({ foreground, beforeOff: foregroundBeforeOff, isLauncher,
         isInput: mediaIdle.isInput, startOnLauncher: settings.startOnLauncher })) return;
       log('Aurora is not in front after power-on (' + foreground + '): opening it again');
-      const again = await launch(launcherId(), { home: true }).catch(err => ({ errorText: err.message }));
+      const again = await launchHome().catch(err => ({ errorText: err.message }));
       if (again.returnValue === true) powerGuard = { until: performance.now() + 6000, activity, tries: 2 };
       if (left > 1) confirmFront(activity, left - 1);
     }, 2000);
@@ -2521,12 +2993,12 @@ server.listen(cfg.port, '127.0.0.1', function () { log('listening on 127.0.0.1:'
       if (old.length) log('cold start launch: ' + old.length + ' earlier boot ' + (old.length === 1 ? 'activity' : 'activities') + ' removed');
       if (!cfg.launchLauncherOnBoot || settings.startOnLauncher === false) return;
       const created = await luna('luna://com.webos.service.activitymanager/create', { activity: {
-        name: 'com.aurora.launcher.boot', description: 'Open Aurora early at a cold start',
+        name: 'com.aurora.launcher.boot', description: 'Open the selected launcher at a cold start',
         type: { foreground: true, persist: true },
         trigger: { method: 'luna://com.webos.bootManager/getBootStatus', params: { subscribe: true },
           where: { prop: ['signals', 'boot-done'], op: '=', val: false } },
         callback: { method: 'luna://com.webos.applicationManager/launch',
-          params: { id: launcherId(), params: { home: true, coldStart: true }, keepAlive: true } }
+          params: { id: primaryHomeId(), params: { home: true, coldStart: true }, keepAlive: true } }
       }, start: true, replace: true }, 4000);
       if (created && created.returnValue === true && Number.isSafeInteger(created.activityId)) {
         state.bootActivity = created.activityId; saveState();
@@ -2534,6 +3006,7 @@ server.listen(cfg.port, '127.0.0.1', function () { log('listening on 127.0.0.1:'
     })().catch(err => log('cold start launch:', err.message)).then(() => { arming = null; });
     return arming;
   }
+  refreshBootActivity = () => { if (arming) arming.then(armBootLaunch); else armBootLaunch(); };
   setTimeout(armBootLaunch, coldPending ? 120000 : 5000);
   function updatePower(reply) {
     pixelCleaning.observe(reply);
@@ -2548,7 +3021,8 @@ server.listen(cfg.port, '127.0.0.1', function () { log('listening on 127.0.0.1:'
     clearTimeout(wakeTimer);
     checkSsh();
     if (before === 'Active' && tvPower !== 'Active') armBootLaunch();
-    if (tvPower !== 'Active') return;
+    // A panel left open must not lie over the picture after the next power-on.
+    if (tvPower !== 'Active') { nativePanel?.stop(); return; }
     checkPlexRoute();
     wallpapers.checkDaily().catch(err => log('daily wallpaper:', err.message));
     if (!liveTvBlocked) enforceLiveTv();

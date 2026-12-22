@@ -39,10 +39,115 @@
     return settingWrites;
   }
   A.cfg = cfg;
+  // Only copy presentation and playback options into the native service.
+  // Catalog storage remains authoritative for account, library and player data.
+  function catalogOptions(prefs,kind) {
+    var out = {};
+    ['layout','episodeLayout','theme','font','bar','titles','lang','auto','nextSeason','autoplay','showLive','showAnime','showFallback','skip','api','size','player','nativeVideo'].forEach(function (k) {
+      var v = prefs[k];
+      if (typeof v === 'boolean' || (typeof v === 'string' && v.length < 64) || (k === 'size' && Number.isFinite(v))) out[k] = v;
+    });
+    const hosts=kind==='tv'?['watched.cx','www.watched.cx']:['reanime.cz','reanime.bz','reanime.wtf','reanime.to'];
+    if(hosts.includes(prefs.host))out.host=prefs.host;
+    return out;
+  }
+  function importOptions(kind, remote) {
+    if (!remote || !remote.native || typeof remote.native !== 'object') return;
+    var name='aurora.'+kind+'.preferences';
+    var local=JSON.parse(localStorage.getItem(name)||'{}');
+    const patch=catalogOptions(remote.native,kind);
+    if (patch.episodeLayout) patch.pageVersion=2;
+    localStorage.setItem(name,JSON.stringify(Object.assign({},local,patch)));
+  }
+  A.syncCatalogOptions = function(kind, prefs) {
+    if (A.overlay || !A.cfgLoaded || !cfg.scarlet || !['tv','anime'].includes(kind)) return;
+    var key = kind === 'tv' ? 'scarletTvPrefs' : 'scarletAnimePrefs';
+    if (!prefs) {
+      try { importOptions(kind,cfg[key]); prefs = JSON.parse(localStorage.getItem('aurora.' + kind + '.preferences')); } catch (_) { return; }
+    }
+    if (!prefs || typeof prefs !== 'object') return;
+    var out = catalogOptions(prefs,kind);
+    if (JSON.stringify(out) !== JSON.stringify(cfg[key])) save({[key]: out});
+  };
 
+  // A native edit is a per-title operation. Reapply it to the current local
+  // list, then acknowledge its revision only after localStorage succeeds.
+  let indexSeed;
+  function seedSearchIndex(){
+    if(indexSeed)return;
+    indexSeed=Promise.resolve().then(async function(){
+      const titles=JSON.parse(localStorage.getItem('aurora.tv.titles')||'[]');
+      if(!Array.isArray(titles))return;
+      for(let i=Math.max(0,titles.length-1400);i<titles.length;i+=100){
+        await A.api('/catalog-index/tv',titles.slice(i,i+100),5000);
+      }
+    }).catch(()=>{indexSeed=null});
+  }
+  const libraryWrites={tv:Promise.resolve(),anime:Promise.resolve()},listRevisions={};
+  A.syncList=function(kind,changed){
+    if (A.overlay || !cfg.scarlet || !['tv','anime'].includes(kind)) return Promise.resolve();
+    return libraryWrites[kind]=libraryWrites[kind].then(async function(){
+      const path='/catalog-list/'+kind,name='aurora.'+kind+'.saved',field=kind==='tv'?'key':'anime_id';
+      const remote=await A.api(path+"?changes=1",undefined,2500);
+      if(!changed&&remote.ready&&remote.shelvesReady&&!remote.edits?.length&&remote.revision===listRevisions[kind])return;
+      if(!Array.isArray(remote.edits))return;
+      const historyKey='aurora.'+kind+'.recent';
+      let recent=JSON.parse(localStorage.getItem(historyKey)||'[]');
+      const releases=JSON.parse(localStorage.getItem('aurora.'+kind+'.newTitles')||'[]');
+      if(!Array.isArray(recent)||!Array.isArray(releases))return;
+      let titles=JSON.parse(localStorage.getItem(name)||'[]');
+      if(!Array.isArray(titles))return;
+      const marks={},touched=new Set();
+      for(const field of ['ratings','watchedTitles']){
+        const entries=JSON.parse(localStorage.getItem('aurora.'+kind+'.'+field)||'{}');
+        if(!entries||typeof entries!=='object'||Array.isArray(entries))return;
+        marks[field]=entries;
+      }
+      for(const op of remote.edits){
+        if(op.mark){
+          const {field,id,value}=op.mark;
+          if(!Object.prototype.hasOwnProperty.call(marks,field))return;
+          if(op.mark.before!==undefined && ![op.mark.before,...(op.mark.applied||[])].includes(marks[field][id]||0))continue;
+          if(value)marks[field][id]=value;else delete marks[field][id];
+          touched.add(field);
+          continue;
+        }
+        if(op.progress){
+          const old=recent.find(x=>x?.[field]===op.id);
+          if([op.previous,...(op.applied||[])].some(prev=>['season','n','time'].every(k=>old?.[k]===prev[k]))){
+            recent=[{...old,...op.progress,hideContinue:false},...recent.filter(x=>x?.[field]!==op.id)].slice(0,36);
+          }
+          continue;
+        }
+        if(op.removeRecent){
+          recent=recent.filter(x=>x?.[field]!==op.id||x.n!==op.n||x.season!==op.season||x.time!==op.time);
+          continue;
+        }
+        titles=titles.filter(x=>x?.[field]!==op.id);
+        if(op.add)titles.unshift(op.item);
+      }
+      for(const field of touched)localStorage.setItem("aurora."+kind+"."+field,JSON.stringify(marks[field]));
+      if(remote.edits.some(op=>op.removeRecent||op.progress))localStorage.setItem(historyKey,JSON.stringify(recent));
+      if(remote.edits.some(op=>!op.removeRecent&&!op.mark&&!op.progress))localStorage.setItem(name,JSON.stringify(titles));
+      const compact=x=>({[field]:x[field],title:x.title,cover:x.cover,cover_image:x.cover_image,banner_image:x.banner_image,banner:x.banner,format:x.format,season:x.season,season_year:x.season_year,anime:x.anime,average_score:x.average_score});
+      const items=titles.map(compact);
+      const progress=recent.slice(0,36).map(x=>({...compact(x),n:x.n,season:x.season,time:x.time,durationSec:x.durationSec,hideContinue:x.hideContinue}));
+      const committed=await A.api(path+"?changes=1",{revision:remote.revision,items,...marks,recent:progress,releases:releases.slice(0,80).map(x=>({...compact(x),episode:x.episode}))},2500);
+      listRevisions[kind]=committed.revision;
+    }).catch(function(){delete listRevisions[kind]; /* Retry unacknowledged edits on next entry. */ });
+  };
+  A.prepareCatalog=async function(kind){
+    if(A.overlay)return;
+    if(!A.cfgLoaded)await reloadSettings();
+    if(!cfg.scarlet)return;
+    await Promise.all([A.syncList(kind),settingWrites.then(()=>A.api('/settings',undefined,2500)).then(function(remote){
+      const key=kind==='tv'?'scarletTvPrefs':'scarletAnimePrefs';
+      if(remote[key]?.native){importOptions(kind,remote[key]);cfg[key]=remote[key];A.syncCatalogOptions(kind)}
+    }).catch(function(){})]);
+  };
   /* ------------------------------------------------------------ themes */
   var THEMES = { classic: 'Classic', glass: 'Glass' };
-  // Liquid Glass tint (themes.css body[data-glass-tint], and Glass TV settings through aurorad).
+  // Liquid Glass tint (themes.css body[data-glass-tint]).
   var GLASS_TINTS = { none: 'None', classic: 'Classic', blue: 'Blue', purple: 'Purple', pink: 'Pink', red: 'Red', orange: 'Orange', gold: 'Gold',
     green: 'Green', teal: 'Teal' };
   var TINT_STRENGTHS = { light: 'Light', medium: 'Medium', strong: 'Strong' };
@@ -54,6 +159,7 @@
   function applyTint() {
     document.body.dataset.glassTint = GLASS_TINTS[cfg.glassTint] ? cfg.glassTint : 'none';
     document.body.dataset.glassStrength = TINT_STRENGTHS[cfg.glassTintStrength] ? cfg.glassTintStrength : 'medium';
+    document.body.classList.toggle('tinted', !['none', 'classic'].includes(document.body.dataset.glassTint) && overallBase() !== 'midnight');
     document.body.dataset.hdmiStyle = cfg.hdmiStyle === 'glass' ? 'glass' : 'dark';
     document.documentElement.dataset.glassClear = GLASS_CLEAR[cfg.glassClear] ? cfg.glassClear : '10';
     document.documentElement.dataset.screenGlass = SCREEN_GLASS[cfg.screenGlass] ? cfg.screenGlass : '30';
@@ -61,14 +167,18 @@
     if (A.placeGlass) A.placeGlass();
   }
   function overallBase() {
-    return (cfg.overallTheme === 'mylook' ? cfg.mylookBase : cfg.overallTheme) === 'glass' ? 'glass' : 'aurora';
+    var base = cfg.overallTheme === 'mylook' ? cfg.mylookBase : cfg.overallTheme;
+    return base === 'glass' || base === 'midnight' ? base : 'aurora';
   }
   function applyTheme(name, initial) {
     if (!THEMES[name]) name = 'classic';
     var overall = overallBase();
+    var oldOverall = document.body.dataset.overallTheme;
     document.body.dataset.overallTheme = overall;
-    // Glass TV settings: Aurora's settings screens take the Liquid Glass material in any theme (themes.css).
-    document.body.dataset.settingsGlass = cfg.glassTvSettings ? 'on' : 'off';
+    if (oldOverall !== overall) {
+      A.invalidateDrawer();
+      if (A.changeGlassBase) A.changeGlassBase(overall, oldOverall);
+    }
     applyTint();
     if (overall === 'glass') name = 'glass';
     var changed = S.theme !== name;
@@ -138,15 +248,16 @@
     A.toast('Profile: ' + next.name);
   }
 
-  function profilePanel() {
+  function profilePanel(editor, person) {
     var box = el('div', 'panel');
-    var L;
+    var L, openEditor;
     function draw() {
       box.innerHTML = '';
       box.appendChild(el('h3', '', 'Switch profile'));
       var grid = el('div', 'avatars');
       profiles().list.forEach(function (p) {
         var item = button('person', undefined, function () { A.popLayer(L); switchProfile(p.id); }, function (node) { personMenu(node, p, draw); });
+        if (editor === 'edit' && p.id === person) openEditor = function () { A.setFocus(item); personMenu(item, p, draw); };
         var face = el('div', 'face'); paintAvatar(face, p);
         item.appendChild(face);
         item.appendChild(el('div', 'label', p.name + (p.id === activeProfile().id ? ' ✓' : '')));
@@ -160,6 +271,7 @@
             saveProfiles(all); draw(); A.setFocus(box.querySelector('.f'));
           });
         });
+        if (editor === 'add') openEditor = add.run;
         add.appendChild(el('div', 'face plus', '+'));
         add.appendChild(el('div', 'label', 'Add profile'));
         grid.appendChild(add);
@@ -169,6 +281,7 @@
     }
     draw();
     L = A.pushLayer({ el: box });
+    if (openEditor) openEditor();
   }
   function personMenu(node, p, redraw) {
     function change(fn) {
@@ -291,6 +404,47 @@
     return r;
   }
 
+  /* Bluetooth: the TV's devices and those nearby; choosing one connects or disconnects it (tv/bluetooth.js). */
+  hooks.bluetooth = function () {
+    var p = listPanel('Bluetooth'), L, timer = 0, drawn = false, asking = false, next = null;
+    var note = el('p', 'help', 'Reading the devices…'); p.box.appendChild(note);
+    var search = row('Search for devices', '', function () { ask({ search: !search.searching }); });
+    p.list.appendChild(search);
+    function state(d) {
+      return d.busy === 'connecting' ? 'Connecting…' : d.busy ? 'Disconnecting…' : d.connected ? 'Connected ✓' : d.failed ? 'Did not connect' : d.known ? 'Not connected' : 'Nearby';
+    }
+    function draw(r) {
+      var at = S.focus && p.list.contains(S.focus) ? S.focus.dataset.device : '';
+      while (p.list.firstElementChild !== search) p.list.removeChild(p.list.firstElementChild);
+      (r.devices || []).forEach(function (d) {
+        var x = row(d.name, state(d), function () { ask({ address: d.address }); });
+        x.dataset.device = d.address;
+        p.list.insertBefore(x, search);
+        if (d.address === at) A.setFocus(x);
+      });
+      search.dataset.device = 'search'; search.searching = r.searching;
+      search.querySelector('.rValue').textContent = r.searching ? 'Searching…' : '›';
+      note.textContent = r.on === false ? 'Bluetooth is off on this TV' : (r.devices || []).length ? 'OK connects or disconnects a device. New ones must be in pairing mode.' : 'No devices yet. Put one in pairing mode and search.';
+      if (!drawn || !S.focus || !S.focus.isConnected) A.setFocus(p.list.querySelector('.f'));
+      drawn = true;
+    }
+    function ask(body) {
+      clearTimeout(timer);
+      if (asking) { if (body) next = body; return; }      // pressed while the list was being read
+      asking = true;
+      A.api('/bluetooth', body, 12000).then(function (r) { if (r.error) throw new Error(r.error); draw(r); }).catch(function (err) {
+        if (p.box.isConnected) note.textContent = err.message || 'Bluetooth did not answer';
+      }).then(function () {
+        asking = false;
+        if (!p.box.isConnected) return;
+        var body = next; next = null;
+        if (body) ask(body); else timer = setTimeout(ask, 1500);
+      });
+    }
+    L = A.pushLayer({ el: p.box, onClose: function () { clearTimeout(timer); A.api('/bluetooth', { search: false }, 3000).catch(function () {}); } });
+    A.setFocus(search);
+    ask();
+  };
   /* Wi-Fi (2.6.4: a switch across from the title turns Wi-Fi on and off; once on, the TV joins its saved network). */
   hooks.wifi = function () {
     var p = listPanel('Wi-Fi', 'wifiPanel'), L, enabled = null, busy = false, scanId = 0, poll = 0;
@@ -363,7 +517,7 @@
   /* Picture mode (2.5.4): your presets for the picture on screen; "Show all presets" lists every preset, also those for
      another kind of picture (in SDR the Dolby Vision and HDR ones; marked, chosen once such a picture is on screen) and
      the hidden ones. Hold OK on a preset to rename, hide or remove it. */
-  var picturePanel = function () {
+  var picturePanel = function (editor, presetId) {
     var p = scrollPanel('Picture mode'), L, last = '';
     // the presets to keep (your own list, or LG's modes of every kind of picture), without the launcher's notes
     function allPresets() {
@@ -386,12 +540,13 @@
     }
     function edit(preset) {
       var panel = listPanel(preset.name), layer;
-      panel.list.appendChild(row('Rename', '›', function () {
+      var rename = row('Rename', '›', function () {
         askText('Preset name', preset.name, function (name) {
           A.popLayer(layer);
           changePresets(allPresets().map(function (p) { return p.id === preset.id ? Object.assign({}, p, { name: name }) : p; }));
         }, 48);
-      }));
+      });
+      panel.list.appendChild(rename);
       panel.list.appendChild(row(preset.hidden ? 'Show in the list' : 'Hide from the list', '›', function () {
         A.popLayer(layer); setHidden(preset, !preset.hidden);
       }));
@@ -400,6 +555,7 @@
       }));
       panel.box.appendChild(el('p', 'help', 'For ' + rangesText(preset) + ' pictures. A hidden preset stays out of the list and of ◀ ▶ on the Picture mode tile.'));
       layer = A.pushLayer({ el: panel.box });
+      if (editor === 'rename') { editor = null; rename.run(); }
     }
     var add = row('Add current picture as preset', '+', function () {
       if (allPresets().length >= 40) return A.toast('Remove a preset before adding another.');
@@ -455,6 +611,11 @@
     p.box.appendChild(el('p', 'help', 'Hold OK on a preset to rename, hide or remove it.'));
     hooks.pictureUpdated = draw;
     L = A.pushLayer({ el: p.box, first: '.current', onClose: function () { hooks.pictureUpdated = null; } });
+    if (editor === 'add') add.run();
+    if (editor === 'rename') {
+      var preset = A.allPicturePresets().find(function (v) { return v.id === presetId; });
+      if (preset) edit(preset); else editor = null;
+    }
     A.refreshPicture();
   };
 
@@ -543,15 +704,14 @@
       return cfg.ccShown.indexOf(id) < 0;
     }));
     shown = addPixelShortcut(shown, 'pixelCleaning');
-    // Glass TV settings (2.4.0) appears in Quick Settings until its visibility is chosen in launcher settings.
-    return !cfg.ccGlassButtonManaged && shown.indexOf('glassSettings') < 0 ? shown.concat('glassSettings') : shown;
+    return !cfg.ccDimButtonManaged && shown.indexOf('uiDim') < 0 ? shown.concat('uiDim') : shown;
   }
   function visibleCcGrid() {
     return Array.isArray(cfg.ccGridShown) ? addPixelShortcut(cfg.ccGridShown, 'pixelCleaningBig') : A.CC_GRID_DEFAULT;
   }
   function saveCcVisibility(change) {
     save(Object.assign({ ccShown: visibleCcButtons(), ccGridShown: visibleCcGrid(),
-      ccFeatureButtonsManaged: true, ccPixelButtonsManaged: true, ccGlassButtonManaged: true }, change));
+      ccFeatureButtonsManaged: true, ccPixelButtonsManaged: true, ccDimButtonManaged: true }, change));
   }
   var drawerReady = false;
   hooks.prepareCC = function () {
@@ -841,16 +1001,20 @@
   function paintDnd() {
     var button = document.querySelector('#cc [data-act="dnd"]');
     if (button) button.classList.toggle('on', !!cfg.dnd);
-    var glass = document.querySelector('#cc [data-act="glassSettings"]');
-    if (glass) glass.classList.toggle('on', !!cfg.glassTvSettings);
+    var dim = document.querySelector('#cc [data-act="uiDim"]');
+    if (dim) dim.classList.toggle('on', uiLight() < 100);
   }
-  // Quick Settings > Glass TV settings: Aurora's settings screens here, and aurorad restyles the TV's own settings apps.
-  function setGlassSettings(on) {
-    save({ glassTvSettings: on });
-    applyTheme(cfg.theme);
+  function uiLight() { return cfg.uiLight === 30 || cfg.uiLight === 50 ? cfg.uiLight : 100; }
+  // Quick Settings > Dim menus: everything drawn as a menu at half brightness (or 30 %, GREEN held steps through them), here, in Scarlet and in YouTube. What the
+  // brightness bar dims (inputs, films) stays as it is.
+  function applyDim() {
+    document.documentElement.classList.toggle('uiDim', uiLight() < 100);
+    document.documentElement.style.setProperty('--ui-light', String(uiLight() / 100));
     paintDnd();
   }
-  hooks.glassSettings = function () { setGlassSettings(!cfg.glassTvSettings); };
+  hooks.uiDim = function () { save({ uiLight: uiLight() < 100 ? 100 : 50 }); applyDim(); };
+  hooks.uiLight = function () { save({ uiLight: { 30: 50, 50: 100, 100: 30 }[uiLight()] }); applyDim(); };
+  A.uiLight = uiLight; A.applyDim = applyDim;
   A.setDnd = setDnd;
 
   /* ------------------------------------------------------------ recently opened apps */
@@ -1007,10 +1171,11 @@
     }).catch(function () { A.toast('Could not restore Default'); });
   }
   A.settingsTools = { DEFAULTS, THEMES, GLASS_TINTS, TINT_STRENGTHS, GLASS_CLEAR, SCREEN_GLASS, save, applyTheme, applyTint, setTheme, overallBase,
-    chooseMyLook, rememberInProfile, setGlassSettings, setDnd, applyProfiles, activeProfile, profilePanel,
+    chooseMyLook, rememberInProfile, setDnd, applyProfiles, activeProfile, profilePanel,
     visibleCcGrid, visibleCcButtons, saveCcVisibility, applyCc, inputMenu, hiddenAppsPanel, restartTv,
     ssLabel, ssSeconds, ssTimePanel, pausedLabel, pausedSeconds, pausedTimePanel,
     row, listPanel, scrollPanel, confirmBox, askText };
+  A.lazyHook('tvSettings', 'settings-ui.js', 'settings-ui.css');
   A.lazyHook('aurora', 'settings-ui.js', 'settings-ui.css');
   A.lazyHook('wallRotation', 'settings-ui.js', 'settings-ui.css');
   A.lazyHook('privacy', 'privacy-ui.js');
@@ -1026,27 +1191,39 @@
     },
     profile: profilePanel,
     sleep: sleepPicker,
-    pixelCleaning: function () {
+    pixelCleaning: function (fromScarlet) {
+      function returnToDrawer() {
+        if (fromScarlet === true && !document.hidden && !A.topLayer()) A.tryLaunch('com.aurora.scarlet').catch(function () {});
+      }
       var box = el('div', 'dialog small'), buttons = el('div', 'buttons'), L;
       box.appendChild(el('h3', '', 'Pixel Cleaning'));
       box.appendChild(el('p', 'help', 'Now turns the picture off. Later runs once when you turn the TV off.'));
+      var sending = false;
       function choose(when) {
-        if (A.topLayer() !== L) return;
-        A.popLayer(L);
-        if (!when) return;
+        if (sending || A.topLayer() !== L) return;
+        var pending = fromScarlet === true && when === 'later';
+        if (pending) sending = true;
+        else A.popLayer(L);
+        if (!when) return returnToDrawer();
         var body = when === 'later' ? { schedule: true } : { start: true };
         body.localKey = window.auroraLocalKey;
         A.api('/pixel-cleaning', body, 10000).then(function (result) {
           A.paintPixelCleaning(result);
-          if (when === 'later') A.toast('Pixel Cleaning scheduled for the next power-off');
+          if (when === 'later') {
+            A.toast('Pixel Cleaning scheduled for the next power-off');
+            if (pending && A.topLayer() === L) { A.popLayer(L); returnToDrawer(); }
+          }
           else A.closeCC();
-        }).catch(function () { A.toast('The TV did not confirm Pixel Cleaning'); });
+        }).catch(function () {
+          sending = false;
+          A.toast('The TV did not confirm Pixel Cleaning');
+        });
       }
       buttons.appendChild(button('btn', 'Now', function () { choose('now'); }));
       buttons.appendChild(button('btn', 'Later', function () { choose('later'); }));
       buttons.appendChild(button('btn cancel', 'Cancel', function () { choose(); }));
       box.appendChild(buttons);
-      L = A.pushLayer({ el: wrapDialog(box), first: '.cancel' });
+      L = A.pushLayer({ el: wrapDialog(box), first: '.cancel', onBack: function () { if (sending) return false; choose(); return true; } });
     },
     volume: volumePanel,
     recent: recents,
@@ -1082,7 +1259,7 @@
 
   /* ------------------------------------------------------------ boot */
   $('timePill').run = function () { A.openCC(); };
-  applyTheme(cfg.theme, true);
+  applyTheme(cfg.theme, true); applyDim();
   applyProfiles(); paintAvatars();
   if (!A.overlay) A.renderTabs(cfg.headerHidden);
   A.startHome();
@@ -1097,11 +1274,12 @@
     if (!keys.length) return;
     A.store('settings', cfg);
     A.applyDrawerSettings(function () {
-      if (changed.theme || changed.overallTheme || changed.mylookBase || changed.glassTvSettings ||
+      if (changed.theme || changed.overallTheme || changed.mylookBase ||
           changed.hdmiStyle || changed.glassTint || changed.glassTintStrength || changed.glassClear || changed.screenGlass) applyTheme(cfg.theme);
       if (changed.profiles || changed.activeProfile) paintAvatars();
       if (changed.profilesOff) { applyProfiles(); A.invalidateDrawer(); }
-      if (changed.dnd || changed.glassTvSettings) paintDnd();
+      if (changed.dnd) paintDnd();
+      if (changed.uiLight) applyDim();
       if (changed.clockZone || changed.ccClockZone || changed.clockTemp || changed.ccTemp) { A.paintClock(); A.invalidateDrawer(); }
       if (changed.picturePresets || changed.pictureHidden) A.paintPicture();
       if (S.mode !== 'ccmove' && keys.some(function (k) { return /^cc/.test(k); })) applyCc();
@@ -1123,6 +1301,12 @@
       if (startedAt === revision) applyRemoteSettings(data.settings || data);
       A.cfgLoaded = true;
       if (A.overlay) return;
+      if (data.settings && data.settings.scarlet) {
+        A.syncCatalogOptions('tv');
+        A.syncCatalogOptions('anime');
+        A.syncList('tv'); A.syncList('anime');
+        seedSearchIndex();
+      }
       if (data.settings) {
         if (recentIds === recent) rememberRecent(data.recent);
         A.homeInfo(data, wall);

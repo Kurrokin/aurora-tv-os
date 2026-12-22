@@ -309,7 +309,8 @@ function create(opts) {
     table: opts.tableFile || '/tmp/aurora-hosts', hosts: opts.hostsFile || '/etc/hosts',
     mountinfo: opts.mountinfo || '/proc/self/mountinfo', jails: opts.jailRoot || '/var/palm/jail',
     eulaInfo: '/var/palm/license/eulaInfoNetwork.json', acrBinary: opts.acrBinary || '/usr/sbin/acr2',
-    busDir: opts.busDir || '/usr/share/dbus-1/system-services'
+    // webOS keeps its on-demand services here, not in /usr/share/dbus-1
+    busDir: opts.busDir || '/usr/share/luna-service2/services.d'
   };
 
   function read(file) { try { return fs.readFileSync(file, 'utf8'); } catch (e) { return null; } }
@@ -666,11 +667,11 @@ function create(opts) {
   /* ---------------- LG's ad and diagnostics settings ---------------- */
   async function readLgSettings() {
     const byCat = {}, out = [];
+    // Whole categories (an absent key can fail a keyed call), asked together: one after another they took most of a second each.
+    const cats = LG_ROWS.map(function (r) { return r.category; }).filter(function (c, i, a) { return a.indexOf(c) === i; });
+    const answers = await Promise.all(cats.map(function (c) { return luna('luna://com.webos.settingsservice/getSystemSettings', { category: c }); }));
+    cats.forEach(function (c, i) { const r = answers[i]; byCat[c] = r && r.returnValue !== false && r.settings ? r.settings : null; });
     for (const row of LG_ROWS) {
-      if (!(row.category in byCat)) {
-        const r = await luna('luna://com.webos.settingsservice/getSystemSettings', { category: row.category });   // whole category: an absent key can fail a keyed call
-        byCat[row.category] = r && r.returnValue !== false && r.settings ? r.settings : null;
-      }
       const s = byCat[row.category];
       if (!s || !(row.key in s)) continue;   // the TV does not have this setting
       out.push({ id: row.id, section: row.section, title: row.title, desc: row.desc, on: String(s[row.key]) === String(row.on) });
@@ -700,21 +701,24 @@ function create(opts) {
   }
 
   /* ---------------- everything at once ---------------- */
+  /* The questions are independent, so they are asked together (2026-12-21: one after another they took 3.3 to 5.4 s on a
+     busy C4, and the screen gave up with "needs the backend"). Answers are the same as before. */
   async function status() {
-    const cmds = await psCommands();
     const groups = loadGroups();
-    const flags = await readFlags();
+    const cmdsP = psCommands();
+    const acrP = cmdsP.then(function (cmds) { return askIfRunning('com.webos.service.acr', cmds, 'luna://com.webos.service.acr/getACRSolutionStatus'); });
+    const parts = await Promise.all([cmdsP, readFlags(), readLivePlus(), acrP, readLmt(), readLgSettings(), removableList()]);
+    const cmds = parts[0], flags = parts[1], acr = parts[3];
     const out = { adblock: adblockInfo(), consent: { available: !!flags, rows: consentRows(flags, groups), groups: GROUP_NAMES } };
     const acrRunning = !!(cmds['/usr/sbin/acr2'] || cmds.acr2);
-    out.acr = { livePlus: await readLivePlus(), running: acrRunning, keys: acrConsentKeys() };
+    out.acr = { livePlus: parts[2], running: acrRunning, keys: acrConsentKeys() };
     out.acr.consentOn = acrConsentKeys().some(function (k) { return flags && flags[k] === true; });
-    const acr = await askIfRunning('com.webos.service.acr', cmds, 'luna://com.webos.service.acr/getACRSolutionStatus');
     out.acr.active = !!(acr && acr.ACRSolutionStatus);
     out.acr.on = out.acr.livePlus === true || out.acr.consentOn || out.acr.active;
-    out.limitTracking = await readLmt();
-    out.lgSettings = await readLgSettings();
+    out.limitTracking = parts[4];
+    out.lgSettings = parts[5];
     out.services = services ? services.list() : [];
-    out.removable = await removableList();
+    out.removable = parts[6];
     out.lgChannelsBlocked = !!extras().lgChannels;
     return out;
   }
@@ -762,7 +766,24 @@ function create(opts) {
   }
 
   // aurorad: put the table back right away, keep app sandboxes in step, and keep the upload settings off
+  /* LG ads and tips are held off by default (the owner, 2026-12-21: "block that as well"). Each id is seeded once, so
+     showing one again later is respected; privacy-defaults.json remembers what was seeded. */
+  function seedHolds() {
+    const ids = (opts.defaultHolds || []).filter(function (id) { return LG_ROWS.some(function (r) { return r.id === id; }); });
+    if (!ids.length) return [];
+    const markFile = path.join(base, 'privacy-defaults.json'), done = readJSON(markFile, []);
+    const seeded = Array.isArray(done) ? done : [];
+    const todo = ids.filter(function (id) { return seeded.indexOf(id) < 0; });
+    if (!todo.length) return [];
+    const holds = readJSON(F.holds, {});
+    todo.forEach(function (id) { holds[id] = true; });
+    writeJSON(F.holds, holds);
+    writeJSON(markFile, seeded.concat(todo));
+    log('held off by default:', todo.join(', '));
+    return todo;
+  }
   function start() {
+    if (seedHolds().length) setTimeout(function () { reapplyHolds().catch(function () {}); }, 20000);
     applyHosts().then(function (r) { log('ad & telemetry blocker:', JSON.stringify(r)); });
     startJailSync();
     learnCountry().catch(function () {});
@@ -771,14 +792,21 @@ function create(opts) {
     if (t.unref) t.unref();
   }
 
-  return { start: start, stopJailSync: stopJailSync, status: status, act: act, lockdown: lockdown, applyHosts: applyHosts, setAdBlock: setAdBlock,
+  // One change at a time, in the order they arrive (a second lockdown waits for the first instead of repeating it at once).
+  let acting = Promise.resolve();
+  function actInOrder(b) { const next = acting.then(function () { return act(b); }); acting = next.catch(function () {}); return next; }
+  return { start: start, seedHolds: seedHolds, stopJailSync: stopJailSync, status: status, act: actInOrder, lockdown: lockdown, applyHosts: applyHosts, setAdBlock: setAdBlock,
     adblockInfo: adblockInfo, tableText: tableText, setConsent: setConsent, setAcr: setAcr, setLimitTracking: setLimitTracking,
     setLgSetting: setLgSetting, readLgSettings: readLgSettings, resetAdId: resetAdId, syncJails: syncJails, learnCountry: learnCountry,
     setAppRemoved: setAppRemoved, removeGroup: removeGroup, removableList: removableList, setLgChannelsBlocked: setLgChannelsBlocked };
 }
 
 module.exports = create;
-create.pure = { ADS: ADS, REGIONAL: REGIONAL, isClockName: isClockName, BEGIN: BEGIN, END: END, withPrefixes: withPrefixes, adsList: adsList, parseCustom: parseCustom,
+// Everything scarletd (Rust) needs as data; scarletd/tables.cjs writes it to scarletd/tables.json.
+const TABLES = { ads: ADS, regional: REGIONAL, extraAcr: EXTRA_ACR, regionPrefixes: REGION_PREFIXES, fallbackCountries: FALLBACK_COUNTRIES,
+  lgChannels: LG_CHANNELS, lgChannelsRegional: LG_CHANNELS_REGIONAL, removable: REMOVABLE, consent: CONSENT, consentLocked: Object.keys(CONSENT_LOCKED),
+  consentHidden: Object.keys(CONSENT_HIDDEN), consentByDocument: CONSENT_BY_DOCUMENT, groupNames: GROUP_NAMES, lgRows: LG_ROWS, begin: BEGIN };
+create.pure = { tables: TABLES, ADS: ADS, REGIONAL: REGIONAL, isClockName: isClockName, BEGIN: BEGIN, END: END, withPrefixes: withPrefixes, adsList: adsList, parseCustom: parseCustom,
   foreignLines: foreignLines, buildTable: buildTable, managed: managed, planConsent: planConsent, groupsFromEula: groupsFromEula,
   consentRows: consentRows, consentSettable: consentSettable, LG_ROWS: LG_ROWS, CONSENT: CONSENT, REMOVABLE: REMOVABLE, NEVER_REMOVE: NEVER_REMOVE,
   LG_CHANNELS: LG_CHANNELS };

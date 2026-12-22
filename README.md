@@ -1,5 +1,25 @@
 # Aurora: launcher and remote tweaks for an LG C4 (webOS, rooted)
 
+## Aurora 2.7.0 · TV settings, Bluetooth and menu brightness
+
+**TV settings in Aurora's own style.** Launcher settings → System → TV settings (and the TV settings button in Quick Settings) opens the common picture, sound and system settings as Aurora pages. **Undo all TV changes** puts back what you changed there. **All LG settings** still opens LG's own app. Turn **Native TV settings** off to go straight to LG's screens. The earlier Glass TV settings option, which restyled LG's settings app, is removed.
+
+**Bluetooth in Quick Settings.** The Bluetooth tile lists the paired devices. Press OK on a name to connect or disconnect it. Sound moves to the headphones and back to the previous output when they leave. You can also search for new devices.
+
+**Menu brightness.** Menus can show at 100%, 50% or 30% of their brightness, which leaves the picture alone. Use the round button in Quick Settings, or hold **GREEN** for 0.6 s to go to the next step. In TV, Anime and YouTube, GREEN keeps its own job.
+
+**New Liquid Glass tints.** All eight colours are redesigned, each in Light, Medium and Strong. White text stays readable on every one.
+
+**YouTube.** The logo on Home is larger. **YouTube thumbnails** (Very small, Small, Normal, Large) sets how large the videos on YouTube's pages are. Inside YouTube, press GREEN and choose Thumbnail size. The screensaver no longer cuts off a preview, and a preview that never starts no longer keeps it away.
+
+**Anime.** Changing subtitles answers at once, also with large subtitle files.
+
+**Privacy.** LG Sports can be held off, and LG's ads and tips are off by default in Glasshouse. The privacy page opens faster and no longer starts LG's screen recognition service.
+
+**Lighter in the background.** The check for remotes and other input devices every 10 s takes about 1 ms instead of 273 ms and starts no processes, which removes a dropped frame every 10 s.
+
+See the [release notes](docs/release-notes.md) and [what was checked](docs/verification/2.7.0.md).
+
 ## Aurora 2.6.10 · Playback controls
 
 In Anime, hold Green or open the gear and choose **Edit**. Press OK on a row to hide it or show it again. Left moves it up and Right moves it down. The pointer arrows do the same. Changes save immediately on this TV. **Restore default order and visibility** clears the custom layout. Settings, Edit and Done remain available. Changing the visible rows leaves your playback preferences intact.
@@ -36,7 +56,7 @@ settings paints the C4's own settings panels as glass. Details: [docs/verificati
 it, and pages you have seen open at once. Every Liquid Glass surface, including the input picker and the TV submenu, now
 uses the same glass as Quick Settings and the dock instead of a blue tint. Home and Quick Settings can show a second clock and
 the temperature (Launcher settings > Home & header and > Quick Settings). Quick Settings and panels open and close faster
-and smoother. **Glass TV settings** (a Quick Settings button) gives Aurora's settings and the TV's own Settings app the
+and smoother. **Glass TV settings** (a Quick Settings button, removed in 2.7.0) gave Aurora's settings and the TV's own Settings app the
 Liquid Glass look. After a restart or when the TV turns on, Aurora comes to the front instead of the last HDMI input
 (Launcher settings > System > Start on Aurora at power-on). Details: [docs/verification/2.4.0.md](docs/verification/2.4.0.md).
 
@@ -211,7 +231,7 @@ wallpaper. Hold OK on **Default** to copy the Aurora or Liquid Glass style into 
 ### Control center
 Opened by the remote's Settings button (over any app, as an overlay) or the time pill. The header shows the time, date and current
 temperature for the configured weather location. Tiles include Wi-Fi (the networks, and a switch across from the title that turns Wi-Fi off and on; on, the TV rejoins its saved network),
-Bluetooth (opens TV settings), sleep time picker, brightness. Round buttons by default: Picture mode, Sound, Inputs, TV settings,
+Bluetooth (the paired devices; OK connects or disconnects), sleep time picker, brightness. Round buttons by default: Picture mode, Sound, Inputs, TV settings,
 Fireworks, Wallpaper (OK picks a random wallpaper), Eco, Launcher settings, Game Optimizer, Sync PC. Choose the buttons and add app shortcuts in
 **Aurora settings → Quick Settings → Quick settings buttons**, including the optional **Do Not Disturb** shortcut. Hold OK on a button to Move or Remove it.
 Screen off and profiles are in the header. Press Screen off to turn off the panel. Hold it to open the restart confirmation.

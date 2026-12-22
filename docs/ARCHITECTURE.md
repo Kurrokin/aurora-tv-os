@@ -1,5 +1,21 @@
 # Architecture
 
+## Added in 2.7.0
+
+**TV settings.** `tv/tv-settings.js` holds the pages, values and choices; `app/settings-ui.js` draws them. The values before the first change are kept, so Undo all TV changes can restore them. The setting `nativeTvSettings` (default on) switches back to LG's app. An installed Glass TV settings mount is removed by `tv/install.sh`.
+
+**Bluetooth.** `tv/bluetooth.js` answers `GET` and `POST /bluetooth`: list, search, connect and disconnect. The sound output before a connection is remembered and restored.
+
+**Menu brightness and GREEN.** `uiLight` is 30, 50 or 100. A held GREEN (0.6 s, `greenKey` in `tv/aurorad.js`, setting `greenHold`) steps it. The players keep their own GREEN hold.
+
+**Tints.** The eight colours are `--te`, `--ta`, `--tk` and `--tf` values in `app/themes.css`. `test/tints.test.js` checks white text over a white picture.
+
+**YouTube.** `tv/youtube.js` adds `tv/youtube-page.js` to YouTube's page for the thumbnail size (`youtubeThumbs`). `loadedConfirmation` in `tv/idle.js` treats a preview stuck at "loaded" for 8 s as not playing.
+
+**Input scan.** `inputNodes` and `scanInputs` in `tv/aurorad.js` read `/sys/class/input` instead of opening every node.
+
+**Scarlet.** The backend can also run Scarlet, a separate native launcher in its own repository. `scarletKit` in the settings answer says whether its package is on the TV. Without it, the Fast panels, Blue Crimson and Home launcher rows stay hidden and the web pages do everything.
+
 ## Integrated TV and Anime playback in 2.6.10
 
 The catalog owns remote navigation. Opening the wheel never gives focus to the episode frame. `tv/anime-wheel.js` uses the same local webOS connection as the TV player guard. It requires a foreground launcher and matches the exact episode frame. The adapter enumerates player settings and calls the existing selection handler. Each selection checks the displayed group and choice again to guard against a changed menu. A normal subtitle selection replaces a multi-track selection. Blue remembers the last single track for the current player. If the bridge is unavailable before an action, the basic player shortcut is used. An uncertain result after submission is never retried as a second toggle.
@@ -366,16 +382,16 @@ an Aurora or Default palette with the Glass layout gets it too, and the TV subme
 `themes.css` and `streaming.css` is a neutral grey (no navy or blue cast); only state accents (an on switch, the Play button
 of the Aurora streaming theme) keep a colour.
 
-**Liquid Glass tint (`themes.css`, `features.js`, `tv/tv-settings-glass.js`).** Settings `glassTint` (none, blue, purple, pink,
+**Liquid Glass tint (`themes.css`, `features.js`).** Settings `glassTint` (none, blue, purple, pink,
 red, orange, gold, green, teal) and `glassTintStrength` (light .12, medium .22, strong .34 alpha) set `body[data-glass-tint]`
 and `body[data-glass-strength]`, which define `--glass-color`; every glass background starts with a
 `linear-gradient(var(--glass-color), …)` layer (transparent for none), including the TV submenu's glass variables. aurorad
-validates both and remounts Glass TV settings with `tintRule()` when the tint changes. Panels over a full screen other than
+validates both. (The remount of Glass TV settings went with that option in 2.7.0.) Panels over a full screen other than
 settings (the TV submenu, a player) use the plain material, since the wallpaper is not behind them. `classic` restores the
 glass as it was before the tints; `none` gives the dock the Quick Settings tint.
 
 Full-height containers of the TV's own settings app (base rule `height: 100%`) are left as LG paints them; painting them as
-glass made one large box (`derived()` in `tv/tv-settings-glass.js`).
+glass made one large box (`derived()` in the removed `tv/tv-settings-glass.js`).
 
 **Overlay glass (`main.js` `overlayGlass`, `tv/aurorad.js` `captureGlass`).** Quick Settings and the input picker opened over HDMI or
 another app have no wallpaper behind them. aurorad captures the screen at 480×270 JPEG just before the overlay opens
@@ -397,7 +413,7 @@ falls back to a table with the EU, US, Israel, Sydney and Auckland summer-time r
 The overlay uses native window visibility. Closed panels, dialogs, settings screens, recents,
 shelves and the TV submenu fade and slide out (`leave()`, `.leaving`); a reopened element cancels its removal.
 
-**Glass TV settings (`tv/tv-settings-glass.js`, `tv/tv-settings-glass.css`).** Setting `glassTvSettings`, switched from a Quick
+**Glass TV settings (removed in 2.7.0, kept for history).** It was setting `glassTvSettings`, switched from a Quick
 Settings button (`glassSettings`) or Launcher settings > Appearance. The launcher sets `body[data-settings-glass="on"]`, which
 gives Aurora's settings screens, panels and dialogs the Liquid Glass material in any theme. aurorad applies or removes the
 style on the TV's settings web apps when the setting changes and 20 s after a start: for each stylesheet the start page links,
