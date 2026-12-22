@@ -1,8 +1,8 @@
 # Architecture
 
-## Added in 2.7.0 and 2.7.1
+## Added in 2.7.0 to 2.7.2
 
-**TV settings.** `tv/tv-settings.js` holds the pages, values and choices; `app/settings-ui.js` draws them. The values before the first change are kept, so Undo all TV changes can restore them. The setting `nativeTvSettings` (default on) switches back to LG's app. An installed Glass TV settings mount is removed by `tv/install.sh`.
+**TV settings.** `tv/tv-settings.js` holds the pages, values and choices; `app/settings-ui.js` draws them. The values before the first change are kept, so Undo all TV changes can restore them. A factory value the TV refuses is restored by resetting that one key (`put`). The setting `nativeTvSettings` (default on) switches back to LG's app. An installed Glass TV settings mount is removed by `tv/install.sh`.
 
 **Bluetooth.** `tv/bluetooth.js` answers `GET` and `POST /bluetooth`: list, search, connect and disconnect. The sound output before a connection is remembered and restored.
 

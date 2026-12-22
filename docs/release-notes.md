@@ -1,4 +1,4 @@
-## Aurora 2.7.1 · TV settings, Bluetooth and menu brightness
+## Aurora 2.7.2 · TV settings, Bluetooth and menu brightness
 
 **TV settings in Aurora's own style.** Launcher settings → System → TV settings (and the TV settings button in Quick Settings) opens the common picture, sound and system settings as Aurora pages. **Undo all TV changes** puts back what you changed there. **All LG settings** still opens LG's own app. Turn **Native TV settings** off to go straight to LG's screens. The earlier Glass TV settings option, which restyled LG's settings app, is removed.
 
@@ -16,9 +16,11 @@
 
 **Fixed in 2.7.1.** The Blue Crimson page in Launcher settings opens again. The name of a focused streaming service is readable when its logo does not load. Playback positions survive a restart of the TV service.
 
+**Fixed in 2.7.2.** Undo all TV changes also puts back a value the TV itself no longer offers, such as the pointer's automatic shape.
+
 **Lighter in the background.** The check for remotes and other input devices every 10 s takes about 1 ms instead of 273 ms and starts no processes, which removes a dropped frame every 10 s.
 
-See [what was checked](verification/2.7.1.md).
+See [what was checked](verification/2.7.2.md).
 
 ## Aurora 2.6.10 · Playback controls
 
